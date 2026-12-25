@@ -19,7 +19,7 @@ There is no build step. What you edit in `src/` and `bin/` is what ships. The lo
 
 **3. Refuse, never guess.** An error is never read as an answer. When a policy, an option or a document is wrong, throw a Kerberos error or deny; do not skip it.
 
-**4. A decision change is a parity change.** The sync driver, the async driver and the query planner answer the same. Extend `test/PlanParity.test.js` or `test/SyncAsyncParity.test.js` with it.
+**4. A decision change is a parity change.** The sync driver, the async driver and the query planner answer the same. Extend `tests/unit/plan-parity.test.js` or `tests/unit/sync-async-parity.test.js` with it.
 
 **5. Claims about Cerbos are checked on a live PDP**, the version pinned in CI. A real difference goes to `conformance/DIVERGENCES.md`; an expectation is not bent to match.
 

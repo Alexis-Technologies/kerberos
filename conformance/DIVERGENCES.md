@@ -32,7 +32,7 @@ Still different, by design: `==` / `!=` never raise in CEL (heterogeneous equali
 
 `planResources` inherits this: when a wrongly-typed value is already known at plan time (a principal attribute, say), the comparison folds and raises, so the call fails — or returns `KIND_ALWAYS_DENIED` under `onError: 'deny'` — where Cerbos emits a filter instead (often `KIND_ALWAYS_DENIED` too, sometimes a condition that can never hold). The decision the plan stands for is the same; only the shape differs.
 
-_Enforcement: corpus (`suites/relational_types_test.yaml`) + `test/RelationalSemantics.test.js`._
+_Enforcement: corpus (`suites/relational_types_test.yaml`) + `tests/unit/relational-semantics.test.js`._
 
 ## Not implemented
 
@@ -56,7 +56,7 @@ _Enforcement: documented._
 
 ### Attribute schemas — same semantics, different wiring
 
-Implemented since v4: resource policies declare `schemas.principalSchema` / `resourceSchema` refs with `ignoreWhen.actions`, and validation failures surface as Cerbos-shaped `validationErrors` (`{ path, message, source }`); `reject` denies every action, `warn` only reports. The wiring differs by design: Cerbos resolves refs against schema _files_ served from `_schemas/` and picks the level in server config (`schema.enforcement`, default `none`); Kerberos maps refs to validators via the `schemas` engine option (`definitions` accepts JSON Schema / Zod / functions; `enforcement` defaults to `reject` **when the option is set**, and to inert when it is not — matching Cerbos's unconfigured default). The conformance corpus does not carry schemas (the PDP leg would need the files served), so parity is pinned by unit tests (`test/AttributeSchemas.test.js`) mirroring Cerbos's documented behaviour, not by the live-PDP leg.
+Implemented since v4: resource policies declare `schemas.principalSchema` / `resourceSchema` refs with `ignoreWhen.actions`, and validation failures surface as Cerbos-shaped `validationErrors` (`{ path, message, source }`); `reject` denies every action, `warn` only reports. The wiring differs by design: Cerbos resolves refs against schema _files_ served from `_schemas/` and picks the level in server config (`schema.enforcement`, default `none`); Kerberos maps refs to validators via the `schemas` engine option (`definitions` accepts JSON Schema / Zod / functions; `enforcement` defaults to `reject` **when the option is set**, and to inert when it is not — matching Cerbos's unconfigured default). The conformance corpus does not carry schemas (the PDP leg would need the files served), so parity is pinned by unit tests (`tests/unit/attribute-schemas.test.js`) mirroring Cerbos's documented behaviour, not by the live-PDP leg.
 
 _Enforcement: documented (unit tests only)._
 
@@ -104,7 +104,7 @@ _Enforcement: corpus (`suites/principal_version_test.yaml`, both directions, rec
 
 Cerbos compiles patterns with gobwas/glob (`:` separator; a bare `*` is rewritten to `**`), which also accepts `?`, `[...]` and `{a,b}` forms its docs never mention. Kerberos implements exactly the documented subset — bare `*`, segment-scoped `*`, and `**` — and treats anything fancier as literal text. Partial globs in the `roles` field and in `parentRoles` are docs-silent in Cerbos but engine-supported; Kerberos matches the engine (pinned in `suites/wildcards_test.yaml`).
 
-_Enforcement: corpus + `test/Matching.test.js`._
+_Enforcement: corpus + `tests/unit/matching.test.js`._
 
 #### Resource kinds are sanitized before any pattern runs
 
@@ -122,7 +122,7 @@ Two consequences worth knowing: `resource: 'doc:*'` in a principal or role polic
 
 Not sanitized on the lookup path, in either engine: principal ids and role names (a role policy for `R-G` does not constrain the role `R_G`).
 
-_Enforcement: corpus (`suites/kind_sanitize_test.yaml`) + `test/Matching.test.js`, `test/KindSanitization.test.js`._
+_Enforcement: corpus (`suites/kind_sanitize_test.yaml`) + `tests/unit/matching.test.js`, `tests/unit/kind-sanitization.test.js`._
 
 ### Condition runtime errors — Cerbos skips the rule, Kerberos fails closed
 
@@ -154,13 +154,13 @@ CEL has no truthiness: a condition whose value is `"abc"` or `1` compiles, and a
 
 A plain JavaScript condition keeps the JavaScript meaning of truthy, except that a promise is refused.
 
-_Enforcement: corpus (`suites/nonbool_test.yaml`, the DENY row recorded via `cerbosActions`) + `test/FailClosed.test.js`._
+_Enforcement: corpus (`suites/nonbool_test.yaml`, the DENY row recorded via `cerbosActions`) + `tests/unit/fail-closed.test.js`._
 
 ### A policy that breaks while the engine runs
 
 A Cerbos PDP refuses to start with a policy that does not compile, and when a policy file breaks under a running PDP it keeps the last valid state ("maintaining last valid state" in its log; verified on 0.55.0). Kerberos refuses static policies at construction in the same way. For a policy stored in a cache the default differs: the evaluation fails with `KerberosCodecError`, which follows `onError`. `onCorruptPolicy: 'last-valid'` gives the behaviour of the PDP.
 
-_Enforcement: documented + `test/FailClosed.test.js`._
+_Enforcement: documented + `tests/unit/fail-closed.test.js`._
 
 ### Plan operators
 
@@ -194,7 +194,7 @@ Two traps found while establishing this, worth knowing if you ever re-verify:
 - **The behaviour changed in Cerbos 0.41.0** (0.40.0 returns DENY), coinciding with the rule-table engine rewrite. Cerbos's own docs lagged the code until 0.52.0 and the change was not listed as breaking.
 - **`ghcr.io/cerbos/cerbos:latest` is stale and serves 0.40.0.** A parity check against `latest` validates the _old_ semantics and hides this entirely, which is why CI pins an explicit version.
 
-_Enforcement: corpus (`suites/ticket_test.yaml`, all four combinations), plus `test/ConflictResolution.test.js` and the multi-role principals in `test/PlanParity.test.js`._
+_Enforcement: corpus (`suites/ticket_test.yaml`, all four combinations), plus `tests/unit/conflict-resolution.test.js` and the multi-role principals in `tests/unit/plan-parity.test.js`._
 
 ### Scope walk evaluation — aligned in 4.3
 
@@ -202,7 +202,7 @@ Cerbos walks the scope chain per action and role and stops at the first scope th
 
 Kerberos up to 4.2 evaluated every policy of the chain before walking it. That emitted outputs of scopes the walk never reached, and let an erroring condition in such a scope fail the whole request with `evaluation-error`. Since 4.3 a resource policy is evaluated per (scope, action) only when the walk reaches it, and a role policy only when a bucket needs its verdict — the same as Cerbos. Outputs of unreached scopes are no longer emitted, which is a visible change for anyone reading `outputs` across a scope chain.
 
-_Enforcement: corpus (`suites/lazy_eval_test.yaml`, decisions — the runner does not compare outputs), plus `test/LazyScopes.test.js` (outputs and errors, both drivers)._
+_Enforcement: corpus (`suites/lazy_eval_test.yaml`, decisions — the runner does not compare outputs), plus `tests/unit/lazy-scopes.test.js` (outputs and errors, both drivers)._
 
 ### Policies both engines refuse — aligned in 4.4
 

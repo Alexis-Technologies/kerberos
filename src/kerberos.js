@@ -1543,7 +1543,7 @@ class Kerberos {
   // microtask hops entirely (~10 awaited frames per request otherwise). The
   // decision semantics are NOT duplicated: both drivers share
   // #evaluatePrincipalChain / evaluateDecisionLayer / #mergeSourceResults,
-  // and test/SyncAsyncParity.test.js pins driver equivalence end-to-end.
+  // and tests/unit/sync-async-parity.test.js pins driver equivalence end-to-end.
   // -------------------------------------------------------------------------
 
   #resolvePolicyChainFromMemory(source, map, id, version, scope, trace) {

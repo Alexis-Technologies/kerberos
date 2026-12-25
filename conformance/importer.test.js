@@ -51,7 +51,7 @@ const kerberos = new Kerberos(
 );
 
 describe('Cerbos conformance — via the public importer', () => {
-  it('imports the whole corpus (nothing silently skipped)', () => {
+  it('should import the whole corpus (nothing silently skipped)', () => {
     assert.ok(policies.length >= 2, `expected corpus policies, got ${policies.length}`);
     assert.ok(derivedRoles.length >= 1, `expected corpus derived roles, got ${derivedRoles.length}`);
   });
@@ -60,7 +60,7 @@ describe('Cerbos conformance — via the public importer', () => {
     for (const { file, cases } of loadSuites(SUITE_DIR)) {
       describe(file, () => {
         for (const testCase of cases) {
-          it(testCase.label, async () => {
+          it(`should decide ${testCase.label}`, async () => {
             const { results } = await kerberos.checkResources({
               principal: testCase.principal,
               resources: [{ resource: testCase.resource, actions: testCase.actions }],
@@ -90,7 +90,7 @@ describe('Cerbos conformance — via the public importer', () => {
       describe(file, () => {
         for (const [index, test] of (suite.tests ?? []).entries()) {
           const actions = test.actions ?? (test.action ? [test.action] : null);
-          it(test.description ?? `tests[${index}]`, async () => {
+          it(`should plan ${test.description ?? `tests[${index}]`}`, async () => {
             const response = await kerberos.planResources({
               principal: suite.principal,
               resource: test.resource,

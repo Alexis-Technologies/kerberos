@@ -41,7 +41,7 @@ describe('Cerbos conformance — decisions', () => {
     });
   }
 
-  it('loads the whole corpus (nothing silently skipped)', () => {
+  it('should load the whole corpus (nothing silently skipped)', () => {
     // The loader throws on anything outside the supported subset, so reaching
     // here means every document translated. Guard the counts too: a corpus file
     // that stopped being picked up would otherwise pass vacuously.
@@ -57,7 +57,7 @@ describe('Cerbos conformance — decisions', () => {
   for (const { file, cases } of suites) {
     describe(file, () => {
       for (const testCase of cases) {
-        it(testCase.label, async () => {
+        it(`should decide ${testCase.label}`, async () => {
           const { results } = await kerberos.checkResources({
             principal: testCase.principal,
             resources: [{ resource: testCase.resource, actions: testCase.actions }],

@@ -3,7 +3,7 @@
  * `(message, options)`: `cause`, `code`, `details` and the fields of a class
  * arrive in `options`. `code` is the machine-readable identity and says WHY the
  * call failed, not which class it is; the first code of a class is its default.
- * The codes are a public contract: `test/ErrorCodes.test.js` holds them equal
+ * The codes are a public contract: `tests/unit/error-codes.test.js` holds them equal
  * to the unions of the `.d.ts` files and to the table of `docs/api/errors.md`.
  */
 

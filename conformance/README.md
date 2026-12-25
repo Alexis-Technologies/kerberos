@@ -7,7 +7,7 @@ One corpus of policies and expectations is executed by **both** engines:
 - always against Kerberos, from the recorded expectations — no Docker, no network, runs anywhere;
 - additionally against a **real Cerbos PDP** when `CERBOS_URL` is set, which CI does. That second leg matters: without it a wrong expectation could make the two engines look compatible when neither matches Cerbos.
 
-`test/PlanParity.test.js` proves Kerberos's runtime and planner agree with _each other_. This suite is the other half — that both agree with _Cerbos_.
+`tests/unit/plan-parity.test.js` proves Kerberos's runtime and planner agree with _each other_. This suite is the other half — that both agree with _Cerbos_.
 
 ## Running it
 

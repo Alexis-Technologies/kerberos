@@ -45,7 +45,7 @@ jobs:
   # exactly: a floating `18` is the newest 18.x and proves nothing about the
   # floor. `engines` stays at 18.0.0; CLAUDE.md records the gap.
   #
-  # `node --test test/*.test.js` relies on the shell to expand the glob before
+  # `node --test tests/unit/*.test.js` relies on the shell to expand the glob before
   # Node 21, which cmd.exe does not do, so Windows runs only on the versions
   # that expand test globs themselves.
   test:

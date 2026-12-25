@@ -42,7 +42,7 @@ describe('Cerbos conformance — query plans', () => {
     });
   }
 
-  it('found plan suites to run', () => {
+  it('should find plan suites to run', () => {
     assert.ok(planSuites.length > 0, 'no *_plan.yaml suites found');
     assert.ok(
       planSuites.every((entry) => (entry.suite.tests ?? []).length > 0),
@@ -56,7 +56,7 @@ describe('Cerbos conformance — query plans', () => {
         const actions = test.actions ?? (test.action ? [test.action] : null);
         const label = test.description ?? `tests[${index}]`;
 
-        it(label, async () => {
+        it(`should plan ${label}`, async () => {
           assert.ok(actions, `${label}: declares neither \`action\` nor \`actions\``);
 
           const response = await kerberos.planResources({

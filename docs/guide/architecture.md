@@ -184,7 +184,7 @@ flowchart TD
     MEMO --> CORE
 ```
 
-The zero-dependency baseline — static policies, no cache, no relations — never allocates a promise inside the evaluation. Both drivers call the same principal-chain evaluation, decision walk and merge step, so they cannot disagree; `test/SyncAsyncParity.test.js` pins that end to end. Per-resource hooks (`beforeResource` / `afterResource`) wrap either driver in an async frame; request-level hooks do not change the driver.
+The zero-dependency baseline — static policies, no cache, no relations — never allocates a promise inside the evaluation. Both drivers call the same principal-chain evaluation, decision walk and merge step, so they cannot disagree; `tests/unit/sync-async-parity.test.js` pins that end to end. Per-resource hooks (`beforeResource` / `afterResource`) wrap either driver in an async frame; request-level hooks do not change the driver.
 
 ## Query planning
 

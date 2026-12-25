@@ -163,4 +163,4 @@ pnpm bench:report                             # charts (docs/public/benchmarks) 
 
 ## Fuzzing
 
-The security-sensitive surfaces — the `$expr` codec (parse + evaluate), the CEL translator's output contract, the YAML subset parser, and `RelationResolver` — are covered by a deterministic, seeded fuzz suite (`test/Fuzz.test.js`) that runs as part of `pnpm test` and can be cranked with `FUZZ_ITERATIONS=100000`. The properties asserted are the contracts: typed errors only, no leaked functions, no prototype pollution, and every expression the translator emits must compile.
+The security-sensitive surfaces — the `$expr` codec (parse + evaluate), the CEL translator's output contract, the YAML subset parser, and `RelationResolver` — are covered by a deterministic, seeded fuzz suite (`tests/unit/fuzz.test.js`) that runs as part of `pnpm test` and can be cranked with `FUZZ_ITERATIONS=100000`. The properties asserted are the contracts: typed errors only, no leaked functions, no prototype pollution, and every expression the translator emits must compile.

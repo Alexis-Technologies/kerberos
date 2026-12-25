@@ -9,7 +9,7 @@
  * (`%YAML`), explicit keys (`? `), multi-line plain scalars, tab indentation,
  * and `.inf` / `.nan` floats. Everything the parser does accept is verified
  * against the reference `yaml` package over the whole conformance corpus (see
- * test/CerbosYaml.test.js).
+ * tests/unit/cerbos-yaml.test.js).
  *
  * Platform-neutral: no Node builtins, safe for the browser bundle.
  */

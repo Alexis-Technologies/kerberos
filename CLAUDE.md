@@ -11,11 +11,11 @@ Package manager is **pnpm** (the exact pinned version is the `packageManager` fi
 ## Commands
 
 ```bash
-pnpm test              # unit tests: node --test test/*.test.js
-node --test test/Kerberos.test.js          # one file
+pnpm test              # unit tests: node --test tests/unit/*.test.js
+node --test tests/unit/kerberos.test.js          # one file
 node --test --test-name-pattern="scope"    # by name
 pnpm test:coverage     # c8 over src/, with thresholds
-pnpm test:types        # tsd over test/*.test-d.ts
+pnpm test:types        # tsd over tests/types/*.test-d.ts
 pnpm check:dts         # the .d.ts files compile on their own (tsc --strict)
 pnpm test:conformance  # the Cerbos corpus; also a live PDP when CERBOS_URL is set
 pnpm lint              # oxlint
@@ -26,7 +26,7 @@ pnpm bench             # ops/sec harness; the others are in bench/CLAUDE.md
 pnpm docs:dev          # VitePress (docs:build fails on a dead link)
 ```
 
-Linting/formatting is **oxlint/oxfmt** (`.oxlintrc.json`, `.oxfmtrc.json`; the `correctness` category is intentionally off). Their native bindings require Node ≥20.19, so CI (`.github/workflows/ci.yml`) runs `lint`/`format:check` once, on Node 22, together with `test:types`, `check:dts`, `size --check`, `check:pack` and `pnpm audit --prod`. The `test` job runs the unit tests on Node 18.12.0, 20, 22, 24 and 26, plus Windows on 22, 24 and 26; `coverage` and `docs` run once on Node 22; `conformance` (Node 22) stands up a real Cerbos PDP in Docker and runs `test:conformance` against it. `ci-success` aggregates them for branch protection. `engines` says `>=18.0.0`, but pnpm 10 needs 18.12, so 18.0–18.11 are not tested; the tests keep to what 18.12.0 has (no `t.after`, no `mock.timers`), and the pino suites are skipped there because pino 10 itself needs 18.19. Lint/format deliberately target `src test scripts bench conformance bin` only, so `docs/` is not covered by them.
+Linting/formatting is **oxlint/oxfmt** (`.oxlintrc.json`, `.oxfmtrc.json`; the `correctness` category is intentionally off). Their native bindings require Node ≥20.19, so CI (`.github/workflows/ci.yml`) runs `lint`/`format:check` once, on Node 22, together with `test:types`, `check:dts`, `size --check`, `check:pack` and `pnpm audit --prod`. The `test` job runs the unit tests on Node 18.12.0, 20, 22, 24 and 26, plus Windows on 22, 24 and 26; `coverage` and `docs` run once on Node 22; `conformance` (Node 22) stands up a real Cerbos PDP in Docker and runs `test:conformance` against it. `ci-success` aggregates them for branch protection. `engines` says `>=18.0.0`, but pnpm 10 needs 18.12, so 18.0–18.11 are not tested; the tests keep to what 18.12.0 has (no `t.after`, no `mock.timers`), and the pino suites are skipped there because pino 10 itself needs 18.19. Lint/format deliberately target `src tests scripts bench conformance bin` only, so `docs/` is not covered by them.
 
 Style: 2-space indent, single quotes, semicolons, 120-char lines (see `.editorconfig`, `.oxfmtrc.json`).
 
@@ -54,14 +54,14 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 
 - **No runtime dependencies.** Validation backends, the cache, the logger, OpenTelemetry and `jsep` are injected and checked by shape.
 - **Refuse, never guess.** An error, a corrupt document or a construct that cannot be translated is never read as an answer: it throws or denies. In a DENY rule or an exclusion, "not matched" widens access.
-- **The engine, the sync and async drivers and the planner agree.** `test/PlanParity.test.js` and `test/SyncAsyncParity.test.js` hold them together; keep both green in the same change.
+- **The engine, the sync and async drivers and the planner agree.** `tests/unit/plan-parity.test.js` and `tests/unit/sync-async-parity.test.js` hold them together; keep both green in the same change.
 - **Cerbos claims are checked on a live, pinned PDP**, not from its documentation. Differences go to `conformance/DIVERGENCES.md`.
 - **`src/` stays platform-neutral.** Node builtins live in `src/runtime/node.js` with a browser counterpart; `src/loader/` and `src/cli/` are the exceptions, and no browser entry loads them.
 - **Observers never affect a decision.** Loggers, telemetry and event listeners are guarded at the call.
 
 ## Public exports
 
-The full package surface is assembled in `src/index.js` (main entry), `tests.js` (dev-only `/tests` subpath), `relations.js` (`/relations` subpath), `cerbos.js` (`/cerbos` subpath) and `loader.js` (Node-only `/loader` subpath) — check all five when adding a new export, and update `index.d.ts` / `tests.d.ts` / `relations.d.ts` / `cerbos.d.ts` / `loader.d.ts` in the repo root accordingly, since types are hand-maintained (not generated; `test/ExportParity.test.js` guards runtime ↔ d.ts drift). Also update `docs/api/exports.md`, which mirrors those tables for the docs site.
+The full package surface is assembled in `src/index.js` (main entry), `tests.js` (dev-only `/tests` subpath), `relations.js` (`/relations` subpath), `cerbos.js` (`/cerbos` subpath) and `loader.js` (Node-only `/loader` subpath) — check all five when adding a new export, and update `index.d.ts` / `tests.d.ts` / `relations.d.ts` / `cerbos.d.ts` / `loader.d.ts` in the repo root accordingly, since types are hand-maintained (not generated; `tests/unit/export-parity.test.js` guards runtime ↔ d.ts drift). Also update `docs/api/exports.md`, which mirrors those tables for the docs site.
 
 ## Why there is no separate ESM build
 
