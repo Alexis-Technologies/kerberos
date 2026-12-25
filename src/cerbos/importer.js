@@ -14,6 +14,7 @@
  */
 
 const { KerberosConfigError } = require('../errors.js');
+const { getOwn, setOwn } = require('../own-property.js');
 const { KerberosImportError, SYNTAX } = require('./errors.js');
 const { parseYamlDocuments } = require('./yaml.js');
 const { celToExpr } = require('./translate.js');
@@ -64,9 +65,9 @@ function toExpr(source, where) {
 function assertKeys(body, allowed, where, drop) {
   for (const key of Object.keys(body)) {
     if (allowed.has(key)) continue;
-    if (KNOWN_UNSUPPORTED[key]) {
+    if (getOwn(KNOWN_UNSUPPORTED, key)) {
       if (drop.has(key) && DROPPABLE.has(key)) continue;
-      unsupported(KNOWN_UNSUPPORTED[key], where);
+      unsupported(getOwn(KNOWN_UNSUPPORTED, key), where);
     }
     unsupported(`unrecognized key \`${key}\``, where);
   }
@@ -83,8 +84,12 @@ function checkScopePermissions(value, where) {
   unsupported(`scopePermissions \`${value}\``, where);
 }
 
+// Documents may come as parsed JSON, which has no depth limit of its own.
+const MAX_CONDITION_DEPTH = 100;
+
 /** Cerbos `{ expr }` / `{ all: { of: [...] } }` → Kerberos `{ $expr }` / `{ all: [...] }`. */
-function translateMatch(match, where) {
+function translateMatch(match, where, depth = 1) {
+  if (depth > MAX_CONDITION_DEPTH) unsupported(`a condition nested deeper than ${MAX_CONDITION_DEPTH} levels`, where);
   if (match === null || typeof match !== 'object') unsupported(`malformed condition (${typeof match})`, where);
   const keys = Object.keys(match);
   if (keys.length !== 1) unsupported(`condition with ${keys.length} keys (${keys.join(', ')})`, where);
@@ -95,7 +100,7 @@ function translateMatch(match, where) {
     const branch = match[key];
     const list = branch && typeof branch === 'object' && Array.isArray(branch.of) ? branch.of : null;
     if (!list) unsupported(`\`${key}\` without an \`of:\` list`, where);
-    return { [key]: list.map((entry, i) => translateMatch(entry, `${where}.${key}[${i}]`)) };
+    return { [key]: list.map((entry, i) => translateMatch(entry, `${where}.${key}[${i}]`, depth + 1)) };
   }
   return unsupported(`condition operator \`${key}\``, where);
 }
@@ -138,7 +143,7 @@ function translateBindings(bindings, where, label) {
   const out = {};
   for (const [name, value] of Object.entries(local)) {
     // Constants are literal JSON in both engines; variables are expressions.
-    out[name] = label === 'constant' ? value : toExpr(value, `${where}.local.${name}`);
+    setOwn(out, name, label === 'constant' ? value : toExpr(value, `${where}.local.${name}`));
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -325,7 +330,7 @@ function translateDocument(doc, where, drop) {
   }
   for (const key of Object.keys(doc)) {
     if (IGNORED_TOP_LEVEL.has(key) || POLICY_KINDS.includes(key)) continue;
-    if (KNOWN_UNSUPPORTED[key]) unsupported(KNOWN_UNSUPPORTED[key], where);
+    if (getOwn(KNOWN_UNSUPPORTED, key)) unsupported(getOwn(KNOWN_UNSUPPORTED, key), where);
     if (key === 'variables' || key === 'constants') {
       unsupported('top-level (legacy) variables/constants — use the policy-scoped form', where);
     }

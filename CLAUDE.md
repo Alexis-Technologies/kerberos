@@ -46,7 +46,7 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 | `src/cerbos/` | the Cerbos importer, `/cerbos` ([notes](src/cerbos/CLAUDE.md)) |
 | `src/loader/` | files, directories and bundles, `/loader`, Node only ([notes](src/loader/CLAUDE.md)) |
 | `src/Tests/` | the policy test runner, `/tests` ([notes](src/Tests/CLAUDE.md)) |
-| `bin/` | the CLI ([notes](bin/CLAUDE.md)) |
+| `bin/`, `src/cli/` | the CLI ([notes](bin/CLAUDE.md)) |
 | `conformance/` | the corpus shared with Cerbos ([notes](conformance/CLAUDE.md)) |
 | `docs/`, `bench/` | the site ([notes](docs/CLAUDE.md)) and the benchmarks ([notes](bench/CLAUDE.md)) |
 
@@ -56,7 +56,7 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 - **Refuse, never guess.** An error, a corrupt document or a construct that cannot be translated is never read as an answer: it throws or denies. In a DENY rule or an exclusion, "not matched" widens access.
 - **The engine, the sync and async drivers and the planner agree.** `test/PlanParity.test.js` and `test/SyncAsyncParity.test.js` hold them together; keep both green in the same change.
 - **Cerbos claims are checked on a live, pinned PDP**, not from its documentation. Differences go to `conformance/DIVERGENCES.md`.
-- **`src/` stays platform-neutral.** Node builtins live in `src/runtime/node.js` with a browser counterpart; `src/loader/` is the one exception.
+- **`src/` stays platform-neutral.** Node builtins live in `src/runtime/node.js` with a browser counterpart; `src/loader/` and `src/cli/` are the exceptions, and no browser entry loads them.
 - **Observers never affect a decision.** Loggers, telemetry and event listeners are guarded at the call.
 
 ## Public exports

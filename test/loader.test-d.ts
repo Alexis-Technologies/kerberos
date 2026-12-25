@@ -28,10 +28,10 @@ expectAssignable<LoadPolicyDirectoryOptions>({ cerbos: true, drop: ['schemas'] }
 const bundle = createPolicyBundle(dir, { createdAt: null });
 expectType<KerberosPolicyBundle>(bundle);
 expectType<string>(bundle.version);
-expectType<1>(bundle.kerberosPolicyBundle);
+expectType<1 | 2>(bundle.kerberosPolicyBundle);
 
 expectType<KerberosPolicyBundle>(writePolicyBundle('./bundle.json', bundle));
-expectType<LoadedPolicyBundle>(loadPolicyBundle('./bundle.json', { verify: true }));
+expectType<LoadedPolicyBundle>(loadPolicyBundle('./bundle.json', { verify: true, expectedVersion: 'abc' }));
 expectType<LoadedPolicyBundle>(loadPolicyBundle(bundle));
 
 expectType<Promise<LoadedPolicies>>(promises.loadPolicyFile('./policy.yaml'));
@@ -41,5 +41,7 @@ expectType<Promise<LoadedPolicyBundle>>(promises.loadPolicyBundle('./bundle.json
 
 const error = new KerberosLoaderError('boom');
 expectType<'KerberosLoaderError'>(error.name);
-expectType<'ALX_ERR_LOADER_READ' | 'ALX_ERR_LOADER_FORMAT' | 'ALX_ERR_BUNDLE_INTEGRITY'>(error.code);
+expectType<'ALX_ERR_LOADER_READ' | 'ALX_ERR_LOADER_WRITE' | 'ALX_ERR_LOADER_FORMAT' | 'ALX_ERR_BUNDLE_INTEGRITY'>(
+  error.code,
+);
 expectType<string | undefined>(error.file);

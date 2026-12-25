@@ -51,6 +51,9 @@ compared with a live 0.55.0 PDP.
 - **`errorCode`** next to `errorName` in events, audit entries and
   `meta.actions`, and `error.type` on failed spans, request durations and cache
   reads.
+- **`expectedVersion`** of `loadPolicyBundle` refuses a whole bundle of another
+  version. The hash in the file shows that it was not damaged, not where it came
+  from, and the documentation says so now.
 - **The `cache:breaker` event and the `kerberos.cache.breaker.changes` counter.**
 - **`conformance/invalid/`**: policies that both Kerberos and Cerbos must refuse.
 - **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
@@ -87,7 +90,10 @@ compared with a live 0.55.0 PDP.
 - **`loadPolicyFile` and `loadPolicyDirectory` throw `KerberosLoaderError`** when
   a file cannot be read. The filesystem error moved to `cause`.
 - **Wrong options of the resolver, the loader, the importer and the codec throw
-  `KerberosConfigError`** like those of the engine.
+  `KerberosConfigError`** like those of the engine. The resolver and the loader
+  refuse unknown ones too.
+- **A bundle with schemas has format 2**, which older releases refuse. Without
+  schemas it stays format 1 with the same version as before.
 
 ### Changed
 
@@ -104,6 +110,17 @@ compared with a live 0.55.0 PDP.
 
 ### Fixed
 
+- **Bundles dropped the attribute schemas** that `loadPolicyDirectory` collected.
+  `createPolicyBundle` keeps and hashes them, `loadPolicyBundle` returns them.
+- **A bundle was written in place**, so a crash or a concurrent reader could meet
+  a part of it. It is written next to the target and renamed.
+- **A directory without read permission was taken for a missing one**, so its
+  schemas were skipped.
+- **The CLI cut its output at the size of a pipe buffer**: `kerberos test --json`
+  wrote 64 KB of a longer report on macOS.
+- **Deeply nested YAML, CEL and conditions overflowed the stack** with a bare
+  `RangeError`. The importer refuses them with `ALX_ERR_IMPORT_UNSUPPORTED`.
+- **A key called `__proto__` in Cerbos YAML escaped the check for unknown keys.**
 - **The concurrency limiter could exceed its limit** when a task arrived in the
   tick another one finished, and slowed down with the length of its queue.
 - **Two policies whose id, version and scope contain dots** could be reported as

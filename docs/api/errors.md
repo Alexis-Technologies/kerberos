@@ -68,5 +68,6 @@ try {
 | `ALX_ERR_IMPORT_SYNTAX` | `KerberosImportError` | The YAML, JSON or CEL is malformed. |
 | `ALX_ERR_IMPORT_UNSUPPORTED` | `KerberosImportError` | The document is valid, and uses something Kerberos does not support. |
 | `ALX_ERR_LOADER_READ` | `KerberosLoaderError` | A file or directory cannot be read. `cause` is the filesystem error. |
+| `ALX_ERR_LOADER_WRITE` | `KerberosLoaderError` | The bundle cannot be written. The filesystem error is the `cause`. |
 | `ALX_ERR_LOADER_FORMAT` | `KerberosLoaderError` | A file is not a policy document or a bundle. |
 | `ALX_ERR_BUNDLE_INTEGRITY` | `KerberosLoaderError` | The content of a bundle does not match its stamp. |

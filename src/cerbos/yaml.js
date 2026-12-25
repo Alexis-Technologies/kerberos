@@ -14,6 +14,7 @@
  * Platform-neutral: no Node builtins, safe for the browser bundle.
  */
 
+const { setOwn } = require('../own-property.js');
 const { KerberosImportError, SYNTAX } = require('./errors.js');
 
 function fail(message, line) {
@@ -23,6 +24,13 @@ function fail(message, line) {
 /** Valid YAML outside the subset Cerbos policies are written in. */
 function unsupported(message, line) {
   throw new KerberosImportError(message, { line });
+}
+
+// Far deeper than any policy, and far from the end of the stack.
+const MAX_DEPTH = 100;
+
+function assertDepth(depth, line) {
+  if (depth > MAX_DEPTH) unsupported(`nesting deeper than ${MAX_DEPTH} levels`, line);
 }
 
 /** Leading-space count; tabs in indentation are rejected (as in YAML proper). */
@@ -173,6 +181,7 @@ class FlowParser {
     this.text = text;
     this.lineNo = lineNo;
     this.pos = 0;
+    this.depth = 0;
   }
 
   skipSpaces() {
@@ -183,8 +192,13 @@ class FlowParser {
     this.skipSpaces();
     const ch = this.text[this.pos];
     if (ch === undefined) fail('unexpected end of flow collection', this.lineNo);
-    if (ch === '[') return this.parseSequence();
-    if (ch === '{') return this.parseMapping();
+    if (ch === '[' || ch === '{') {
+      this.depth++;
+      assertDepth(this.depth, this.lineNo);
+      const collection = ch === '[' ? this.parseSequence() : this.parseMapping();
+      this.depth--;
+      return collection;
+    }
     if (ch === "'" || ch === '"') {
       const { value, end } = parseQuoted(this.text, this.pos, this.lineNo);
       this.pos = end;
@@ -273,7 +287,7 @@ class FlowParser {
         value = ch === ',' || ch === '}' ? null : this.parseValue();
       }
       if (Object.prototype.hasOwnProperty.call(result, key)) fail(`duplicate mapping key \`${key}\``, this.lineNo);
-      result[key] = value;
+      setOwn(result, key, value);
       this.skipSpaces();
       const ch = this.text[this.pos];
       if (ch === ',') {
@@ -300,6 +314,7 @@ class BlockParser {
   constructor(lines) {
     this.lines = lines;
     this.index = 0;
+    this.depth = 0;
   }
 
   peek() {
@@ -322,7 +337,14 @@ class BlockParser {
     if (!line) return null;
     const indent = indentOf(line.text, line.lineNo);
     if (indent < minIndent) return null;
+    this.depth++;
+    assertDepth(this.depth, line.lineNo);
+    const node = this.parseNodeAt(indent, line);
+    this.depth--;
+    return node;
+  }
 
+  parseNodeAt(indent, line) {
     const content = stripComment(line.text).slice(indent);
     if (content === '-' || content.startsWith('- ')) return this.parseSequence(indent);
     rejectNodeProperties(content, line.lineNo, '');
@@ -394,7 +416,7 @@ class BlockParser {
       if (Object.prototype.hasOwnProperty.call(result, found.key)) {
         fail(`duplicate mapping key \`${found.key}\``, line.lineNo);
       }
-      result[found.key] = this.parseValueAfterKey(found.rest, indent, line);
+      setOwn(result, found.key, this.parseValueAfterKey(found.rest, indent, line));
     }
     return result;
   }

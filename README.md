@@ -1418,11 +1418,13 @@ const kerberos = new Kerberos(policies, derivedRoles, { ajv, schemas: { definiti
 
 // CI: bake the repo into one hash-stamped artifact…
 const bundle = writePolicyBundle('./dist/policies.bundle.json', loadPolicyDirectory('./policies'));
-// …whose `version` is the SHA-256 of its canonical content. Loading VERIFIES it:
-const verified = loadPolicyBundle('./dist/policies.bundle.json', { codec }); // tampered/truncated → throws
+// …whose `version` is the SHA-256 of its canonical content (schemas included). Loading VERIFIES it:
+const verified = loadPolicyBundle('./dist/policies.bundle.json', { codec }); // truncated or hand-edited → throws
+// The hash travels in the file, so it proves integrity, not origin. Refuse a replaced file with:
+// loadPolicyBundle(file, { codec, expectedVersion: process.env.POLICY_VERSION })
 ```
 
-Directories load in deterministic sorted order, `_`-prefixed and hidden entries are skipped (the Cerbos repo convention), `.yaml` files and JSON documents carrying `apiVersion` route through the [Cerbos importer](#importing-cerbos-policies) automatically, and `_schemas/**.json` come back keyed for the [`schemas.definitions`](#attribute-schemas-cerbos-schemas) option. The top-level functions are synchronous; the **`promises` namespace** (Node's `fs.promises` idiom — same names, same shared core, byte-identical results) is the asynchronous driver, and `promises.loadPolicyDirectory` reads files **concurrently** (bounded by the `concurrency` option, default 64) so cold starts stay fast over large policy repositories without blocking the event loop: `const { promises: loader } = require('@alexify/kerberos/loader')`. Bundles hold serialized documents only, `createPolicyBundle(content, { createdAt: null })` is byte-reproducible, and in browsers every loader function throws a clear error (fetch a bundle over the network instead). Errors are typed `KerberosLoaderError`s naming the offending file.
+Directories load in deterministic sorted order, `_`-prefixed and hidden entries are skipped (the Cerbos repo convention), `.yaml` files and JSON documents carrying `apiVersion` route through the [Cerbos importer](#importing-cerbos-policies) automatically, and `_schemas/**.json` come back keyed for the [`schemas.definitions`](#attribute-schemas-cerbos-schemas) option. The top-level functions are synchronous; the **`promises` namespace** (Node's `fs.promises` idiom — same names, same shared core, byte-identical results) is the asynchronous driver, and `promises.loadPolicyDirectory` reads files **concurrently** (bounded by the `concurrency` option, default 64) so cold starts stay fast over large policy repositories without blocking the event loop: `const { promises: loader } = require('@alexify/kerberos/loader')`. Bundles hold serialized documents only, `createPolicyBundle(content, { createdAt: null })` is byte-reproducible, `writePolicyBundle` replaces the file at once, and in browsers every loader function throws a clear error (fetch a bundle over the network instead). Errors are typed `KerberosLoaderError`s naming the offending file.
 
 ## ReBAC (Relations)
 

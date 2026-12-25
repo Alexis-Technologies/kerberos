@@ -10,6 +10,7 @@ const REPO = path.join(__dirname, 'fixtures', 'policy-repo');
 const TESTS = path.join(__dirname, 'fixtures', 'policy-tests');
 
 const { loadPolicyBundle } = require('../loader.js');
+const { run: runCli } = require('../src/cli/run.js');
 
 function run(args, options = {}) {
   try {
@@ -126,6 +127,30 @@ tests:
     assert.equal(run(['test', REPO]).status, 2);
     assert.equal(run(['frobnicate']).status, 2);
     assert.equal(run(['test', REPO, path.join(REPO, 'nope')]).status, 2);
+  });
+});
+
+describe('kerberos CLI — output', () => {
+  it('should write a report larger than a pipe buffer in full', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-cli-'));
+    const text = fs.readFileSync(path.join(TESTS, 'document_test.yaml'), 'utf8');
+    const names = 400;
+    for (let i = 0; i < names; i++) fs.writeFileSync(path.join(dir, `suite${i}_test.yaml`), text);
+    const result = run(['test', REPO, dir, '--json'], { maxBuffer: 1e8 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.ok(result.stdout.length > 200_000, `only ${result.stdout.length} bytes`);
+    assert.equal(JSON.parse(result.stdout).suites.length, names);
+  });
+
+  it('should run in-process and return the exit code', async () => {
+    const chunks = [];
+    const stream = { write: (text) => chunks.push(text) };
+    const io = { stdout: stream, stderr: stream, cwd: process.cwd(), env: {} };
+    assert.equal(await runCli(['test', REPO, TESTS], io), 0);
+    assert.match(chunks.join(''), /5 passed, 0 failed/);
+    assert.equal(await runCli(['constructor'], io), 2);
+    assert.equal(await runCli(['bundle', path.join(REPO, 'nope'), '--out', 'x.json'], io), 2);
+    assert.match(chunks.at(-1), /ALX_ERR_LOADER_READ: .*not a directory/);
   });
 });
 

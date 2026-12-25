@@ -11,7 +11,9 @@
  * - `createPolicyBundle` / `writePolicyBundle` / `loadPolicyBundle` turn the
  *   result into a single hash-stamped artifact for GitOps pipelines: the
  *   bundle's `version` is the SHA-256 of its canonical content, and loading
- *   verifies it, so a tampered or truncated bundle fails loudly.
+ *   verifies it, so a truncated or hand-edited bundle fails loudly. The hash
+ *   travels in the file, so it proves integrity, not origin: compare it with a
+ *   version you got elsewhere (`expectedVersion`) to refuse a replaced file.
  *
  * Two drivers over ONE shared core: the top-level functions are synchronous
  * (the simple boot-time path), and the `promises` namespace exposes the same
@@ -32,7 +34,7 @@
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { createHash } = require('node:crypto');
+const { createHash, randomUUID } = require('node:crypto');
 
 const { KerberosConfigError } = require('../errors.js');
 const { KerberosLoaderError } = require('./errors.js');
@@ -40,9 +42,19 @@ const { importCerbosPolicies } = require('../cerbos/importer.js');
 const { KerberosImportError } = require('../cerbos/errors.js');
 const { deserializePolicy } = require('../caching/codec.js');
 const { createLimiter } = require('../async.js');
+const { readBoolean, readLimit, readRecord } = require('../options.js');
 
 const BUNDLE_MARKER = 'kerberosPolicyBundle';
-const BUNDLE_FORMAT_VERSION = 1;
+// Format 2 added `schemas`. A bundle without schemas is still written as format
+// 1, so its version does not change and older releases can read it. They refuse
+// format 2, which is right: they would drop the schemas.
+const FORMAT_WITHOUT_SCHEMAS = 1;
+const FORMAT_WITH_SCHEMAS = 2;
+
+const FILE_OPTIONS = ['codec', 'cerbos', 'drop'];
+const DIRECTORY_OPTIONS = [...FILE_OPTIONS, 'recursive', 'concurrency'];
+const STAMP_OPTIONS = ['createdAt'];
+const BUNDLE_OPTIONS = ['codec', 'verify', 'expectedVersion'];
 
 const POLICY_ROOTS = ['resourcePolicy', 'principalPolicy', 'rolePolicy'];
 const POLICY_FILE_RE = /\.(json|ya?ml)$/i;
@@ -55,6 +67,7 @@ const DEFAULT_READ_CONCURRENCY = 64;
 
 const FORMAT = 'ALX_ERR_LOADER_FORMAT';
 const READ = 'ALX_ERR_LOADER_READ';
+const WRITE = 'ALX_ERR_LOADER_WRITE';
 const INTEGRITY = 'ALX_ERR_BUNDLE_INTEGRITY';
 
 function fail(code, message, file, cause) {
@@ -64,6 +77,10 @@ function fail(code, message, file, cause) {
 function invalid(code, message) {
   throw new KerberosConfigError(message, { code });
 }
+
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isMissing = (error) => error.code === 'ENOENT' || error.code === 'ENOTDIR';
 
 /** Deterministic JSON with lexicographically sorted object keys — the hash input. */
 function stableStringify(value) {
@@ -90,8 +107,9 @@ function assertNoFunctions(value, at) {
   }
 }
 
-function contentHash({ policies, derivedRoles }) {
-  return createHash('sha256').update(stableStringify({ policies, derivedRoles })).digest('hex');
+function contentHash({ policies, derivedRoles, schemas }) {
+  const content = Object.keys(schemas).length > 0 ? { policies, derivedRoles, schemas } : { policies, derivedRoles };
+  return createHash('sha256').update(stableStringify(content)).digest('hex');
 }
 
 /** Splits parsed Kerberos serialized documents into policies vs derived roles. */
@@ -189,21 +207,18 @@ function sortDirEntries(entries) {
   return entries.sort((a, b) => a.name.localeCompare(b.name, 'en'));
 }
 
-function normalizeOptions(options = {}) {
-  const {
-    codec = null,
-    cerbos = 'auto',
-    drop = [],
-    recursive = true,
-    concurrency = DEFAULT_READ_CONCURRENCY,
-  } = options;
+function normalizeOptions(options, allowed) {
+  const { codec = null, cerbos = 'auto', drop = [] } = readRecord(options, allowed, 'loader options');
   if (cerbos !== 'auto' && typeof cerbos !== 'boolean') {
     invalid('ALX_ERR_INVALID_OPTION', "invalid `cerbos` option — expected 'auto', true or false");
   }
-  if (typeof concurrency !== 'number' || Number.isNaN(concurrency) || concurrency < 1) {
-    invalid('ALX_ERR_INVALID_OPTION', 'invalid `concurrency` option — expected a number >= 1');
-  }
-  return { codec, cerbos, drop, recursive, concurrency };
+  return {
+    codec,
+    cerbos,
+    drop,
+    recursive: readBoolean(options, 'recursive', true),
+    concurrency: readLimit(options, 'concurrency', DEFAULT_READ_CONCURRENCY),
+  };
 }
 
 function maybeDeserialize({ policies, derivedRoles }, codec) {
@@ -227,27 +242,37 @@ function assembleDirectory({ files, texts, schemaFiles, schemaTexts, codec, cerb
   return { ...maybeDeserialize(into, codec), files, schemas };
 }
 
-function buildBundle(input, options = {}) {
+function buildBundle(input, options) {
+  readRecord(options, STAMP_OPTIONS, 'bundle options');
   if (!input || typeof input !== 'object') {
     invalid('ALX_ERR_INVALID_ARGUMENT', 'createPolicyBundle expects { policies, derivedRoles }');
   }
   const policies = input.policies ?? [];
   const derivedRoles = input.derivedRoles ?? [];
+  const schemas = input.schemas ?? {};
   if (!Array.isArray(policies) || !Array.isArray(derivedRoles)) {
     invalid('ALX_ERR_INVALID_ARGUMENT', 'createPolicyBundle expects `policies` and `derivedRoles` arrays');
   }
+  if (!isRecord(schemas)) invalid('ALX_ERR_INVALID_ARGUMENT', 'createPolicyBundle expects a `schemas` object');
   // JSON.stringify silently drops functions, so a deserialized policy would
   // bundle as a hollow shell — scan for them explicitly instead.
-  assertNoFunctions({ policies, derivedRoles }, '$');
+  assertNoFunctions({ policies, derivedRoles, schemas }, '$');
   const createdAt = options.createdAt === undefined ? new Date().toISOString() : options.createdAt;
-  return {
-    [BUNDLE_MARKER]: BUNDLE_FORMAT_VERSION,
-    version: contentHash({ policies, derivedRoles }),
+  const bundle = {
+    [BUNDLE_MARKER]: FORMAT_WITHOUT_SCHEMAS,
+    version: contentHash({ policies, derivedRoles, schemas }),
     ...(createdAt && { createdAt }),
     counts: { policies: policies.length, derivedRoles: derivedRoles.length },
     policies,
     derivedRoles,
   };
+  const schemaCount = Object.keys(schemas).length;
+  if (schemaCount > 0) {
+    bundle[BUNDLE_MARKER] = FORMAT_WITH_SCHEMAS;
+    bundle.counts.schemas = schemaCount;
+    bundle.schemas = schemas;
+  }
+  return bundle;
 }
 
 /** A bundle to write: passed through when already stamped, stamped otherwise. */
@@ -268,14 +293,26 @@ function parseBundleText(text, file) {
 }
 
 /** Marker check + hash verification + result assembly — everything after the read. */
-function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
-  if (!bundle || typeof bundle !== 'object' || bundle[BUNDLE_MARKER] !== BUNDLE_FORMAT_VERSION) {
-    fail(FORMAT, 'not a Kerberos policy bundle (missing/unknown marker) — create one with createPolicyBundle', file);
+function resolveBundle(bundle, file, options) {
+  const { codec = null, expectedVersion } = readRecord(options, BUNDLE_OPTIONS, 'bundle options');
+  if (expectedVersion !== undefined && typeof expectedVersion !== 'string') {
+    invalid('ALX_ERR_INVALID_OPTION', 'invalid `expectedVersion` option — expected the `version` of a bundle');
+  }
+  const format = isRecord(bundle) ? bundle[BUNDLE_MARKER] : undefined;
+  if (format !== FORMAT_WITHOUT_SCHEMAS && format !== FORMAT_WITH_SCHEMAS) {
+    const problem = typeof format === 'number' ? `unknown bundle format ${format}` : 'not a Kerberos policy bundle';
+    fail(FORMAT, `${problem} — create one with createPolicyBundle`, file);
   }
   const policies = bundle.policies ?? [];
   const derivedRoles = bundle.derivedRoles ?? [];
-  if (verify) {
-    const actual = contentHash({ policies, derivedRoles });
+  // A format 1 bundle never had schemas: any that are there were added later.
+  if (format === FORMAT_WITHOUT_SCHEMAS && bundle.schemas !== undefined) {
+    fail(FORMAT, 'a bundle of format 1 cannot carry schemas', file);
+  }
+  const schemas = bundle.schemas ?? {};
+  // An expected version says nothing unless the content matches the stamp.
+  if (readBoolean(options, 'verify', true) || expectedVersion !== undefined) {
+    const actual = contentHash({ policies, derivedRoles, schemas });
     if (actual !== bundle.version) {
       fail(
         INTEGRITY,
@@ -284,8 +321,12 @@ function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
       );
     }
   }
+  if (expectedVersion !== undefined && bundle.version !== expectedVersion) {
+    fail(INTEGRITY, `expected bundle version ${expectedVersion}, got ${bundle.version}`, file);
+  }
   return {
     ...maybeDeserialize({ policies, derivedRoles }, codec),
+    schemas,
     version: bundle.version,
     ...(bundle.createdAt && { createdAt: bundle.createdAt }),
   };
@@ -303,6 +344,23 @@ function readText(filePath) {
   }
 }
 
+/** Only a missing path is "not a directory"; one that cannot be read is an error. */
+function isDirectory(dir) {
+  try {
+    return fs.statSync(dir).isDirectory();
+  } catch (error) {
+    return isMissing(error) ? false : fail(READ, `failed to read — ${error.message}`, dir, error);
+  }
+}
+
+function readDirectory(dir) {
+  try {
+    return sortDirEntries(fs.readdirSync(dir, { withFileTypes: true }));
+  } catch (error) {
+    return fail(READ, `failed to read — ${error.message}`, dir, error);
+  }
+}
+
 /**
  * Loads one policy file (`.json` Kerberos/Cerbos document(s), or `.yaml`
  * Cerbos document(s)).
@@ -312,7 +370,7 @@ function readText(filePath) {
  * @returns {{ policies: unknown[], derivedRoles: unknown[] }}
  */
 function loadPolicyFile(filePath, options = {}) {
-  const { codec, cerbos, drop } = normalizeOptions(options);
+  const { codec, cerbos, drop } = normalizeOptions(options, FILE_OPTIONS);
   const into = { policies: [], derivedRoles: [] };
   ingestPolicyText(readText(filePath), filePath, { cerbos, drop }, into);
   return maybeDeserialize(into, codec);
@@ -321,7 +379,7 @@ function loadPolicyFile(filePath, options = {}) {
 /** Recursively collects policy files, skipping `_`-prefixed and hidden entries. */
 function collectFiles(dir, recursive, relative = '') {
   const files = [];
-  for (const entry of sortDirEntries(fs.readdirSync(dir, { withFileTypes: true }))) {
+  for (const entry of readDirectory(dir)) {
     if (skipEntry(entry.name)) continue;
     const entryRelative = relative ? `${relative}/${entry.name}` : entry.name;
     if (entry.isDirectory()) {
@@ -336,10 +394,10 @@ function collectFiles(dir, recursive, relative = '') {
 /** Collects `_schemas/**.json` files (relative to `_schemas/`), or [] when absent. */
 function collectSchemaFiles(dir) {
   const schemasDir = path.join(dir, '_schemas');
-  if (!fs.existsSync(schemasDir) || !fs.statSync(schemasDir).isDirectory()) return [];
+  if (!isDirectory(schemasDir)) return [];
   const files = [];
   const walk = (current, relative) => {
-    for (const entry of sortDirEntries(fs.readdirSync(current, { withFileTypes: true }))) {
+    for (const entry of readDirectory(current)) {
       const entryRelative = relative ? `${relative}/${entry.name}` : entry.name;
       if (entry.isDirectory()) walk(path.join(current, entry.name), entryRelative);
       else if (entry.name.endsWith('.json')) files.push(entryRelative);
@@ -360,10 +418,8 @@ function collectSchemaFiles(dir) {
  * @returns {{ policies: unknown[], derivedRoles: unknown[], files: string[], schemas: Record<string, unknown> }}
  */
 function loadPolicyDirectory(dir, options = {}) {
-  const { codec, cerbos, drop, recursive } = normalizeOptions(options);
-  if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    fail(READ, 'not a directory', dir);
-  }
+  const { codec, cerbos, drop, recursive } = normalizeOptions(options, DIRECTORY_OPTIONS);
+  if (!isDirectory(dir)) fail(READ, 'not a directory', dir);
   const files = collectFiles(dir, recursive);
   const schemaFiles = collectSchemaFiles(dir);
   return assembleDirectory({
@@ -378,14 +434,14 @@ function loadPolicyDirectory(dir, options = {}) {
 }
 
 /**
- * Stamps `{ policies, derivedRoles }` into a versioned bundle: `version` is
+ * Stamps `{ policies, derivedRoles, schemas }` into a versioned bundle: `version` is
  * the SHA-256 of the canonical (sorted-key) JSON of the content, so the same
  * policies always produce the same version and any change produces a new one.
  * Only SERIALIZED documents can be bundled — live policies contain functions.
  *
  * Pure CPU (no filesystem), so it has no `promises` counterpart.
  *
- * @param {{ policies?: unknown[], derivedRoles?: unknown[] }} input
+ * @param {{ policies?: unknown[], derivedRoles?: unknown[], schemas?: Record<string, unknown> }} input
  * @param {{ createdAt?: string | null }} [options] - ISO timestamp for the stamp (`null` omits it)
  * @returns {Record<string, unknown>}
  */
@@ -393,9 +449,32 @@ function createPolicyBundle(input, options = {}) {
   return buildBundle(input, options);
 }
 
+const statOrNull = (filePath) => {
+  try {
+    return fs.statSync(filePath);
+  } catch (error) {
+    if (isMissing(error)) return null;
+    throw error;
+  }
+};
+
 /**
- * Writes a bundle (or raw `{ policies, derivedRoles }`, which is stamped
- * first) to `filePath` as pretty JSON. Returns the bundle written.
+ * Where to write so that a reader sees the old bundle or the new one, never a
+ * part: a file next to the target, renamed over it. A symlink keeps pointing at
+ * its file. A pipe or a device cannot be replaced and is written to directly.
+ */
+const describeTarget = (filePath) => {
+  const stat = statOrNull(filePath);
+  if (stat !== null && !stat.isFile()) return { isReplaceable: false };
+  const target = stat === null ? filePath : fs.realpathSync(filePath);
+  const temporary = path.join(path.dirname(target), `.${path.basename(target)}.${randomUUID()}.tmp`);
+  return { isReplaceable: true, path: target, temporary, mode: stat === null ? 0o666 : stat.mode };
+};
+
+/**
+ * Writes a bundle (or raw `{ policies, derivedRoles, schemas }`, which is
+ * stamped first) to `filePath` as pretty JSON, atomically. Returns the bundle
+ * written.
  *
  * @param {string} filePath
  * @param {Record<string, unknown>} input
@@ -404,18 +483,41 @@ function createPolicyBundle(input, options = {}) {
  */
 function writePolicyBundle(filePath, input, options = {}) {
   const bundle = ensureBundle(input, options);
-  fs.writeFileSync(filePath, serializeBundle(bundle));
+  const text = serializeBundle(bundle);
+  try {
+    const target = describeTarget(filePath);
+    if (!target.isReplaceable) {
+      fs.writeFileSync(filePath, text);
+      return bundle;
+    }
+    try {
+      const file = fs.openSync(target.temporary, 'wx', target.mode);
+      try {
+        fs.writeFileSync(file, text);
+        fs.fsyncSync(file);
+      } finally {
+        fs.closeSync(file);
+      }
+      fs.renameSync(target.temporary, target.path);
+    } catch (error) {
+      fs.rmSync(target.temporary, { force: true });
+      throw error;
+    }
+  } catch (error) {
+    fail(WRITE, `failed to write bundle — ${error.message}`, filePath, error);
+  }
   return bundle;
 }
 
 /**
  * Loads a bundle from a file path or an already-parsed object, verifying its
  * hash stamp (disable with `verify: false`). A version mismatch — content
- * edited by hand, truncated, or stamped by something else — throws.
+ * edited by hand, truncated, or stamped by something else — throws. With
+ * `expectedVersion` the bundle must also be that very version.
  *
  * @param {string | Record<string, unknown>} source
- * @param {{ codec?: object, verify?: boolean }} [options]
- * @returns {{ policies: unknown[], derivedRoles: unknown[], version: string, createdAt?: string }}
+ * @param {{ codec?: object, verify?: boolean, expectedVersion?: string }} [options]
+ * @returns {{ policies: unknown[], derivedRoles: unknown[], schemas: Record<string, unknown>, version: string, createdAt?: string }}
  */
 function loadPolicyBundle(source, options = {}) {
   if (typeof source !== 'string') return resolveBundle(source, undefined, options);
@@ -441,15 +543,32 @@ async function readTextAsync(filePath) {
   }
 }
 
+async function isDirectoryAsync(dir) {
+  try {
+    const stat = await fsp.stat(dir);
+    return stat.isDirectory();
+  } catch (error) {
+    return isMissing(error) ? false : fail(READ, `failed to read — ${error.message}`, dir, error);
+  }
+}
+
+async function readDirectoryAsync(dir) {
+  try {
+    return sortDirEntries(await fsp.readdir(dir, { withFileTypes: true }));
+  } catch (error) {
+    return fail(READ, `failed to read — ${error.message}`, dir, error);
+  }
+}
+
 async function loadPolicyFileAsync(filePath, options = {}) {
-  const { codec, cerbos, drop } = normalizeOptions(options);
+  const { codec, cerbos, drop } = normalizeOptions(options, FILE_OPTIONS);
   const into = { policies: [], derivedRoles: [] };
   ingestPolicyText(await readTextAsync(filePath), filePath, { cerbos, drop }, into);
   return maybeDeserialize(into, codec);
 }
 
 async function collectFilesAsync(dir, recursive, relative = '') {
-  const entries = sortDirEntries(await fsp.readdir(dir, { withFileTypes: true }));
+  const entries = await readDirectoryAsync(dir);
   // Subdirectories walk concurrently; ordering stays deterministic because
   // results are concatenated in sorted-entry order, not completion order.
   const nested = await Promise.all(
@@ -467,15 +586,9 @@ async function collectFilesAsync(dir, recursive, relative = '') {
 
 async function collectSchemaFilesAsync(dir) {
   const schemasDir = path.join(dir, '_schemas');
-  let stat;
-  try {
-    stat = await fsp.stat(schemasDir);
-  } catch {
-    return [];
-  }
-  if (!stat.isDirectory()) return [];
+  if (!(await isDirectoryAsync(schemasDir))) return [];
   const walk = async (current, relative) => {
-    const entries = sortDirEntries(await fsp.readdir(current, { withFileTypes: true }));
+    const entries = await readDirectoryAsync(current);
     const nested = await Promise.all(
       entries.map(async (entry) => {
         const entryRelative = relative ? `${relative}/${entry.name}` : entry.name;
@@ -489,14 +602,8 @@ async function collectSchemaFilesAsync(dir) {
 }
 
 async function loadPolicyDirectoryAsync(dir, options = {}) {
-  const { codec, cerbos, drop, recursive, concurrency } = normalizeOptions(options);
-  let stat = null;
-  try {
-    stat = await fsp.stat(dir);
-  } catch {
-    // Falls through to the same `not a directory` failure as the sync driver.
-  }
-  if (!stat?.isDirectory()) fail(READ, 'not a directory', dir);
+  const { codec, cerbos, drop, recursive, concurrency } = normalizeOptions(options, DIRECTORY_OPTIONS);
+  if (!(await isDirectoryAsync(dir))) fail(READ, 'not a directory', dir);
 
   const [files, schemaFiles] = await Promise.all([collectFilesAsync(dir, recursive), collectSchemaFilesAsync(dir)]);
   // The whole point of the async driver: file contents stream in concurrently
@@ -512,7 +619,29 @@ async function loadPolicyDirectoryAsync(dir, options = {}) {
 
 async function writePolicyBundleAsync(filePath, input, options = {}) {
   const bundle = ensureBundle(input, options);
-  await fsp.writeFile(filePath, serializeBundle(bundle));
+  const text = serializeBundle(bundle);
+  try {
+    const target = describeTarget(filePath);
+    if (!target.isReplaceable) {
+      await fsp.writeFile(filePath, text);
+      return bundle;
+    }
+    try {
+      const file = await fsp.open(target.temporary, 'wx', target.mode);
+      try {
+        await file.writeFile(text);
+        await file.sync();
+      } finally {
+        await file.close();
+      }
+      await fsp.rename(target.temporary, target.path);
+    } catch (error) {
+      await fsp.rm(target.temporary, { force: true });
+      throw error;
+    }
+  } catch (error) {
+    fail(WRITE, `failed to write bundle — ${error.message}`, filePath, error);
+  }
   return bundle;
 }
 

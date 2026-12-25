@@ -15,6 +15,7 @@ const {
   createPolicyBundle,
   writePolicyBundle,
   loadPolicyBundle,
+  promises,
 } = require('../loader.js');
 
 const codec = createSafeExprCodec({ jsep });
@@ -170,13 +171,13 @@ describe('policy bundles', () => {
   it('stamps a content-addressed version', () => {
     const bundleA = createPolicyBundle(content, { createdAt: null });
     const bundleB = createPolicyBundle(
-      { policies: [...content.policies], derivedRoles: [...content.derivedRoles] },
+      { policies: [...content.policies], derivedRoles: [...content.derivedRoles], schemas: { ...content.schemas } },
       { createdAt: null },
     );
     assert.match(bundleA.version, /^[0-9a-f]{64}$/);
     assert.equal(bundleA.version, bundleB.version); // reproducible
     assert.equal('createdAt' in bundleA, false);
-    assert.deepEqual(bundleA.counts, { policies: 3, derivedRoles: 1 });
+    assert.deepEqual(bundleA.counts, { policies: 3, derivedRoles: 1, schemas: Object.keys(content.schemas).length });
 
     const changed = createPolicyBundle({ policies: content.policies.slice(1), derivedRoles: content.derivedRoles });
     assert.notEqual(changed.version, bundleA.version);
@@ -235,6 +236,57 @@ describe('policy bundles', () => {
     assert.equal(loadPolicyBundle(bundle).version, bundle.version);
   });
 
+  it('should carry the schemas of a directory, and hash them', () => {
+    const loaded = loadPolicyDirectory(REPO);
+    const bundle = createPolicyBundle(loaded, { createdAt: null });
+    assert.equal(bundle.kerberosPolicyBundle, 2);
+    assert.equal(bundle.counts.schemas, Object.keys(loaded.schemas).length);
+    assert.deepEqual(loadPolicyBundle(bundle).schemas, loaded.schemas);
+
+    const { schemas, ...rest } = bundle;
+    const [name] = Object.keys(schemas);
+    const changed = { ...rest, schemas: { ...schemas, [name]: {} } };
+    assert.throws(() => loadPolicyBundle(changed), { code: 'ALX_ERR_BUNDLE_INTEGRITY' });
+    assert.throws(() => loadPolicyBundle(rest), { code: 'ALX_ERR_BUNDLE_INTEGRITY' });
+  });
+
+  it('should keep format 1 and its version for a bundle without schemas', () => {
+    const { policies, derivedRoles } = loadPolicyDirectory(REPO);
+    const bundle = createPolicyBundle({ policies, derivedRoles, schemas: {} });
+    assert.equal(bundle.kerberosPolicyBundle, 1);
+    assert.equal('schemas' in bundle, false);
+    assert.deepEqual(loadPolicyBundle(bundle).schemas, {});
+    const smuggled = { ...bundle, schemas: { 'a.json': {} } };
+    assert.throws(() => loadPolicyBundle(smuggled), { code: 'ALX_ERR_LOADER_FORMAT' });
+    assert.throws(() => loadPolicyBundle({ ...bundle, kerberosPolicyBundle: 3 }), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      message: /unknown bundle format 3/,
+    });
+  });
+
+  it('should refuse a whole bundle of another version with expectedVersion', () => {
+    const { policies, derivedRoles } = loadPolicyDirectory(REPO);
+    const bundle = createPolicyBundle({ policies, derivedRoles });
+    const replaced = createPolicyBundle({ policies: policies.slice(1), derivedRoles });
+    const expectedVersion = bundle.version;
+    assert.equal(loadPolicyBundle(bundle, { expectedVersion }).version, expectedVersion);
+    assert.doesNotThrow(() => loadPolicyBundle(replaced));
+    assert.throws(() => loadPolicyBundle(replaced, { expectedVersion }), { code: 'ALX_ERR_BUNDLE_INTEGRITY' });
+    // A forged stamp does not help, with `verify: false` either.
+    const forged = { ...replaced, version: expectedVersion };
+    const lax = { expectedVersion, verify: false };
+    assert.throws(() => loadPolicyBundle(forged, lax), { code: 'ALX_ERR_BUNDLE_INTEGRITY' });
+  });
+
+  it('should refuse options nobody reads', () => {
+    const invalid = { code: 'ALX_ERR_INVALID_OPTION' };
+    const bundle = createPolicyBundle({ policies: [] });
+    assert.throws(() => loadPolicyBundle(bundle, { expectedversion: bundle.version }), invalid);
+    assert.throws(() => loadPolicyBundle(bundle, { verify: 'no' }), invalid);
+    assert.throws(() => createPolicyBundle({ policies: [] }, { created: null }), invalid);
+    assert.throws(() => loadPolicyDirectory(REPO, { recurse: false }), invalid);
+  });
+
   it('refuses to bundle deserialized (live) policies', () => {
     const live = loadPolicyDirectory(REPO, { codec });
     assert.throws(() => createPolicyBundle(live), { code: 'ALX_ERR_LOADER_FORMAT', message: /SERIALIZED/ });
@@ -242,8 +294,6 @@ describe('policy bundles', () => {
 });
 
 describe('promises API (async driver)', () => {
-  const { promises } = require('../loader.js');
-
   it('exposes the fs.promises-style namespace', () => {
     assert.deepEqual(Object.keys(promises).sort(), [
       'loadPolicyBundle',
@@ -340,6 +390,70 @@ describe('promises API (async driver)', () => {
       return true;
     });
   });
+});
+
+describe('writing a bundle', () => {
+  const drivers = { sync: async (...args) => writePolicyBundle(...args), async: promises.writePolicyBundle };
+  const input = { policies: [] };
+
+  for (const [name, write] of Object.entries(drivers)) {
+    it(`should replace the file at once and leave nothing behind (${name})`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-bundle-'));
+      const file = path.join(dir, 'bundle.json');
+      fs.writeFileSync(file, 'old');
+      const reader = fs.openSync(file, 'r');
+      await write(file, input);
+      // The old file is still whole for whoever has it open.
+      assert.equal(fs.readFileSync(reader, 'utf8'), 'old');
+      fs.closeSync(reader);
+      assert.equal(loadPolicyBundle(file).policies.length, 0);
+      assert.deepEqual(fs.readdirSync(dir), ['bundle.json']);
+    });
+
+    it(`should report a file that cannot be written (${name})`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-bundle-'));
+      const file = path.join(dir, 'missing', 'bundle.json');
+      await assert.rejects(write(file, input), (error) => {
+        assert.equal(error.code, 'ALX_ERR_LOADER_WRITE');
+        assert.equal(error.cause.code, 'ENOENT');
+        assert.equal(error.file, file);
+        return true;
+      });
+    });
+  }
+
+  it('should write through a symlink', { skip: process.platform === 'win32' }, () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-bundle-'));
+    const target = path.join(dir, 'real.json');
+    const link = path.join(dir, 'link.json');
+    fs.writeFileSync(target, 'old', { mode: 0o600 });
+    fs.symlinkSync(target, link);
+    writePolicyBundle(link, input);
+    assert.equal(fs.lstatSync(link).isSymbolicLink(), true);
+    assert.equal(loadPolicyBundle(target).policies.length, 0);
+    assert.equal(fs.statSync(target).mode & 0o777, 0o600);
+  });
+});
+
+describe('unreadable directories', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {
+  const drivers = { sync: async (...args) => loadPolicyDirectory(...args), async: promises.loadPolicyDirectory };
+
+  for (const [name, load] of Object.entries(drivers)) {
+    it(`should not read "no permission" as "no schemas" (${name})`, async () => {
+      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-locked-'));
+      fs.mkdirSync(path.join(dir, '_schemas'));
+      fs.chmodSync(path.join(dir, '_schemas'), 0o000);
+      try {
+        await assert.rejects(load(dir), (error) => {
+          assert.equal(error.code, 'ALX_ERR_LOADER_READ');
+          assert.equal(error.cause.code, 'EACCES');
+          return true;
+        });
+      } finally {
+        fs.chmodSync(path.join(dir, '_schemas'), 0o700);
+      }
+    });
+  }
 });
 
 describe('browser stub', () => {

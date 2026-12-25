@@ -234,17 +234,47 @@ function readNumber(source, start, fail) {
   return { type: 'num', kind: isDouble ? 'double' : 'int', value: Number(text), pos: start, end: i };
 }
 
+/** Adds the child nodes of a node to `into`; lists of arguments and entries count as part of the node. */
+const collectChildren = (node, into) => {
+  for (const value of Object.values(node)) {
+    if (typeof value !== 'object' || value === null) continue;
+    if (!Array.isArray(value)) into.push(value);
+    else for (const item of value) into.push(item);
+  }
+};
+
+// Far deeper than any condition, and far from the end of the stack.
+const MAX_NESTING = 100;
+// How much of an expression an error message quotes.
+const MAX_QUOTED = 200;
+// A chain like `a || b || c` nests to the left without recursion in the parser,
+// but the translator walks it recursively.
+const MAX_AST_DEPTH = 1000;
+
 /** Recursive-descent parser producing the CEL AST consumed by translate.js. */
 class CelParser {
   constructor(source) {
     this.source = source;
     this.tokens = tokenize(source);
     this.index = 0;
+    this.nesting = 0;
+  }
+
+  /** Runs a rule that calls itself, within the nesting limit. */
+  nest(rule) {
+    this.nesting++;
+    if (this.nesting > MAX_NESTING) {
+      this.fail(`nesting deeper than ${MAX_NESTING} levels`, this.peek(), UNSUPPORTED);
+    }
+    const node = rule.call(this);
+    this.nesting--;
+    return node;
   }
 
   fail(message, token = this.peek(), code = SYNTAX) {
     const at = token ? ` at offset ${token.pos}` : ' at end of input';
-    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${this.source}\``, { code });
+    const source = this.source.length > MAX_QUOTED ? `${this.source.slice(0, MAX_QUOTED)}…` : this.source;
+    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${source}\``, { code });
   }
 
   peek() {
@@ -273,10 +303,26 @@ class CelParser {
     const expr = this.parseExpr();
     const leftover = this.peek();
     if (leftover) this.fail('unexpected trailing content', leftover);
+    this.assertDepth(expr);
     return expr;
   }
 
+  /** Walks the tree with a list of its own, so the check cannot overflow either. */
+  assertDepth(root) {
+    let level = [root];
+    for (let depth = 1; level.length > 0; depth++) {
+      if (depth > MAX_AST_DEPTH) this.fail(`more than ${MAX_AST_DEPTH} chained operators`, null, UNSUPPORTED);
+      const next = [];
+      for (const node of level) collectChildren(node, next);
+      level = next;
+    }
+  }
+
   parseExpr() {
+    return this.nest(this.parseTernary);
+  }
+
+  parseTernary() {
     const test = this.parseOr();
     if (!this.atPunct('?')) return test;
     this.next();
@@ -354,7 +400,7 @@ class CelParser {
   parseUnary() {
     if (this.atPunct('!') || this.atPunct('-')) {
       const op = this.next().value;
-      return { type: 'unary', op, operand: this.parseUnary() };
+      return { type: 'unary', op, operand: this.nest(this.parseUnary) };
     }
     return this.parseMember();
   }

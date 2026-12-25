@@ -367,6 +367,65 @@ describe('importCerbosPolicies — refuses to guess', () => {
   });
 });
 
+describe('importCerbosPolicies — nesting limits', () => {
+  const DEEP = 20_000;
+  const unsupported = {
+    name: 'KerberosImportError',
+    code: 'ALX_ERR_IMPORT_UNSUPPORTED',
+    message: /deeper than|chained/,
+  };
+
+  it('should refuse deep YAML instead of overflowing the stack', () => {
+    const flow = `a: ${'['.repeat(DEEP)}${']'.repeat(DEEP)}`;
+    assert.throws(() => parseYamlDocuments(flow), unsupported);
+    assert.throws(() => parseYamlDocuments(`${'- '.repeat(DEEP)}a`), unsupported);
+    const blocks = [];
+    for (let i = 0; i < 500; i++) blocks.push(`${' '.repeat(i)}a:`);
+    assert.throws(() => parseYamlDocuments(blocks.join('\n')), unsupported);
+  });
+
+  it('should refuse deep CEL instead of overflowing the stack', () => {
+    const wrong = [
+      `${'('.repeat(DEEP)}true${')'.repeat(DEEP)}`,
+      `${'!'.repeat(DEEP)}true`,
+      `true${' || true'.repeat(DEEP)}`,
+      `R${'.a'.repeat(DEEP)}`,
+      `${'true ? true : '.repeat(DEEP)}true`,
+    ];
+    for (const source of wrong) {
+      assert.throws(
+        () => celToExpr(source),
+        (error) => {
+          assert.equal(error.code, unsupported.code);
+          assert.match(error.message, unsupported.message);
+          assert.ok(error.message.length < 500);
+          return true;
+        },
+      );
+    }
+  });
+
+  it('should refuse deep conditions of a parsed document', () => {
+    let match = { expr: 'true' };
+    for (let i = 0; i < DEEP; i++) match = { all: { of: [match] } };
+    const rule = { actions: ['*'], effect: 'EFFECT_ALLOW', roles: ['*'], condition: { match } };
+    const document = { resourcePolicy: { resource: 'doc', version: 'default', rules: [rule] } };
+    assert.throws(() => importCerbosPolicies(document), unsupported);
+  });
+
+  it('should take what real policies nest', () => {
+    const chain = `true${' || true'.repeat(500)}`;
+    assert.equal(celToExpr(chain), chain);
+    assert.equal(celToExpr(`${'('.repeat(50)}true${')'.repeat(50)}`), 'true');
+    assert.deepEqual(parseYamlDocuments(`a: ${'['.repeat(50)}${']'.repeat(50)}`).length, 1);
+  });
+
+  it('should see a key called __proto__', () => {
+    const text = 'resourcePolicy:\n  resource: doc\n  version: default\n  __proto__: { rules: [] }\n  rules: []\n';
+    assert.throws(() => importCerbosPolicies(text), { message: /unrecognized key `__proto__`/ });
+  });
+});
+
 describe('importCerbosPolicies — conformance corpus round-trip', () => {
   it('imports every corpus policy document', () => {
     const dir = path.join(__dirname, '..', 'conformance', 'policies');
