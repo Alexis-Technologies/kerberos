@@ -52,10 +52,10 @@ describe('loadPolicyDirectory', () => {
 
   it('should build a working engine end to end (codec + schemas wiring)', async () => {
     const Ajv = require('ajv');
+    const ajv = new Ajv({ allErrors: true });
     const withCodec = loadPolicyDirectory(REPO, { codec });
     const kerberos = new Kerberos(withCodec.policies, withCodec.derivedRoles, {
-      ajv: new Ajv({ allErrors: true }),
-      schemas: { enforcement: 'reject', definitions: loaded.schemas },
+      schemas: { enforcement: 'reject', definitions: loaded.schemas, compile: (schema) => ajv.compile(schema) },
     });
 
     const owner = { id: 'u1', roles: ['USER'] };

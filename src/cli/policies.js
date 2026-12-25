@@ -59,7 +59,7 @@ const createSchemaOptions = (mode, schemas, dir, requirers) => {
   const Ajv = requireOptional('ajv', requirers);
   if (Ajv === null) throw new UsageError('--schemas needs ajv to compile JSON Schemas: npm i ajv');
   const ajv = new Ajv({ allErrors: true, strict: false });
-  return { ajv, schemas: { enforcement: mode, definitions: schemas } };
+  return { schemas: { enforcement: mode, definitions: schemas, compile: (schema) => ajv.compile(schema) } };
 };
 
 const createEngine = async (dir, { schemas: mode = 'none', cwd }) => {

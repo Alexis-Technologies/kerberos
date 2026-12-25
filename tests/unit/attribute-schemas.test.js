@@ -1,7 +1,10 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
+const metaschema = require('@alexify/metaschema');
+const { fromJSONSchema } = require('@alexify/metaschema/generators');
 const Ajv = require('ajv');
 const { z } = require('zod');
+const mini = require('zod/mini');
 
 const { Kerberos, Effect } = require('../../index.js');
 
@@ -28,6 +31,9 @@ const PRINCIPAL_SCHEMA = {
   required: ['department'],
 };
 
+const ajv = new Ajv({ allErrors: true });
+const compile = (schema) => ajv.compile(schema);
+
 const buildEngine = ({ enforcement = 'reject', schemas, policies, options = {} } = {}) => {
   return new Kerberos(
     policies ?? [
@@ -45,9 +51,9 @@ const buildEngine = ({ enforcement = 'reject', schemas, policies, options = {} }
     ],
     [],
     {
-      ajv: new Ajv({ allErrors: true }),
       schemas: {
         enforcement,
+        compile,
         definitions: { 'expense.json': EXPENSE_SCHEMA, 'principal.json': PRINCIPAL_SCHEMA },
       },
       ...options,
@@ -133,8 +139,7 @@ describe('attribute schemas — reject enforcement', () => {
       ],
       [],
       {
-        ajv: new Ajv({ allErrors: true }),
-        schemas: { enforcement: 'reject', definitions: { 'expense.json': EXPENSE_SCHEMA } },
+        schemas: { enforcement: 'reject', compile, definitions: { 'expense.json': EXPENSE_SCHEMA } },
       },
     );
     const badResource = { kind: 'expense', id: 'e1', attr: {} };
@@ -253,9 +258,9 @@ describe('attribute schemas — scope chains', () => {
       ],
       [],
       {
-        ajv: new Ajv({ allErrors: true }),
         schemas: {
           enforcement: 'reject',
+          compile,
           definitions: {
             'strict.json': { type: 'object', required: ['amount'] },
             'lenient.json': { type: 'object' },
@@ -275,64 +280,194 @@ describe('attribute schemas — scope chains', () => {
 });
 
 describe('attribute schemas — definition kinds and configuration errors', () => {
-  it('should accept Zod schemas as definitions', async () => {
-    const engine = new Kerberos(
-      [
-        {
-          resourcePolicy: {
-            version: 'default',
-            resource: 'expense',
-            schemas: { resourceSchema: { ref: 'expense.zod' } },
-            rules: [{ actions: ['view'], effect: Effect.Allow, roles: ['USER'] }],
-          },
-        },
-      ],
-      [],
-      { schemas: { definitions: { 'expense.zod': z.object({ amount: z.number() }) } } },
-    );
-    const { results } = await engine.checkResources({
-      principal: goodPrincipal,
-      resources: [{ resource: { kind: 'expense', id: 'e1', attr: { amount: 'x' } }, actions: ['view'] }],
+  const engineFor = (definition, rest) =>
+    buildEngine({
+      schemas: { resourceSchema: { ref: 'expense' } },
+      options: { schemas: { definitions: { expense: definition }, ...rest } },
     });
-    assert.equal(results[0].actions.view, Effect.Deny);
-    assert.equal(results[0].validationErrors[0].path, '/amount');
+
+  const resourceWith = (attr) => ({ kind: 'expense', id: 'e1', attr });
+
+  const check = async (engine, attr) => {
+    const resources = [{ resource: resourceWith(attr), actions: ['view'] }];
+    const { results } = await engine.checkResources({ principal: goodPrincipal, resources });
+    return results[0];
+  };
+
+  // An amount that is a number and a list of tags that are strings.
+  const callable = Object.assign(() => assert.fail('a callable Standard Schema is not a validator function'), {
+    '~standard': {
+      version: 1,
+      vendor: 'test',
+      validate: ({ amount, tags = [] }) => {
+        const issues = [];
+        if (typeof amount !== 'number') issues.push({ message: 'not a number', path: ['amount'] });
+        for (let i = 0; i < tags.length; i++) {
+          if (typeof tags[i] !== 'string') {
+            issues.push({ message: 'not a string', path: [{ key: 'tags' }, { key: i }] });
+          }
+        }
+        return issues.length > 0 ? { issues } : { value: {} };
+      },
+    },
   });
 
-  it('should accept validator functions as definitions', async () => {
-    const engine = new Kerberos(
-      [
+  const TAGS_JSON_SCHEMA = {
+    type: 'object',
+    required: ['amount'],
+    properties: { amount: { type: 'number' }, tags: { type: 'array', items: { type: 'string' } } },
+  };
+
+  const definitions = {
+    metaschema: [
+      metaschema.Schema.from({
+        Struct: { unknown: 'ignore' },
+        amount: 'number',
+        tags: { array: 'string', required: false },
+      }),
+    ],
+    Zod: [z.object({ amount: z.number(), tags: z.array(z.string()).optional() })],
+    'zod/mini': [mini.object({ amount: mini.number(), tags: mini.optional(mini.array(mini.string())) })],
+    'a callable Standard Schema': [callable],
+    'a compiled Ajv schema': [ajv.compile(TAGS_JSON_SCHEMA)],
+    'a JSON Schema compiled by Ajv': [TAGS_JSON_SCHEMA, { compile }],
+    'a JSON Schema compiled by metaschema': [
+      TAGS_JSON_SCHEMA,
+      { compile: (schema) => fromJSONSchema(schema, { as: 'schema' }) },
+    ],
+  };
+  for (const [name, [definition, rest]] of Object.entries(definitions)) {
+    it(`should validate with ${name}`, async () => {
+      const engine = engineFor(definition, rest);
+      const valid = await check(engine, { amount: 1, tags: ['a'], unknown: true });
+      assert.equal(valid.actions.view, Effect.Allow);
+      assert.equal('validationErrors' in valid, false);
+      const invalid = await check(engine, { amount: 'x', tags: ['a', 2] });
+      assert.equal(invalid.actions.view, Effect.Deny);
+      const paths = invalid.validationErrors.map(({ path }) => path);
+      assert.deepEqual(paths, ['/amount', '/tags/1']);
+      for (const { message, source } of invalid.validationErrors) {
+        assert.equal(typeof message, 'string');
+        assert.equal(source, 'SOURCE_RESOURCE');
+      }
+    });
+  }
+
+  it('should show conditions the attributes of the request, not the output of the schema', async () => {
+    const seen = [];
+    const condition = {
+      match: ({ R }) => {
+        seen.push(R.attr);
+        return true;
+      },
+    };
+    const engine = buildEngine({
+      policies: [
         {
           resourcePolicy: {
             version: 'default',
             resource: 'expense',
-            schemas: { resourceSchema: { ref: 'expense.fn' } },
-            rules: [{ actions: ['view'], effect: Effect.Allow, roles: ['USER'] }],
+            schemas: { resourceSchema: { ref: 'expense' } },
+            rules: [{ actions: ['view'], effect: Effect.Allow, roles: ['USER'], condition }],
           },
         },
       ],
-      [],
+      options: { schemas: { definitions: { expense: z.object({ amount: z.string().transform(Number) }) } } },
+    });
+    const attr = { amount: '5', extra: true };
+    await check(engine, attr);
+    assert.deepEqual(seen, [{ amount: '5', extra: true }]);
+  });
+
+  it('should read what a validator function returns', async () => {
+    const answers = [
+      [undefined, null],
+      [true, null],
+      [[], null],
+      [false, [{ path: '', message: 'does not match schema "expense"' }]],
+      [['too much'], [{ path: '', message: 'too much' }]],
+      [[{ path: '/amount', message: 'too much' }], [{ path: '/amount', message: 'too much' }]],
+    ];
+    for (const [answer, expected] of answers) {
+      const { validationErrors = null } = await check(
+        engineFor(() => answer),
+        {},
+      );
+      const withSource = expected === null ? null : expected.map((error) => ({ ...error, source: 'SOURCE_RESOURCE' }));
+      assert.deepEqual(validationErrors, withSource);
+    }
+  });
+
+  it('should refuse a Standard Schema that fails without an issue', async () => {
+    const silent = { '~standard': { version: 1, vendor: 'test', validate: () => ({ issues: [] }) } };
+    const { actions, validationErrors } = await check(engineFor(silent), {});
+    assert.equal(actions.view, Effect.Deny);
+    assert.equal(validationErrors.length, 1);
+  });
+
+  it('should never read a promise or a wrong answer as valid, whatever onError says', async () => {
+    const seen = [];
+    const onRejection = (reason) => seen.push(reason);
+    process.on('unhandledRejection', onRejection);
+    const standard = (validate) => ({ '~standard': { version: 1, vendor: 'test', validate } });
+    try {
+      for (const definition of [
+        z.object({ amount: z.number().refine(async () => true) }),
+        async () => [],
+        async () => Promise.reject(new Error('late')),
+        () => 'fine',
+        standard(() => undefined),
+        standard(() => true),
+      ]) {
+        const engine = buildEngine({
+          schemas: { resourceSchema: { ref: 'expense' } },
+          options: { onError: 'deny', schemas: { definitions: { expense: definition } } },
+        });
+        const request = { principal: goodPrincipal, resource: resourceWith({ amount: 1 }), action: 'view' };
+        await assert.rejects(engine.isAllowed(request), {
+          name: 'KerberosValidationError',
+          code: 'ALX_ERR_INVALID_OPTION',
+        });
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      assert.deepEqual(seen, []);
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
+  it('should refuse at construction what cannot validate', () => {
+    const cases = [
+      [{ type: 'object' }, {}, /schemas\.compile/],
+      [{ type: 'object' }, { compile: () => ({}) }, /must return a Standard Schema/],
+      [{ type: 'object' }, { compile: () => undefined }, /must return a Standard Schema/],
+      [{ type: 'object' }, { compile: ajv }, /compile/],
+      [{ safeParse() {} }, { compile }, /3\.24/],
+      ['expense.json', { compile }, /expected a Standard Schema/],
+      [null, { compile }, /expected a Standard Schema/],
+      [[], { compile }, /expected a Standard Schema/],
+    ];
+    for (const [definition, rest, message] of cases) {
+      assert.throws(() => engineFor(definition, rest), {
+        name: 'KerberosConfigError',
+        code: 'ALX_ERR_INVALID_OPTION',
+        message,
+      });
+    }
+  });
+
+  it('should pass the ref to compile', () => {
+    const refs = [];
+    engineFor(
+      { type: 'object' },
       {
-        schemas: {
-          definitions: {
-            'expense.fn': (attr) => (typeof attr.amount === 'number' ? [] : ['amount must be a number']),
-          },
+        compile: (schema, ref) => {
+          refs.push(ref);
+          return ajv.compile(schema);
         },
       },
     );
-    const { results } = await engine.checkResources({
-      principal: goodPrincipal,
-      resources: [{ resource: { kind: 'expense', id: 'e1', attr: {} }, actions: ['view'] }],
-    });
-    assert.deepEqual(results[0].validationErrors, [
-      { path: '', message: 'amount must be a number', source: 'SOURCE_RESOURCE' },
-    ]);
-  });
-
-  it('should throw at construction on a JSON Schema definition without ajv', () => {
-    assert.throws(() => new Kerberos([], [], { schemas: { definitions: { 'x.json': { type: 'object' } } } }), {
-      code: 'ALX_ERR_INVALID_OPTION',
-      name: 'KerberosConfigError',
-    });
+    assert.deepEqual(refs, ['expense']);
   });
 
   it('should throw on a policy referencing an undefined schema (always, regardless of onError)', async () => {
@@ -378,7 +513,6 @@ describe('attribute schemas — definition kinds and configuration errors', () =
             },
           ],
           [],
-          { z },
         ),
       { code: 'ALX_ERR_INVALID_POLICY', message: /ref/ },
     );
@@ -397,9 +531,9 @@ describe('attribute schemas — driver parity', () => {
         },
       },
     ];
-    const schemas = { enforcement: 'reject', definitions: { 'expense.json': EXPENSE_SCHEMA } };
-    const syncEngine = new Kerberos(policies, [], { ajv: new Ajv({ allErrors: true }), schemas });
-    const asyncEngine = new Kerberos(policies, [], { ajv: new Ajv({ allErrors: true }), schemas, cache: new Map() });
+    const schemas = { enforcement: 'reject', compile, definitions: { 'expense.json': EXPENSE_SCHEMA } };
+    const syncEngine = new Kerberos(policies, [], { schemas });
+    const asyncEngine = new Kerberos(policies, [], { schemas, cache: new Map() });
 
     for (const attr of [{ amount: 1 }, {}, { amount: 'x' }]) {
       const args = {

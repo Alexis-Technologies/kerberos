@@ -8,6 +8,9 @@ importers:
 
   .:
     devDependencies:
+      '@alexify/metaschema':
+        specifier: ^4.0.0
+        version: 4.0.0
       '@alexify/metaskills':
         specifier: ^1.3.0
         version: 1.3.0
@@ -139,6 +142,10 @@ importers:
         version: 4.6.7
 
 packages:
+
+  '@alexify/metaschema@4.0.0':
+    resolution: {integrity: sha512-K4dZNtyF7/rCw3/616aWjR7ol8ej51qXlNCVPKlI2yK8KApByJztlVzC+YbiGs0iPTkIMoU8seq+rpqbGtdoRw==}
+    engines: {node: '>=18.0.0'}
 
   '@alexify/metaskills@1.3.0':
     resolution: {integrity: sha512-rsS+OAne0qNWWCJxbv5nVT+BqnNNEeYDZN26brG04fvz61qA77WWxt6XpbRAx259el1ta36oS6sbbZOIr+z25A==}
@@ -3116,6 +3123,8 @@ packages:
     resolution: {integrity: sha512-bXE4cR/kVZhKZX/RjPEflHaKVhUVl85noU3v6b8apfQEc1x4A+zBxjZ4lN8LqGd6WZ3dl98pY4o717VFmoPp+A==}
 
 snapshots:
+
+  '@alexify/metaschema@4.0.0': {}
 
   '@alexify/metaskills@1.3.0': {}
 

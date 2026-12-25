@@ -49,10 +49,10 @@ class Evaluator {
 
   #schemas;
 
-  constructor(store, relationRoles, { schemas, ajv }) {
+  constructor(store, relationRoles, { schemas }) {
     this.#store = store;
     this.#relationRoles = relationRoles;
-    this.#schemas = schemas === null ? null : loadAttributeSchemas().createAttributeSchemaRegistry(schemas, ajv);
+    this.#schemas = schemas === null ? null : loadAttributeSchemas().createAttributeSchemaRegistry(schemas);
   }
 
   get isSync() {

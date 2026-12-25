@@ -3,8 +3,8 @@
  *
  * A resource policy may declare `schemas.principalSchema` / `resourceSchema`
  * references (with optional `ignoreWhen.actions` globs); the engine's
- * `schemas` option maps those refs to actual validators and picks the
- * enforcement level:
+ * `schemas` option maps those refs to validators and picks the enforcement
+ * level:
  *
  * - `reject` (default when the option is set): a request whose attributes
  *   fail validation is denied for every action, with the failures reported as
@@ -13,99 +13,123 @@
  *   but evaluation proceeds normally;
  * - `none`:  schema references in policies are inert (Cerbos's own default).
  *
- * A definition may be a plain object (JSON Schema — compiled with the
- * engine's `ajv` option), a Zod-like schema (anything with `safeParse`), or a
- * function returning error messages. Every validator is normalized to
- * `(value) => Array<{ path, message }>` at construction, so evaluation-time
- * validation is a plain call. Validation errors follow Cerbos's shape:
+ * A definition is a Standard Schema of any library, a function, or a JSON
+ * Schema that the `compile` hook turns into one of the two. Each becomes
+ * `(value) => Array<{ path, message }>` at construction. Only the verdict is
+ * used: conditions read the attributes of the request, not what a schema made
+ * of them. Failures follow Cerbos's shape:
  * `{ path, message, source: 'SOURCE_PRINCIPAL' | 'SOURCE_RESOURCE' }`.
- *
- * Platform-neutral, zero dependencies.
  */
 
 const { KerberosConfigError, KerberosValidationError } = require('./errors.js');
-const { ajvIssues, zodIssues } = require('./error-tools.js');
-const { readRecord } = require('./options.js');
+const { isRecord, readChoice, readFunction, readRecord } = require('./options.js');
 
-const ENFORCEMENT_LEVELS = new Set(['none', 'warn', 'reject']);
+const ENFORCEMENT_LEVELS = ['reject', 'warn', 'none'];
 
-/** What a validator function returned for one failure, as `{ path, message }`. */
-const toFailure = (entry) => {
-  if (typeof entry !== 'object' || entry === null) return { path: '', message: String(entry) };
-  return { path: typeof entry.path === 'string' ? entry.path : '', message: String(entry.message ?? 'invalid') };
+const ignore = () => {};
+
+const misbehaved = (ref, problem) =>
+  new KerberosValidationError(`Attribute schema "${ref}": ${problem}`, { code: 'ALX_ERR_INVALID_OPTION' });
+
+/** A promise is truthy and carries no issues, so it would read as valid. */
+const assertSync = (result, ref) => {
+  if (typeof result?.then !== 'function') return;
+  result.then(undefined, ignore);
+  throw misbehaved(ref, 'the validator returned a promise. Attributes are validated synchronously');
 };
 
-const normalizeErrors = (raw, ref) => {
-  if (raw === undefined || raw === null || raw === true) return [];
-  if (raw === false) return [{ path: '', message: `does not match schema "${ref}"` }];
-  if (!Array.isArray(raw)) {
-    throw new KerberosValidationError(
-      `Attribute schema "${ref}": a validator function must return an array of errors (or nothing when valid)`,
-      { code: 'ALX_ERR_INVALID_OPTION' },
-    );
-  }
+/** `['items', 0]` or `[{ key: 'items' }, ...]` as `/items/0`. */
+const toPointer = (path) => {
+  let pointer = '';
+  for (const segment of path ?? []) pointer += `/${String(segment?.key ?? segment)}`;
+  return pointer;
+};
+
+/** One failure as a function reports it: a text, Ajv's error or `{ path, message }`. */
+const toFailure = (entry) => {
+  if (typeof entry !== 'object' || entry === null) return { path: '', message: String(entry) };
+  const path = entry.instancePath ?? entry.path;
+  return { path: typeof path === 'string' ? path : '', message: String(entry.message ?? 'invalid') };
+};
+
+const readFailures = (entries, ref, toEntry) => {
   const failures = [];
-  for (let i = 0; i < raw.length; i++) failures.push(toFailure(raw[i]));
+  for (const entry of entries) failures.push(toEntry(entry));
+  // Refused without a reason is still refused.
+  if (failures.length === 0) failures.push({ path: '', message: `does not match schema "${ref}"` });
   return failures;
 };
 
-const compileDefinition = (ref, definition, ajv) => {
-  // Zod-like: anything exposing safeParse (covers Zod 3/4 schemas).
-  if (definition && typeof definition.safeParse === 'function') {
-    return (value) => {
-      const parsed = definition.safeParse(value);
-      return parsed.success ? [] : zodIssues(parsed.error);
-    };
-  }
+const toIssueFailure = ({ path, message }) => ({ path: toPointer(path), message: message ?? 'invalid' });
 
-  // Custom validator function.
-  if (typeof definition === 'function') {
-    return (value) => normalizeErrors(definition(value), ref);
-  }
+const fromStandardSchema = (ref, schema) => (value) => {
+  const result = schema['~standard'].validate(value);
+  assertSync(result, ref);
+  if (!isRecord(result)) throw misbehaved(ref, 'validate() of a Standard Schema must return an object');
+  return result.issues === undefined ? [] : readFailures(result.issues, ref, toIssueFailure);
+};
 
-  // Plain object: JSON Schema, compiled through the engine's ajv option.
-  if (definition && typeof definition === 'object') {
-    if (!ajv) {
-      throw new KerberosConfigError(
-        `Attribute schema "${ref}" is a JSON Schema, which requires the \`ajv\` engine option to compile ` +
-          '(or provide a Zod schema / validator function instead)',
-      );
-    }
-    const validate = ajv.compile(definition);
-    return (value) => {
-      return validate(value) ? [] : ajvIssues(validate.errors);
-    };
+// A function of the caller, or a compiled Ajv schema: it answers `false` and
+// leaves the reasons in `errors`.
+const fromFunction = (ref, validate) => (value) => {
+  const answer = validate(value);
+  assertSync(answer, ref);
+  if (answer === undefined || answer === null || answer === true) return [];
+  if (answer === false) return readFailures(validate.errors ?? [], ref, toFailure);
+  if (!Array.isArray(answer)) {
+    throw misbehaved(ref, 'a validator function must return an array of errors (or nothing when valid)');
   }
+  return answer.length === 0 ? [] : readFailures(answer, ref, toFailure);
+};
 
-  throw new KerberosConfigError(
-    `Attribute schema "${ref}": expected a JSON Schema object, a Zod-like schema or a validator function`,
-  );
+/** `null` when the definition cannot validate by itself. */
+const toValidator = (ref, definition) => {
+  // Before functions: the schemas of some libraries are callable.
+  if (typeof definition?.['~standard']?.validate === 'function') return fromStandardSchema(ref, definition);
+  if (typeof definition === 'function') return fromFunction(ref, definition);
+  return null;
+};
+
+const compileDefinition = (ref, definition, compile) => {
+  const validator = toValidator(ref, definition);
+  if (validator !== null) return validator;
+  const where = `Attribute schema "${ref}"`;
+  if (!isRecord(definition)) {
+    throw new KerberosConfigError(`${where}: expected a Standard Schema, a validator function or a JSON Schema`);
+  }
+  if (typeof definition.safeParse === 'function') {
+    throw new KerberosConfigError(`${where}: this Zod schema is no Standard Schema — update zod to 3.24 or later`);
+  }
+  if (compile === null) {
+    throw new KerberosConfigError(
+      `${where} is a JSON Schema — pass schemas.compile, for example (schema) => ajv.compile(schema)`,
+    );
+  }
+  const compiled = toValidator(ref, compile(definition, ref));
+  if (compiled !== null) return compiled;
+  throw new KerberosConfigError(`${where}: schemas.compile must return a Standard Schema or a validator function`);
 };
 
 /**
  * Builds the engine's attribute-schema registry from the `schemas` option.
  * Returns `null` when enforcement is off (no option, or `enforcement: 'none'`).
- *
- * @param {unknown} ajv - the engine's ajv option (used to compile JSON Schema definitions)
  */
-const createAttributeSchemaRegistry = (options, ajv) => {
+const createAttributeSchemaRegistry = (options) => {
   if (options === undefined || options === null) return null;
-  readRecord(options, ['enforcement', 'definitions'], 'schemas option');
-  const enforcement = options.enforcement ?? 'reject';
-  if (!ENFORCEMENT_LEVELS.has(enforcement)) {
-    throw new KerberosConfigError(`Invalid schemas.enforcement "${enforcement}" — expected 'none', 'warn' or 'reject'`);
-  }
+  readRecord(options, ['enforcement', 'definitions', 'compile'], 'schemas option');
+  const enforcement = readChoice(options, 'enforcement', ENFORCEMENT_LEVELS);
+  const compile = readFunction(options, 'compile');
   if (enforcement === 'none') return null;
 
   const definitions = options.definitions ?? {};
-  if (typeof definitions !== 'object' || definitions === null || Array.isArray(definitions)) {
+  if (!isRecord(definitions)) {
     throw new KerberosConfigError(
       'Invalid schemas.definitions — expected an object mapping refs to schema definitions',
     );
   }
 
   const validators = new Map();
-  for (const ref of Object.keys(definitions)) validators.set(ref, compileDefinition(ref, definitions[ref], ajv));
+  for (const ref of Object.keys(definitions)) validators.set(ref, compileDefinition(ref, definitions[ref], compile));
 
   return {
     enforcement,
