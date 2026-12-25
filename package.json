@@ -2,6 +2,7 @@
   "name": "@alexify/kerberos",
   "version": "4.3.0",
   "description": "Fast, zero-dependency in-process authorization engine for Node.js and browsers — ABAC, RBAC and ReBAC (Zanzibar-style relations) with Cerbos-like policies, caveats, OpenTelemetry and pluggable validation/caching",
+  "type": "commonjs",
   "main": "index.js",
   "bin": {
     "kerberos": "bin/kerberos.js"
@@ -35,8 +36,10 @@
       "types": "./loader.d.ts",
       "browser": "./src/loader/browser.js",
       "default": "./loader.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "sideEffects": false,
   "directories": {
     "test": "test"
   },
@@ -44,6 +47,7 @@
     "test": "node --test test/*.test.js",
     "test:coverage": "c8 --all --include 'src/**' --check-coverage --lines 95 --statements 95 --branches 90 --functions 95 --reporter text --reporter lcov node --test test/*.test.js",
     "test:types": "tsd",
+    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts",
     "test:conformance": "node --test conformance/*.test.js",
     "bench": "node bench/bench.js",
     "bench:coldstart": "node bench/coldstart.js",
@@ -51,12 +55,15 @@
     "format": "oxfmt src test scripts bench conformance bin",
     "format:check": "oxfmt --check src test scripts bench conformance bin",
     "size": "node scripts/size.js",
+    "check:pack": "node scripts/check-pack.js",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "bench:compare": "node bench/compare.js",
     "bench:report": "node bench/report.js",
-    "size:compare": "node scripts/size-compare.js"
+    "size:compare": "node scripts/size-compare.js",
+    "prepare": "alexiskills claude --pack design,library,runtime,backend,security",
+    "prepublishOnly": "pnpm run lint && pnpm run format:check && pnpm run test:coverage && pnpm run test:types && pnpm run check:dts && pnpm run test:conformance && pnpm run size --check && pnpm run check:pack"
   },
   "tsd": {
     "directory": "test"
@@ -95,6 +102,7 @@
   },
   "homepage": "https://kerberosjs.vercel.app/",
   "devDependencies": {
+    "@alexify/metaskills": "^1.3.0",
     "@braintree/sanitize-url": "^7.1.2",
     "@casl/ability": "^7.0.1",
     "@cerbos/api": "^0.11.1",
@@ -159,6 +167,7 @@
     "loader.d.ts",
     "bin/",
     "src/",
+    "!**/CLAUDE.md",
     "LICENSE",
     "README.md",
     "CHANGELOG.md",
