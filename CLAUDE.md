@@ -4,7 +4,7 @@ Guidance for Claude Code (claude.ai/code) in this repository. The notes for one 
 
 ## Project
 
-Kerberos.js (`@alexify/kerberos`) is a zero-dependency (~45 KB min+gzip), in-process authorization engine for JavaScript — a lightweight, embeddable alternative to Cerbos. It evaluates `resourcePolicy` / `principalPolicy` / `rolePolicy` documents against `(principal, resource, action)` requests and returns `EFFECT_ALLOW` / `EFFECT_DENY`, with optional derived roles, conditions, variables, constants, outputs, scopes, schema validation, attribute-schema enforcement (Cerbos `schemas` parity via the `schemas` engine option), audit logging, cache-backed dynamic policies, ReBAC (relation-backed derived roles + a built-in SpiceDB-inspired Zanzibar-lite resolver on the `/relations` subpath), Cerbos-compatible resources query plans (`planResources`), a Cerbos policy importer (YAML + CEL→`$expr`, on the `/cerbos` subpath), and a Node-only file/directory policy loader with hash-stamped bundles (`/loader` subpath). Runs in Node.js and the browser.
+Kerberos.js (`@alexify/kerberos`) is a zero-dependency (~25 KB min+gzip for the main entry), in-process authorization engine for JavaScript — a lightweight, embeddable alternative to Cerbos. It evaluates `resourcePolicy` / `principalPolicy` / `rolePolicy` documents against `(principal, resource, action)` requests and returns `EFFECT_ALLOW` / `EFFECT_DENY`, with optional derived roles, conditions, variables, constants, outputs, scopes, built-in shape checks, attribute-schema enforcement (Cerbos `schemas` parity via the `schemas` engine option, any Standard Schema), audit logging, cache-backed dynamic policies, ReBAC (relation-backed derived roles + a built-in SpiceDB-inspired Zanzibar-lite resolver on the `/relations` subpath), Cerbos-compatible resources query plans (`planResources`, with the planner of the `/planning` subpath), a Cerbos policy importer (YAML + CEL→`$expr`, on the `/cerbos` subpath), and a Node-only file/directory policy loader with hash-stamped bundles (`/loader` subpath). Runs in Node.js and the browser.
 
 Package manager is **pnpm** (the exact pinned version is the `packageManager` field in `package.json`). CommonJS throughout (`require`/`module.exports`), no build/transpile step — `src/` ships as-is.
 
@@ -41,8 +41,11 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 | --- | --- |
 | `src/kerberos.js`, `src/engine/`, `src/decision.js` | the engine and the decision walk ([src/CLAUDE.md](src/CLAUDE.md)) |
 | `src/<name>/` | one DSL concept each: class, schema builders, validation |
-| `src/caching/` | cache reader and the eval-free `$expr` codec ([notes](src/caching/CLAUDE.md)) |
-| `src/planning/` | query plans ([notes](src/planning/CLAUDE.md)) |
+| `src/parts.js` | how an engine is given the planner, the cache, the logger and telemetry, which it never imports |
+| `src/caching/` | `/caching` and `/codec`: the policy cache, the reader and the eval-free `$expr` codec ([notes](src/caching/CLAUDE.md)) |
+| `src/planning/` | `/planning`: query plans ([notes](src/planning/CLAUDE.md)) |
+| `src/telemetry.js`, `src/logging.js` | `/telemetry` and `/logging` |
+| `src/schemas/` | `/schemas`: metaschema definitions of arguments and documents |
 | `src/relations/` | the ReBAC resolver, `/relations` ([notes](src/relations/CLAUDE.md)) |
 | `src/cerbos/` | the Cerbos importer, `/cerbos` ([notes](src/cerbos/CLAUDE.md)) |
 | `src/loader/` | files, directories and bundles, `/loader`, Node only ([notes](src/loader/CLAUDE.md)) |
@@ -53,7 +56,8 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 
 ## Invariants
 
-- **No runtime dependencies.** Validation backends, the cache, the logger, OpenTelemetry and `jsep` are injected and checked by shape.
+- **No runtime dependencies.** Schema libraries, the store, the logger, OpenTelemetry, `jsep` and metaschema are injected and checked by shape.
+- **The main entry imports no part.** `tests/unit/bundle.test.js` fails when a module of `/planning`, `/caching`, `/codec`, `/telemetry`, `/logging` or `/schemas` gets into it.
 - **Refuse, never guess.** An error, a corrupt document or a construct that cannot be translated is never read as an answer: it throws or denies. In a DENY rule or an exclusion, "not matched" widens access.
 - **The engine, the sync and async drivers and the planner agree.** `tests/unit/plan-parity.test.js` and `tests/unit/sync-async-parity.test.js` hold them together; keep both green in the same change.
 - **Cerbos claims are checked on a live, pinned PDP**, not from its documentation. Differences go to `conformance/DIVERGENCES.md`.
@@ -62,10 +66,10 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 
 ## Public exports
 
-The full package surface is assembled in `src/index.js` (main entry), `tests.js` (dev-only `/tests` subpath), `relations.js` (`/relations` subpath), `cerbos.js` (`/cerbos` subpath) and `loader.js` (Node-only `/loader` subpath) — check all five when adding a new export, and update `index.d.ts` / `tests.d.ts` / `relations.d.ts` / `cerbos.d.ts` / `loader.d.ts` in the repo root accordingly, since types are hand-maintained (not generated; `tests/unit/export-parity.test.js` guards runtime ↔ d.ts drift). Also update `docs/api/exports.md`, which mirrors those tables for the docs site.
+The full package surface is assembled in `src/index.js` (main entry), `tests.js` (dev-only `/tests` subpath), and one file per subpath: `relations.js`, `cerbos.js`, `planning.js`, `caching.js`, `codec.js`, `telemetry.js`, `logging.js`, `schemas.js` and `loader.js` (Node only). Each has its `.d.ts` in the repo root; update it with every new export, since types are hand-maintained (not generated; `tests/unit/export-parity.test.js` guards runtime ↔ d.ts drift). Also update `docs/api/exports.md`, which mirrors those tables for the docs site.
 
 ## Why there is no separate ESM build
 
-CJS doesn't give property-level tree-shaking inside a single module, but the real size control for this package is the subpath exports (`/relations`, `/tests`, `/cerbos`, `/loader`), which drop entire files rather than individual exports. The main entry's DSL classes (Conditions, ResourcePolicy, RolePolicy, DerivedRoles, ...) are interdependent — the engine needs all of them at once — so there's no dead code to shake there regardless of module format.
+CJS doesn't give property-level tree-shaking inside a single module, but the real size control for this package is the subpath exports, which drop entire files rather than individual exports. The main entry's DSL classes (Conditions, ResourcePolicy, RolePolicy, DerivedRoles, ...) are interdependent — the engine needs all of them at once — so there's no dead code to shake there regardless of module format.
 
 A full ESM+CJS dual build is a deliberate non-goal: (1) it would contradict the "src/ ships as-is, no build step" philosophy; (2) heavy use of `instanceof` for self-classification (parsePolicy, schema builders, RelationResolver) creates a real dual package hazard risk if a CJS and an ESM copy ever load simultaneously in the same dependency tree.

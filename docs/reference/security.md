@@ -25,13 +25,13 @@ deliberately different from a networked authorization server:
   sandbox in-memory policy functions.
 - **Dynamic (cache-stored) policies are data.** Policies loaded through the
   `cache` option must be JSON. With the built-in safe codec
-  (`codec: { jsep }`), `{ "$expr": "..." }` descriptors are evaluated by an
+  (`createSafeExprCodec({ jsep })`), `{ "$expr": "..." }` descriptors are evaluated by an
   **eval-free AST allowlist interpreter**: no `eval`, no `new Function`, no
   `fn.toString()`; identifiers resolve only against `{P, R, V, C}` and curated
   safe builtins; `__proto__` / `prototype` / `constructor` access is blocked at
   the interpreter level regardless of spelling; expression length, nesting
   depth and the AST cache size are bounded by default (configurable via
-  `codec: { maxExprLength, maxDepth, maxCachedExprs }`).
+  `createSafeExprCodec({ jsep, maxExprLength, maxDepth, maxCachedExprs })`).
 - **A compromised policy store means compromised authorization decisions.**
   The codec prevents code execution and resource exhaustion from a hostile
   store, but an attacker who can write policies can still grant or deny
@@ -89,17 +89,16 @@ deliberately different from a networked authorization server:
 ## Philosophy: opt-in safety layers
 
 Kerberos targets users who know what they are doing; safety layers are
-explicit, composable opt-ins rather than built-in overhead:
+explicit and composable:
 
-- **Validation** is provided by the validation backend you pass (`z`, `ajv`,
-  or `ajv` + `typebox`). Without a backend the engine still refuses
-  what would change a decision unnoticed (an unknown effect or key, a rule that
-  reaches nobody, a derived role nobody defines, malformed arguments); the rest
-  of a shape is accepted as-is. If you load policies from anywhere you do not
-  fully control, configure a validation backend.
-- **Dynamic-policy safety** is provided by using `codec` together with
-  `cache`. Passing `cache` without a codec hands cached values to policy
-  constructors unmodified — do that only when you fully trust the store.
+- **Shapes are always checked.** Policies, derived roles, relation schemas and
+  the arguments of every call are checked by the engine itself; there is no
+  option to turn that off. What it cannot know is your data: declare
+  [attribute schemas](/guide/schema-validation#attribute-schemas-cerbos-schemas) so that a wrongly typed attribute
+  denies instead of flowing into a condition.
+- **Dynamic-policy safety** is provided by the `codec` of `createPolicyCache`.
+  Without one, stored values go to the policy constructors unmodified — do that
+  only when you fully trust the store.
 - **Failure semantics** are controlled by `onError` (`'throw'` by default;
   `'deny'` for fail-closed deployments). A throwing logger or telemetry
   backend can never affect authorization results — those integrations are

@@ -52,7 +52,7 @@ Hooks may be sync or async; they are awaited. A hook changes the outcome in exac
 
 ### What a hook receives
 
-- `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the same principal/resource objects the engine evaluates (under Zod, the parsed output; **without a validation backend, the caller's own objects**). After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects without a validation backend and leaves no trace in the audit log. Enrich by returning a replacement instead.
+- `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the caller's own objects, which the engine evaluates. After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects and leaves no trace in the audit log. Enrich by returning a replacement instead.
 - `info` — `{ index, total, resource, actions }` (frozen): the resource's position in the request (`0` of `1` for `isAllowed`), the resource object and the requested actions.
 - `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName?, errorCode? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
 - `summary` — `{ success, durationMs, error?, failClosed?, enriched? }`. `success` is `false` whenever the request failed, **including** when `onError: 'deny'` converted the failure into a fail-closed result — `failClosed: true` tells the two apart; `enriched: true` says `beforeRequest` replaced the arguments.
@@ -178,7 +178,7 @@ kerberos
 | `plan` | `{ callId, reqKind, reqId?, principal, resource, actions, filterKind, opaqueCount, relationCount, enriched? }` | After `planResources` built its filter. |
 | `relations:resolved` | `{ callId, principal, resource, relations, granted, mode: 'list' \| 'check', durationMs }` | After the `relations` resolver answered for one resource. |
 | `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName?, errorCode? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
-| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `cacheRetry.breaker` changed its state. |
+| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `retry.breaker` changed its state. |
 
 Rules every payload follows:
 

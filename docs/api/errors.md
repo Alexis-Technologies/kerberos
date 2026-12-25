@@ -12,7 +12,7 @@ try {
 ```
 
 - `cause` is what failed underneath: a driver error, a user callback, a parser. Codes of Node.js and of other packages stay on it, so a missing policy file is `error.cause.code === 'ENOENT'`.
-- `details` holds structured data. When a validation backend refused a value, it is a list of `{ path, message }`.
+- `details` holds structured data. When arguments have the wrong shape, it is a list of `{ path, message }`, the path as a JSON pointer.
 - Evaluation-phase errors follow the [`onError`](/guide/configuration#options) option. `KerberosValidationError` always throws.
 
 ## Classes
@@ -22,7 +22,7 @@ try {
 | `KerberosConfigError` | A wrong option, event name, listener or helper argument. Extends `TypeError`. | main entry |
 | `KerberosPolicyError` | A policy or derived-roles document the engine refuses, or a condition of one that threw. | main entry |
 | `KerberosValidationError` | Malformed method arguments (always propagates — a programming error, not a deny). | main entry |
-| `KerberosCacheError` | A `cache.get` failure that persists after the [`cacheRetry`](/guide/configuration#options) attempts. | main entry |
+| `KerberosCacheError` | A read of the store that keeps failing after the [`retry`](/guide/configuration#options) attempts. | main entry |
 | `KerberosCodecError` | A cached policy or tuple document that is corrupt or fails to deserialize (see [Dynamic tuples](/guide/relations-resolver#dynamic-tuples-cache-backed)). | main entry |
 | `KerberosExprError` | A `{ $expr }` string outside the [safe allowlist](/reference/safe-builtins), over a codec limit or not parseable. | main entry |
 | `KerberosRelationsError` | An invalid relation schema or tuple, a guard hit while resolving, or a resolver that did not answer. | main entry |
@@ -48,8 +48,8 @@ try {
 | `ALX_ERR_SCHEMA_NOT_FOUND` | `KerberosValidationError` | A policy names an attribute schema that `schemas.definitions` does not hold. |
 | `ALX_ERR_PLAN_NOT_TRANSLATABLE` | `KerberosValidationError` | `toCerbosQueryPlan` met a `relation` or `opaque` operand, or something that is not a plan. |
 | `ALX_ERR_CACHE_READ` | `KerberosCacheError` | `cache.get` kept failing. |
-| `ALX_ERR_CACHE_TIMEOUT` | `KerberosCacheError` | `cache.get` did not answer within `cacheRetry.timeoutMs`. |
-| `ALX_ERR_UNAVAILABLE` | `KerberosCacheError` | The circuit of `cacheRetry.breaker` is open. `details.retryAfterMs` says when the next read is tried. |
+| `ALX_ERR_CACHE_TIMEOUT` | `KerberosCacheError` | `cache.get` did not answer within `retry.timeoutMs`. |
+| `ALX_ERR_UNAVAILABLE` | `KerberosCacheError` | The circuit of `retry.breaker` is open. `details.retryAfterMs` says when the next read is tried. |
 | `ALX_ERR_CORRUPT_DOCUMENT` | `KerberosCodecError` | A cached document cannot be read. |
 | `ALX_ERR_EXPR_SYNTAX` | `KerberosExprError` | An expression cannot be parsed. |
 | `ALX_ERR_EXPR_FORBIDDEN` | `KerberosExprError` | An expression uses a name, operator, method or node outside the allowlist, or a raw function was serialized. |

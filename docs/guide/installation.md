@@ -24,12 +24,36 @@ Zero runtime dependencies. Measured with `pnpm size` (esbuild browser bundle, fu
 
 | Entry | min | min+gzip |
 | ----- | ---:| --------:|
-| `@alexify/kerberos` (main entry, query planner included) | 150.2 KB | **45.3 KB** |
-| `@alexify/kerberos/relations` (opt-in ReBAC resolver) | 80.9 KB | 24.4 KB |
+| `@alexify/kerberos` (main entry) | 74.8 KB | **25.0 KB** |
+| `@alexify/kerberos/relations` (opt-in [ReBAC resolver](/guide/rebac)) | 53.3 KB | 17.7 KB |
+| `@alexify/kerberos/planning` ([query plans](/guide/query-plans)) | 35.3 KB | 12.6 KB |
 | `@alexify/kerberos/cerbos` (opt-in [Cerbos importer](/guide/cerbos-import)) | 37.3 KB | 12.1 KB |
+| `@alexify/kerberos/schemas` ([schemas of documents and arguments](/guide/schema-validation#schemas-for-documents-and-endpoints)) | 16.2 KB | 5.8 KB |
+| `@alexify/kerberos/codec` ([`$expr` conditions](/guide/serialization)) | 13.9 KB | 4.8 KB |
+| `@alexify/kerberos/caching` ([policies in a store](/guide/caching)) | 11.4 KB | 4.5 KB |
+| `@alexify/kerberos/telemetry` ([OpenTelemetry](/guide/telemetry)) | 11.9 KB | 4.1 KB |
+| `@alexify/kerberos/logging` ([audit log](/guide/configuration#using-pino-for-production-logging)) | 8.0 KB | 3.0 KB |
 | `@alexify/kerberos/loader` (Node-only; browser bundlers get a throwing stub) | 1.1 KB | 0.5 KB |
 
-Every subpath (`/relations`, `/cerbos`, `/loader`, `/tests`) is only bundled if you import it. Optional tooling (`jsep`, `zod`, `ajv`, `@sinclair/typebox`, `@opentelemetry/api`) is never included — you install what you use.
+Each row is that entry on its own. Next to the main entry a subpath costs less, because they share modules: the main entry with the codec is 28.5 KB, with the planner (which brings the codec) 34.2 KB, with every part of the engine 39.2 KB. A subpath is only bundled if you import it, and what you pass in (`jsep`, a schema library, `@opentelemetry/api`) is never included.
+
+The parts connect through options, the same way in Node.js and in the browser:
+
+```javascript
+import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
+import { createLogger } from '@alexify/kerberos/logging';
+import { planner } from '@alexify/kerberos/planning';
+import { createTelemetry } from '@alexify/kerberos/telemetry';
+
+const kerberos = new Kerberos(policies, derivedRoles, {
+  planner, // planResources()
+  logger: createLogger(pino()),
+  telemetry: createTelemetry({ api }),
+  cache: createPolicyCache(keyv, { codec: createSafeExprCodec({ jsep }) }),
+});
+```
 
 ## Browser usage
 

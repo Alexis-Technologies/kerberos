@@ -81,7 +81,7 @@ The browser bundle of each library's main entry (`pnpm size:compare`: esbuild, m
 
 | Library | min | min+gzip |  |
 | --- | ---: | ---: | --- |
-| **`@alexify/kerberos`** (main entry) | 150.2 KB | 45.3 KB |  |
+| **`@alexify/kerberos`** (main entry) | 74.8 KB | 25.0 KB |  |
 | `@casl/ability` | 18.3 KB | 6.6 KB |  |
 | `casbin` | 125.3 KB | 33.9 KB | does not bundle for the browser (Node builtins) — measured as a Node bundle |
 | `accesscontrol` | 92.5 KB | 29.0 KB |  |
@@ -95,7 +95,7 @@ CASL and easy-rbac are small because they implement far less. casbin does not bu
 
 ## Kerberos.js hot paths
 
-The zero-dependency regression harness in [`bench/bench.js`](https://github.com/Alexis-Technologies/kerberos/blob/main/bench/bench.js) covers the engine's own paths: the single check, batches, metadata, role-policy chains, scopes, validation backends, hooks and listeners, cache-backed `$expr` policies, query plans and relations. Each scenario gets up to 0.5 s of warmup, then five one-second samples, and the median is reported.
+The zero-dependency regression harness in [`bench/bench.js`](https://github.com/Alexis-Technologies/kerberos/blob/main/bench/bench.js) covers the engine's own paths: the single check, batches, metadata, role-policy chains, scopes, hooks and listeners, cache-backed `$expr` policies, query plans and relations. Each scenario gets up to 0.5 s of warmup, then five one-second samples, and the median is reported.
 
 <BenchFigure chart="engine" />
 

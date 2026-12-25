@@ -5,7 +5,9 @@
 The response is shaped like the [Cerbos PlanResources API](https://docs.cerbos.dev/cerbos/latest/api/#resources-query-plan) (`filter.kind` + `condition` operand tree, same operator vocabulary), so Cerbos-ecosystem query-plan adapters ([queryPlanToPrisma](https://github.com/cerbos/query-plan-adapters), etc.) understand the shape. Kerberos adds two operators of its own: [`opaque`](#opaque-conditions-post-filtering) and [`relation`](#relation-operands-rebac).
 
 ```javascript
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos');
+const { Kerberos } = require('@alexify/kerberos');
+const { createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos/codec');
+const { planner } = require('@alexify/kerberos/planning');
 
 const codec = createSafeExprCodec({ jsep });
 const policy = deserializePolicy({
@@ -19,7 +21,7 @@ const policy = deserializePolicy({
   },
 }, codec);
 
-const kerberos = new Kerberos([policy], []);
+const kerberos = new Kerberos([policy], [], { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'u1', roles: ['USER'] },
   resource: { kind: 'expense' },
@@ -94,7 +96,7 @@ The planner works on the codec's `{ $expr }` ASTs, so **plannable conditions are
 [Relation-backed derived roles](/guide/rebac#relation-backed-derived-roles) plan as `{ operator: 'relation', operands: [{ value: { name, relation } }] }` — the ABAC part of the filter is complete, the ReBAC part depends on relationship data. Materialize it with `expandRelationOperands`:
 
 ```javascript
-const { expandRelationOperands } = require('@alexify/kerberos');
+const { expandRelationOperands } = require('@alexify/kerberos/planning');
 const { RelationResolver } = require('@alexify/kerberos/relations');
 
 const resolver = new RelationResolver({ schema, tuples });
@@ -111,7 +113,7 @@ The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, 
 Cerbos's own [query-plan adapters](https://github.com/cerbos/query-plan-adapters) — [`@cerbos/orm-prisma`](https://www.npmjs.com/package/@cerbos/orm-prisma) and [`@cerbos/orm-drizzle`](https://www.npmjs.com/package/@cerbos/orm-drizzle) — accept Kerberos plans through one exported hop: `toCerbosQueryPlan` converts the HTTP-API operand encoding Kerberos emits (`{ variable }` / `{ expression }`) into the flattened `@cerbos/core` SDK encoding the adapters consume (`{ name }` / `{ operator, operands }`; the plan kinds are byte-identical):
 
 ```javascript
-import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos';
+import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos/planning';
 import { queryPlanToPrisma } from '@cerbos/orm-prisma';
 
 const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });

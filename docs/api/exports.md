@@ -10,15 +10,7 @@ The full public surface of the package, by entry point.
 | `Effect` | `{ Allow: 'EFFECT_ALLOW', Deny: 'EFFECT_DENY' }` — a frozen const object, [not an `enum`](/guide/typescript#effect-and-plankind-are-const-objects). |
 | `ResourcePolicy`, `PrincipalPolicy`, `RolePolicy`, `DerivedRoles` | Policy classes (rarely constructed directly). |
 | `Conditions`, `Variables`, `Constants`, `Outputs` | DSL building blocks. |
-| `createSafeExprCodec`, `serializePolicy`, `deserializePolicy` | Safe AST codec for [dynamic/stored policies](/guide/caching). |
-| `PlanKind` | `{ AlwaysAllowed, AlwaysDenied, Conditional }` — [query plan](/guide/query-plans) filter kinds (const object, not an `enum`). |
-| `expandRelationOperands` | Materializes ReBAC `relation` operands of a [query plan](/guide/query-plans) into id filters. |
-| `toCerbosQueryPlan` | Converts a plan to the `@cerbos/core` SDK shape for the [official Cerbos ORM adapters](/guide/query-plans#using-the-official-cerbos-orm-adapters). |
 | `KerberosConfigError`, `KerberosPolicyError`, `KerberosValidationError`, `KerberosCacheError`, `KerberosCodecError`, `KerberosExprError`, `KerberosRelationsError`, `KerberosHookError` | Typed [error classes](/api/errors). |
-| `registerAjvKeywords`, `createAjvAdapter` | [Validation](/guide/schema-validation) helpers. |
-| `resolveValidationAdapter`, `toValidationAdapter`, `parseWithValidation` | Backend dispatch used by every DSL module — pick an adapter (explicit → Zod → TypeBox+Ajv → JSON Schema+Ajv → passthrough) and parse with it. |
-| `createCacheReader` | Wraps any `get(key)` store as the engine's read-only [policy fallback layer](/guide/caching). |
-| `JsonSchemas`, `TypeBoxSchemas`, `ZodSchemas`, `KerberosJsonSchemas`, `ResourcePolicyJsonSchemas`, `PrincipalPolicyJsonSchemas`, `RolePolicyJsonSchemas`, … | Schema builders for the three backends. |
 | `ALL_ACTIONS`, `ALL_ROLES`, `ALL_RESOURCES`, `DEFAULT_VERSION`, `BASE_SCOPE` | Wildcard/default tokens (`'*'`, `'default'`, `''`). |
 
 Type-only exports for [typed authoring](/guide/typescript) (erased at runtime):
@@ -34,6 +26,59 @@ Type-only exports for [typed authoring](/guide/typescript) (erased at runtime):
 | `PlanResourcesArgs<S, K>`, `PlanResourcesResponse<S>`, `PlanFilter`, `PlanExpressionOperand` | `planResources` arguments and response. |
 | `KerberosHooks<S>`, `KerberosHookContext<S>`, `KerberosRequestSummary`, `KerberosResourceHookInfo<S>`, `KerberosResourceHookResult`, `KerberosEvents` | [Hooks & events](/guide/hooks) contracts (the resolver's live in `relations.d.ts`: `RelationResolverHooks`, `RelationResolverEvents`). |
 
+## `@alexify/kerberos/planning`
+
+[query plans](/guide/query-plans):
+
+| Export | Purpose |
+| ------ | ------- |
+| `planner` | The value of the `planner` option; `planResources` needs it. |
+| `PlanKind` | `{ AlwaysAllowed, AlwaysDenied, Conditional }` — filter kinds (a const object, not an `enum`). |
+| `expandRelationOperands` | Materializes ReBAC `relation` operands of a plan into id filters. |
+| `toCerbosQueryPlan` | Converts a plan to the `@cerbos/core` SDK shape for the [official Cerbos ORM adapters](/guide/query-plans#using-the-official-cerbos-orm-adapters). |
+
+## `@alexify/kerberos/caching`
+
+[policies and relationships in a store](/guide/caching):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createPolicyCache` | Makes the `cache` option of an engine out of any store with `get(key)`: codec, key prefix, retries, circuit breaker. |
+| `createCacheReader` | Makes the `cache` option of a `RelationResolver`. |
+
+## `@alexify/kerberos/codec`
+
+[`$expr` conditions](/guide/serialization):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createSafeExprCodec` | The eval-free codec: an AST allowlist interpreter over your `jsep`. |
+| `serializePolicy`, `deserializePolicy` | One document to JSON and back. |
+
+## `@alexify/kerberos/telemetry`
+
+[OpenTelemetry](/guide/telemetry):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createTelemetry` | Makes the `telemetry` option of an engine or a resolver out of `{ api }` or `{ tracer, meter }`. |
+
+## `@alexify/kerberos/logging`
+
+[the audit log](/guide/configuration#using-pino-for-production-logging):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createLogger` | Makes the `logger` option of an engine or a resolver out of Pino, winston, a console-like object, or `console` when called without one. |
+
+## `@alexify/kerberos/schemas`
+
+[metaschema schemas of documents and arguments](/guide/schema-validation#schemas-for-documents-and-endpoints):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createSchemas` | `createSchemas(metaschema)` → `{ args, documents, policies, meta }`. |
+
 ## `@alexify/kerberos/relations`
 
 Opt-in ReBAC — kept out of the main entry so non-ReBAC bundles do not grow:
@@ -42,8 +87,7 @@ Opt-in ReBAC — kept out of the main entry so non-ReBAC bundles do not grow:
 | ------ | ------- |
 | `RelationResolver` | The built-in [Zanzibar-lite resolver](/guide/relations-resolver) (check / list / lookupSubjects / lookupResources). |
 | `RelationSchema` | Compiles the relation-schema DSL standalone (validated schemas reusable across resolvers). |
-| `Relations*Schemas` | Schema builders for the resolver's shapes (three validation backends). |
-| `parseRelationSchemaShape`, `parseObjectRef`, `parseSubjectRef`, `parseTuple` | Standalone parsers/validators for schema documents, `type:id` refs and tuples. |
+| `parseObjectRef`, `parseSubjectRef`, `parseTuple` | Standalone parsers for `type:id` refs and tuples. |
 | `buildAdmissionKey` | Builds the `type` + `relation` + `subjectType` admission key the compiled schema indexes by. |
 
 ## `@alexify/kerberos/cerbos`
@@ -76,4 +120,3 @@ Dev/test only — not loaded by the main entry:
 | ------ | ------- |
 | `KerberosTest`, `KerberosTests` | Cerbos-style declarative test runner. |
 | `PrincipalMock`, `PrincipalsMock`, `ResourceMock`, `ResourcesMock` | Named fixtures for test suites. |
-| `*ZodSchemas`, `*JsonSchemas`, `*TypeBoxSchemas` | Schema builders for the test harness. |

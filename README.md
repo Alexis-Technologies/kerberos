@@ -6,7 +6,7 @@
 [![dependencies](https://img.shields.io/badge/runtime_dependencies-0-brightgreen)](#bundle-size)
 [![license](https://img.shields.io/npm/l/%40alexify%2Fkerberos)](./LICENSE)
 
-An **embedded, zero-dependency authorization engine** for Node.js and the browser: Cerbos-style policies (RBAC + ABAC), a SpiceDB-inspired "Zanzibar-lite" resolver (ReBAC) and Cerbos-compatible query plans — all in-process, no server to deploy, [~45 KB min+gzip](#bundle-size). The API deliberately stays as close to Cerbos as possible: if you know Cerbos, you already know Kerberos.js.
+An **embedded, zero-dependency authorization engine** for Node.js and the browser: Cerbos-style policies (RBAC + ABAC), a SpiceDB-inspired "Zanzibar-lite" resolver (ReBAC) and Cerbos-compatible query plans — all in-process, no server to deploy, [~25 KB min+gzip](#bundle-size). The API deliberately stays as close to Cerbos as possible: if you know Cerbos, you already know Kerberos.js.
 
 ```javascript
 import { Kerberos, Effect } from '@alexify/kerberos';
@@ -73,7 +73,7 @@ How Kerberos.js compares with the policy engines (Cerbos, SpiceDB, OPA) and the 
 | Tooling and operations | **Kerberos.js** | Cerbos | SpiceDB | OPA | CASL | casbin | AccessControl | easy-rbac | @rbac/rbac |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | Policy test runner | ✅ test DSL + CLI (Cerbos suite format) | ✅ `cerbos compile` | ✅ `zed validate` | ✅ `opa test` | ❌ | ❌ | ❌ | ❌ | ❌ |
-| Attribute schema validation | ✅ JSON Schema / Zod | ✅ JSON Schema | ⚠️ typed relations and caveats | ⚠️ static type checks | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Attribute schema validation | ✅ any Standard Schema, JSON Schema | ✅ JSON Schema | ⚠️ typed relations and caveats | ⚠️ static type checks | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Audit / decision logs | ✅ structured logger + events | ✅ | ⚠️ paid tiers only | ✅ decision logs (server) | ❌ | ⚠️ console logger | ✅ `access` events | ❌ | ⚠️ logger callback |
 | OpenTelemetry | ✅ traces + metrics | ✅ | ✅ traces | ✅ (server) | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Integrations | ⚠️ Cerbos ORM adapters, no middleware | ✅ React, ORM adapters | — (clients) | ⚠️ REST client SDK | ✅ React, Vue, Angular, Prisma, Mongoose | ✅ server middlewares, Casbin.js | ⚠️ NestJS (separate package) | ⚠️ Express middleware | ✅ Express, NestJS, Fastify |
@@ -115,10 +115,10 @@ Where each one fits:
 | **Dynamic policies** | [Cache-agnostic storage](#caching--storing-policies) with a safe, eval-free `$expr` codec (jsep AST allowlist) |
 | **ReBAC** | [Relation-backed derived roles](#rebac-relations) + a built-in Zanzibar-lite resolver (`@alexify/kerberos/relations`) |
 | **Observability** | [Audit logs](#options) (console / structured / Pino), [OpenTelemetry](#opentelemetry) traces + metrics, [decision metadata](#decision-metadata-includemeta) |
-| **DX** | [Pluggable validation](#schema-validation) (Zod / JSON Schema + Ajv / TypeBox), [testing DSL](#testing) (`/tests`), [typed authoring](#typescript) via an optional app schema, [browser build](#browser-usage), [live playground](https://kerberosjs.vercel.app/playground) |
+| **DX** | [Built-in validation](#schema-validation), attribute schemas of any [Standard Schema](https://standardschema.dev) library, [testing DSL](#testing) (`/tests`), [typed authoring](#typescript) via an optional app schema, [browser build](#browser-usage), [live playground](https://kerberosjs.vercel.app/playground) |
 | **Compatibility** | A [conformance suite](./conformance/) runs one corpus — written in Cerbos's own policy and test formats — against both Kerberos and a real Cerbos PDP in CI; known gaps are listed in [DIVERGENCES.md](./conformance/DIVERGENCES.md) |
 
-> **Version 4.x** — see the [CHANGELOG](./CHANGELOG.md) for everything that changed since `3.1.0`: verified Cerbos compatibility (a conformance corpus replayed against a live PDP, plus the `/cerbos` YAML + CEL policy importer), attribute-schema enforcement, policy-as-code tooling (the `/loader` subpath and the `kerberos` CLI), typed policy authoring, and the code-review hardening waves — a `Conditions` fail-open fix, restored Node-ESM named exports, and a synchronous evaluation driver (~2.5× on simple `isAllowed`). `4.2.0` closes the parity gaps a differential campaign against a live PDP turned up — CEL-style strict comparisons and Cerbos's resource-kind sanitization — see its upgrade notes. `4.3.0` is a performance release: rules indexed by action and role, derived roles and the scope walk evaluated only as far as the decision needs (which also aligns unreached-scope behaviour with Cerbos), and ReBAC batches that share unfinished subproblems. `4.4.0` is a hardening release: policies, options and lookups that are broken are refused instead of skipped, every error has an `ALX_ERR_*` code, every wait has a limit, and the events are published on diagnostics channels; read its upgrade notes.
+> **Version 5.x** — see the [CHANGELOG](./CHANGELOG.md) for everything that changed since `3.1.0`: verified Cerbos compatibility (a conformance corpus replayed against a live PDP, plus the `/cerbos` YAML + CEL policy importer), attribute-schema enforcement, policy-as-code tooling (the `/loader` subpath and the `kerberos` CLI), typed policy authoring, and the code-review hardening waves — a `Conditions` fail-open fix, restored Node-ESM named exports, and a synchronous evaluation driver (~2.5× on simple `isAllowed`). `4.2.0` closes the parity gaps a differential campaign against a live PDP turned up — CEL-style strict comparisons and Cerbos's resource-kind sanitization — see its upgrade notes. `4.3.0` is a performance release: rules indexed by action and role, derived roles and the scope walk evaluated only as far as the decision needs (which also aligns unreached-scope behaviour with Cerbos), and ReBAC batches that share unfinished subproblems. `5.0.0` makes the main entry 25 KB: the planner, the codec, the cache, telemetry and logging are subpaths, and the engine checks shapes itself instead of through Zod or Ajv. It is a hardening release too: policies, options and lookups that are broken are refused instead of skipped, every error has an `ALX_ERR_*` code and every wait has a limit; read [Upgrading from 4.3](./CHANGELOG.md#upgrading-from-43).
 
 ## Table of Contents
 
@@ -137,7 +137,7 @@ Where each one fits:
 - [Outputs](#outputs)
 - [Decision metadata (includeMeta)](#decision-metadata-includemeta)
 - [Caching / Storing Policies](#caching--storing-policies)
-  - [How it works](#how-it-works-fallback-layer) · [`codec` modes](#codec-option--three-modes) · [Dynamic policy format](#dynamic-policy-format) · [Safe builtins](#allowed-safe-builtins) · [Serialization mechanism](#serialization-mechanism-security--performance)
+  - [How it works](#how-it-works-fallback-layer) · [`codec` modes](#the-codec--three-modes) · [Dynamic policy format](#dynamic-policy-format) · [Safe builtins](#allowed-safe-builtins) · [Serialization mechanism](#serialization-mechanism-security--performance)
 - [Importing Cerbos Policies](#importing-cerbos-policies)
   - [What is translated](#what-is-translated) · [CEL → `$expr`](#the-cel--expr-translation) · [How this is verified](#how-the-importer-is-verified)
 - [Loading Policies from Files](#loading-policies-from-files)
@@ -148,7 +148,7 @@ Where each one fits:
 - [Testing](#testing)
   - [CLI](#policy-testing-from-the-command-line)
 - [Schema Validation](#schema-validation)
-  - [Zod](#using-zod) · [JSON Schema + Ajv](#using-json-schema--ajv) · [TypeBox + Ajv](#using-typebox--ajv) · [Explicit Builders](#using-explicit-builders) · [Attribute schemas](#attribute-schemas-cerbos-schemas)
+  - [Attribute schemas](#attribute-schemas-cerbos-schemas) · [Schemas for documents and endpoints](#schemas-for-documents-and-endpoints)
 - [OpenTelemetry](#opentelemetry)
 - [Hooks & events](#hooks--events)
   - [Hooks](#hooks) · [Events](#events) · [Hooks vs events](#hooks-vs-events)
@@ -170,12 +170,36 @@ Zero runtime dependencies. Measured with `pnpm size` (esbuild browser bundle, fu
 
 | Entry | min | min+gzip |
 | ----- | ---:| --------:|
-| `@alexify/kerberos` (main entry, query planner included) | 150.2 KB | **45.3 KB** |
-| `@alexify/kerberos/relations` (opt-in ReBAC resolver) | 80.9 KB | 24.4 KB |
+| `@alexify/kerberos` (main entry) | 74.8 KB | **25.0 KB** |
+| `@alexify/kerberos/relations` (opt-in [ReBAC resolver](#rebac-relations)) | 53.3 KB | 17.7 KB |
+| `@alexify/kerberos/planning` ([query plans](#query-plans-planresources)) | 35.3 KB | 12.6 KB |
 | `@alexify/kerberos/cerbos` (opt-in [Cerbos importer](#importing-cerbos-policies)) | 37.3 KB | 12.1 KB |
+| `@alexify/kerberos/schemas` ([schemas of documents and arguments](#schemas-for-documents-and-endpoints)) | 16.2 KB | 5.8 KB |
+| `@alexify/kerberos/codec` ([`$expr` conditions](#serialization-mechanism-security--performance)) | 13.9 KB | 4.8 KB |
+| `@alexify/kerberos/caching` ([policies in a store](#caching--storing-policies)) | 11.4 KB | 4.5 KB |
+| `@alexify/kerberos/telemetry` ([OpenTelemetry](#opentelemetry)) | 11.9 KB | 4.1 KB |
+| `@alexify/kerberos/logging` ([audit log](#using-pino-for-production-logging)) | 8.0 KB | 3.0 KB |
 | `@alexify/kerberos/loader` (Node-only; browser bundlers get a throwing stub) | 1.1 KB | 0.5 KB |
 
-Every subpath (`/relations`, `/cerbos`, `/loader`, `/tests`) is only bundled if you import it. Optional tooling (`jsep`, `zod`, `ajv`, `@sinclair/typebox`, `@opentelemetry/api`) is never included — you install what you use.
+Each row is that entry on its own. Next to the main entry a subpath costs less, because they share modules: the main entry with the codec is 28.5 KB, with the planner (which brings the codec) 34.2 KB, with every part of the engine 39.2 KB. A subpath is only bundled if you import it, and what you pass in (`jsep`, a schema library, `@opentelemetry/api`) is never included.
+
+The parts connect through options, the same way in Node.js and in the browser:
+
+```javascript
+import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
+import { createLogger } from '@alexify/kerberos/logging';
+import { planner } from '@alexify/kerberos/planning';
+import { createTelemetry } from '@alexify/kerberos/telemetry';
+
+const kerberos = new Kerberos(policies, derivedRoles, {
+  planner, // planResources()
+  logger: createLogger(pino()),
+  telemetry: createTelemetry({ api }),
+  cache: createPolicyCache(keyv, { codec: createSafeExprCodec({ jsep }) }),
+});
+```
 
 ### Browser usage
 
@@ -568,7 +592,7 @@ const response = await kerberos.checkResources({
 
 ### `kerberos.planResources(args) => Promise<PlanResourcesResponse>`
 
-Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](#query-plans-planresources).
+Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](#query-plans-planresources). The method needs the `planner` option:
 
 - `args.principal` — the principal (`id`, `roles`, optional `policyVersion`, `scope`, `attr`).
 - `args.resource` — the resource **kind** (`kind`, optional `policyVersion`, `scope`, `attr`). No `id`: `attr` carries only the *known* attributes; everything else stays unknown and surfaces in the filter.
@@ -576,6 +600,9 @@ Builds a **resources query plan**: instead of a yes/no decision for one resource
 - `args.reqId` / `args.includeMeta` — as in `checkResources`; `includeMeta` adds `filterDebug`, `matchedScopes` and the `resolution` trace.
 
 ```javascript
+import { planner } from '@alexify/kerberos/planning';
+
+const kerberos = new Kerberos(policies, derivedRoles, { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'user1', roles: ['USER'] },
   resource: { kind: 'expense' },
@@ -604,7 +631,7 @@ Evaluation-phase errors follow the [`onError`](#options) option; `KerberosValida
 | `KerberosConfigError` | A wrong option, event name, listener or helper argument. Extends `TypeError`. | main entry |
 | `KerberosPolicyError` | A policy or derived-roles document the engine refuses, or a condition of one that threw. | main entry |
 | `KerberosValidationError` | Malformed method arguments (always propagates — a programming error, not a deny). | main entry |
-| `KerberosCacheError` | A `cache.get` failure that persists after the [`cacheRetry`](#options) attempts. | main entry |
+| `KerberosCacheError` | A read of the store that keeps failing after the [`retry`](#options) attempts. | main entry |
 | `KerberosCodecError` | A cached policy or tuple document that is corrupt or fails to deserialize (see [Dynamic tuples](#dynamic-tuples-cache-backed)). | main entry |
 | `KerberosExprError` | A `{ $expr }` string outside the [safe allowlist](#allowed-safe-builtins), over a codec limit or not parseable. | main entry |
 | `KerberosRelationsError` | An invalid relation schema or tuple, a guard hit while resolving, or a resolver that did not answer. | main entry |
@@ -612,7 +639,7 @@ Evaluation-phase errors follow the [`onError`](#options) option; `KerberosValida
 | `KerberosImportError` | A Cerbos document the importer cannot translate. `line` is set for YAML. | `/cerbos` |
 | `KerberosLoaderError` | A policy file or bundle that cannot be read or trusted. `file` names it. | `/loader` |
 
-Every error carries a `code` that starts with `ALX_ERR_`. Branch on `error.code`, never on the message: codes are part of the API. `cause` is what failed underneath, so a missing policy file is `error.cause.code === 'ENOENT'`, and `details` holds the issues a validation backend found. [All codes](https://kerberosjs.vercel.app/api/errors#codes).
+Every error carries a `code` that starts with `ALX_ERR_`. Branch on `error.code`, never on the message: codes are part of the API. `cause` is what failed underneath, so a missing policy file is `error.cause.code === 'ENOENT'`, and `details` says what is wrong with a shape, as `{ path, message }`. [All codes](https://kerberosjs.vercel.app/api/errors#codes).
 
 ### Exports
 
@@ -622,16 +649,49 @@ Every error carries a `code` that starts with `ALX_ERR_`. Branch on `error.code`
 | `Effect` | `{ Allow: 'EFFECT_ALLOW', Deny: 'EFFECT_DENY' }` — a frozen const object, [not an `enum`](#typescript). |
 | `ResourcePolicy`, `PrincipalPolicy`, `RolePolicy`, `DerivedRoles` | Policy classes (rarely constructed directly). |
 | `Conditions`, `Variables`, `Constants`, `Outputs` | DSL building blocks. |
-| `createSafeExprCodec`, `serializePolicy`, `deserializePolicy` | Safe AST codec for [dynamic/stored policies](#caching--storing-policies). |
-| `PlanKind` | `{ AlwaysAllowed, AlwaysDenied, Conditional }` — [query plan](#query-plans-planresources) filter kinds. |
-| `expandRelationOperands` | Materializes ReBAC `relation` operands of a [query plan](#query-plans-planresources) into id filters. |
-| `toCerbosQueryPlan` | Converts a plan to the `@cerbos/core` SDK shape for the [official Cerbos ORM adapters](#using-the-official-cerbos-orm-adapters). |
 | `KerberosConfigError`, `KerberosPolicyError`, `KerberosValidationError`, `KerberosCacheError`, `KerberosCodecError`, `KerberosExprError`, `KerberosRelationsError`, `KerberosHookError` | Typed [error classes](#errors). |
-| `registerAjvKeywords`, `createAjvAdapter` | [Validation](#schema-validation) helpers. |
-| `resolveValidationAdapter`, `toValidationAdapter`, `parseWithValidation` | Backend dispatch used by every DSL module — pick an adapter (explicit → Zod → TypeBox+Ajv → JSON Schema+Ajv → passthrough) and parse with it. |
-| `createCacheReader` | Wraps any `get(key)` store as the engine's read-only [policy fallback layer](#caching--storing-policies). |
-| `JsonSchemas`, `TypeBoxSchemas`, `ZodSchemas`, `KerberosJsonSchemas`, `ResourcePolicyJsonSchemas`, `PrincipalPolicyJsonSchemas`, `RolePolicyJsonSchemas`, … | Schema builders for the three backends. |
 | `ALL_ACTIONS`, `ALL_ROLES`, `ALL_RESOURCES`, `DEFAULT_VERSION`, `BASE_SCOPE` | Wildcard/default tokens (`'*'`, `'default'`, `''`). |
+
+Subpath **`@alexify/kerberos/planning`** ([query plans](#query-plans-planresources)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `planner` | The value of the `planner` option; `planResources` needs it. |
+| `PlanKind` | `{ AlwaysAllowed, AlwaysDenied, Conditional }` — filter kinds (a const object, not an `enum`). |
+| `expandRelationOperands` | Materializes ReBAC `relation` operands of a plan into id filters. |
+| `toCerbosQueryPlan` | Converts a plan to the `@cerbos/core` SDK shape for the [official Cerbos ORM adapters](#using-the-official-cerbos-orm-adapters). |
+
+Subpath **`@alexify/kerberos/caching`** ([policies and relationships in a store](#caching--storing-policies)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createPolicyCache` | Makes the `cache` option of an engine out of any store with `get(key)`: codec, key prefix, retries, circuit breaker. |
+| `createCacheReader` | Makes the `cache` option of a `RelationResolver`. |
+
+Subpath **`@alexify/kerberos/codec`** ([`$expr` conditions](#serialization-mechanism-security--performance)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createSafeExprCodec` | The eval-free codec: an AST allowlist interpreter over your `jsep`. |
+| `serializePolicy`, `deserializePolicy` | One document to JSON and back. |
+
+Subpath **`@alexify/kerberos/telemetry`** ([OpenTelemetry](#opentelemetry)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createTelemetry` | Makes the `telemetry` option of an engine or a resolver out of `{ api }` or `{ tracer, meter }`. |
+
+Subpath **`@alexify/kerberos/logging`** ([the audit log](#using-pino-for-production-logging)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createLogger` | Makes the `logger` option of an engine or a resolver out of Pino, winston, a console-like object, or `console` when called without one. |
+
+Subpath **`@alexify/kerberos/schemas`** ([metaschema schemas of documents and arguments](#schemas-for-documents-and-endpoints)):
+
+| Export | Purpose |
+| ------ | ------- |
+| `createSchemas` | `createSchemas(metaschema)` → `{ args, documents, policies, meta }`. |
 
 Subpath **`@alexify/kerberos/relations`** (opt-in ReBAC — kept out of the main entry so non-ReBAC bundles do not grow):
 
@@ -639,8 +699,7 @@ Subpath **`@alexify/kerberos/relations`** (opt-in ReBAC — kept out of the main
 | ------ | ------- |
 | `RelationResolver` | The built-in [Zanzibar-lite resolver](#the-built-in-zanzibar-lite-resolver) (check / list / lookupSubjects / lookupResources). |
 | `RelationSchema` | Compiles the relation-schema DSL standalone (validated schemas reusable across resolvers). |
-| `Relations*Schemas` | Schema builders for the resolver's shapes (three validation backends). |
-| `parseRelationSchemaShape`, `parseObjectRef`, `parseSubjectRef`, `parseTuple` | Standalone parsers/validators for schema documents, `type:id` refs and tuples. |
+| `parseObjectRef`, `parseSubjectRef`, `parseTuple` | Standalone parsers for `type:id` refs and tuples. |
 | `buildAdmissionKey` | Builds the `type` + `relation` + `subjectType` admission key the compiled schema indexes by. |
 
 Subpath **`@alexify/kerberos/tests`** (dev/test only — not loaded by the main entry):
@@ -649,7 +708,6 @@ Subpath **`@alexify/kerberos/tests`** (dev/test only — not loaded by the main 
 | ------ | ------- |
 | `KerberosTest`, `KerberosTests` | Cerbos-style declarative test runner. |
 | `PrincipalMock`, `PrincipalsMock`, `ResourceMock`, `ResourcesMock` | Named fixtures for test suites. |
-| `*ZodSchemas`, `*JsonSchemas`, `*TypeBoxSchemas` | Schema builders for the test harness. |
 
 Subpath **`@alexify/kerberos/loader`** (Node-only [file/directory loader + versioned bundles](#loading-policies-from-files); browser bundlers substitute throwing stubs):
 
@@ -779,32 +837,30 @@ The Kerberos constructor accepts an optional third parameter with configuration 
 
 ```javascript
 const kerberos = new Kerberos(policies, derivedRoles, {
-  logger: true, // Legacy console audit logging with summary + table + debug(json)
+  logger: createLogger(), // Optional: audit log to the console, or createLogger(pino())
   onError: 'deny', // 'throw' (default) or 'deny' — fail-closed evaluation errors
-  telemetry, // Optional: OpenTelemetry traces + metrics ({ api } or { tracer, meter })
-  cache, // Optional: any cache solution exposing get(key) (keyv, cacheable, ...)
-  cacheRetry: { attempts: 3 }, // Optional: retry policy for transient cache.get failures
-  codec, // Optional: (de)serialization codec for dynamic policies ({ jsep } or { deserialize })
+  planner, // Optional: what planResources() needs
+  telemetry: createTelemetry({ api }), // Optional: OpenTelemetry traces + metrics
+  cache: createPolicyCache(keyv, { codec, retry: { attempts: 3 } }), // Optional: policies in a store
+  schemas: { definitions }, // Optional: attribute schemas
   relations, // Optional: ReBAC resolver for relation-backed derived roles
   hooks: { beforeRequest, afterRequest }, // Optional: lifecycle hooks (awaited; throw to veto, return args to enrich)
   hooksTimeoutMs: 500, // Optional (default 5000): how long a hook may take before it fails as KerberosHookError
   maxListeners: 10, // Optional: listener-leak warning threshold per event name (0 disables)
-  z, // Optional: validate with Zod
-  ajv, // Optional: validate with Ajv
-  typebox: Type, // Optional: switch Ajv validation to TypeBox builders
   getCallId: () => `custom-${Date.now()}`, // Custom call ID generator (optional)
 });
 ```
 
 ### Options
 
-An option the engine does not know, or one of the wrong type, throws `KerberosConfigError` (`ALX_ERR_INVALID_OPTION`) at construction: `{ onerror: 'deny' }` or a `cache` without `get()` would otherwise switch a protection off without a word.
+An option the engine does not know, or one of the wrong type, throws `KerberosConfigError` (`ALX_ERR_INVALID_OPTION`) at construction: `{ onerror: 'deny' }` would otherwise switch a protection off without a word. An option of 4.x that is gone is refused with what took its place.
 
-- **`logger`** (boolean | KerberosLogger): Enable audit logging. `false` also silences the few `console.warn`s Kerberos prints without a logger (a failing listener or hook, a listener leak).
-  - `true` keeps the legacy console behavior with `group + summary + table + debug(json)`
-  - `false` or omitted disables logging
-  - a custom `console`-like logger keeps the legacy table/json flow
-  - a structured logger such as `Pino` receives one structured audit entry per evaluated action
+`logger`, `telemetry`, `cache` and `planner` take a value made by a subpath of the package. The engine does not import those subpaths, so a bundle pays only for the ones you use.
+
+- **`logger`** (`createLogger()` of `/logging`, or `false`): Enable audit logging. Omitted, there is no log. `false` also silences the few `console.warn`s Kerberos prints without a logger (a failing listener or hook, a listener leak).
+  - `createLogger()` writes to the console: `group + summary + table + debug(json)`
+  - `createLogger(consoleLike)` does the same with an object of your own
+  - `createLogger(pino())`, or any structured logger with `info()` / `debug()`, gets one structured audit entry per evaluated action
   - Logging is pure observability: it never changes decisions or error behavior (that is [`onError`](#options)'s job), and a throwing logger is swallowed — it can never affect authorization.
 - **`onError`** (`'throw' | 'deny'`, default `'throw'`): What happens when policy **evaluation** fails at runtime (a throwing condition function, a failing cache backend, a ReBAC resolver error).
   - `'throw'` propagates the error to the caller;
@@ -816,39 +872,36 @@ An option the engine does not know, or one of the wrong type, throws `KerberosCo
   const kerberos = new Kerberos(policies, derivedRoles, { onError: 'deny' });
   ```
 
-- **`telemetry`** (KerberosTelemetryOptions): Enable OpenTelemetry traces and metrics. Pass `{ api }` (the `@opentelemetry/api` module) or `{ tracer, meter }` instances — see [OpenTelemetry](#opentelemetry).
-- **`cache`** (CacheLike): An optional cache used as a fallback source for dynamic/stored policies. Any object exposing a `get(key)` method is accepted (keyv, cacheable, cache-manager, ...). See [Caching / Storing policies](#caching--storing-policies).
-- **`cacheRetry`** (`{ attempts?, delayMs?, jitter?, timeoutMs?, onExhausted?, breaker? }`, default `{ attempts: 3, delayMs: 25, jitter: true, timeoutMs: 1000 }`): Retry policy for `cache.get` failures. Attempts are spaced by full-jitter exponential backoff (`delayMs` base, doubling per attempt; `delayMs: 0` restores immediate retries); deterministic adapter errors (`TypeError`/`SyntaxError`) are never retried. `timeoutMs` bounds each read attempt, so a *hung* backend fails instead of hanging authorization (`0` waits without a limit). After the attempts are exhausted the failure surfaces as `KerberosCacheError` (and then follows `onError`) — unless `onExhausted: 'miss'` opts into **degraded mode**: the read counts as a cache miss and evaluation falls through to the remaining static sources, so a cache outage no longer disables statically-resolvable decisions (the degradation stays visible via the `kerberos.cache.requests` `error` metric and a guarded error log entry). A DENY that lives only in the cache is gone while it is down: use this mode when the cache can only add access. `attempts: 1` disables retrying. `breaker: true`, or `{ threshold: 5, resetMs: 30000 }`, adds a **circuit breaker**: after `threshold` failed reads in a row the cache is left alone for `resetMs`, reads fail at once with `ALX_ERR_UNAVAILABLE` (or count as a miss under `onExhausted: 'miss'`), then a single trial read decides. Without it every request waits out the retries of a dead backend.
-- **`onCorruptPolicy`** (`'throw' | 'last-valid' | 'miss'`, default `'throw'`): What a cached policy or derived-roles document that cannot be read means. A corrupt document may hold a DENY, so by default it raises `KerberosCodecError` (`ALX_ERR_CORRUPT_DOCUMENT`), which follows `onError`. `'last-valid'` keeps the last version this engine could build, as a Cerbos PDP does when a policy file breaks under it, and raises only when there is none. `'miss'` reads the document as absent and goes on to the parent scope — the behaviour before 4.4, which can turn a DENY into an ALLOW.
-- **`cacheKeyPrefix`** (`string`, default `''`): Prefix prepended to **every** cache key (policies *and* derived roles). Use it to namespace tenants or environments sharing one store — derived-roles documents are otherwise a single global `derivedRoles:<name>` namespace, so two tenants publishing the same definition name on a shared store would silently overwrite each other.
+- **`telemetry`** (`createTelemetry()` of `/telemetry`): Enable OpenTelemetry traces and metrics. `createTelemetry` takes `{ api }` (the `@opentelemetry/api` module) or `{ tracer, meter }` instances — see [OpenTelemetry](#opentelemetry).
+- **`planner`** (`planner` of `/planning`): What `planResources` needs. Without it the method rejects with `KerberosConfigError`, whatever `onError` says: an answer of `KIND_ALWAYS_DENIED` would hide that nothing was planned.
+- **`cache`** (`createPolicyCache()` of `/caching`): Policies and derived roles that live in a store, as a fallback for the ones in memory. `createPolicyCache(store, options)` takes any object with a `get(key)` (keyv, cacheable, cache-manager, a `Map`) and says how to read it. See [Caching / Storing policies](#caching--storing-policies). Its options:
+  - **`codec`**: How a stored document becomes a policy. `createSafeExprCodec({ jsep })` of `/codec` evaluates `{ $expr }` conditions without `eval`, `{ deserialize }` plugs in your own logic, and without a codec documents go to the policy classes **as they are**.
+  - **`keyPrefix`** (`string`, default `''`): Put before **every** key (policies *and* derived roles). Use it to namespace tenants or environments sharing one store — derived-roles documents are otherwise a single global `derivedRoles:<name>` namespace, so two tenants publishing the same definition name on a shared store would silently overwrite each other.
+  - **`retry`** (`{ attempts?, delayMs?, jitter?, timeoutMs?, onExhausted?, breaker? }`, default `{ attempts: 3, delayMs: 25, jitter: true, timeoutMs: 1000 }`): What to do when `get` fails. Attempts are spaced by full-jitter exponential backoff (`delayMs` base, doubling per attempt; `delayMs: 0` restores immediate retries); deterministic adapter errors (`TypeError`/`SyntaxError`) are never retried. `timeoutMs` bounds each read attempt, so a *hung* backend fails instead of hanging authorization (`0` waits without a limit). After the attempts are exhausted the failure surfaces as `KerberosCacheError` (and then follows `onError`) — unless `onExhausted: 'miss'` opts into **degraded mode**: the read counts as a cache miss and evaluation falls through to the remaining static sources, so a cache outage no longer disables statically-resolvable decisions (the degradation stays visible via the `kerberos.cache.requests` `error` metric and a guarded error log entry). A DENY that lives only in the cache is gone while it is down: use this mode when the cache can only add access. `attempts: 1` disables retrying. `breaker: true`, or `{ threshold: 5, resetMs: 30000 }`, adds a **circuit breaker**: after `threshold` failed reads in a row the store is left alone for `resetMs`, reads fail at once with `ALX_ERR_UNAVAILABLE` (or count as a miss under `onExhausted: 'miss'`), then a single trial read decides. Without it every request waits out the retries of a dead backend.
+  - **`onCorruptPolicy`** (`'throw' | 'last-valid' | 'miss'`, default `'throw'`): What a stored policy or derived-roles document that cannot be read means. A corrupt document may hold a DENY, so by default it raises `KerberosCodecError` (`ALX_ERR_CORRUPT_DOCUMENT`), which follows `onError`. `'last-valid'` keeps the last version this engine could build, as a Cerbos PDP does when a policy file breaks under it, and raises only when there is none. `'miss'` reads the document as absent and goes on to the parent scope — the behaviour of 4.3 and earlier, which can turn a DENY into an ALLOW.
 - **`relationsTimeoutMs`** (`number`, default `5000`, `0` waits without a limit): Bounds each `relations.check` / `relations.list` call; a resolver that does not answer fails as `KerberosRelationsError` (following `onError`) instead of hanging the request. The `signal` in the options of the call is aborted then, so a custom resolver can cancel its query.
 - **`audit`** (`{ includeMeta?: boolean }`): Engine-level audit enrichment. With `{ includeMeta: true }` and a logger attached, decision tracing runs for **every** request, so audit entries always carry `meta.resolution` and the `policy-miss` reason — audit completeness stops depending on each call site remembering the per-request `includeMeta` flag. The response stays gated on the request flag.
 - **`maxConcurrency`** (`number`, default `64`, `Infinity` lifts it): Caps how many resources of a `checkResources` batch evaluate at once. Without a cap a 10k-resource batch launches 10k concurrent evaluation chains (each issuing its own cache reads) — memory spikes, event-loop saturation and a thundering herd on the cache backend. The built-in `RelationResolver` accepts the same option for its `lookupResources` candidate-verification fan-out.
-- **`codec`** (PolicyCodec): How cached policy documents are transformed before construction: `{ jsep }` enables the built-in safe `$expr` evaluator, `{ deserialize }` plugs in your own logic, and when omitted cached values are passed to policy constructors **as-is** — see [`codec` option — three modes](#codec-option--three-modes).
-- **`schemas`** (`{ enforcement?, definitions? }`): **Attribute schema enforcement** — Cerbos [`schemas`](https://docs.cerbos.dev/cerbos/latest/policies/schemas) parity. Resource policies declare `schemas.principalSchema` / `resourceSchema` refs (with optional `ignoreWhen.actions` globs); this option maps the refs to validators and picks the level: `'reject'` (default when set) denies requests whose attributes fail validation, `'warn'` reports without changing decisions, `'none'` disables (the Cerbos default when unconfigured). Failures are returned as Cerbos-shaped `validationErrors` (`{ path, message, source }`) on `checkResources` results — regardless of `includeMeta` — and reach the audit log. A definition may be a JSON Schema object (compiled with the `ajv` option), a Zod schema, or a validator function. See [Attribute schemas](#attribute-schemas-cerbos-schemas).
+- **`schemas`** (`{ enforcement?, definitions?, compile? }`): **Attribute schema enforcement** — Cerbos [`schemas`](https://docs.cerbos.dev/cerbos/latest/policies/schemas) parity. Resource policies declare `schemas.principalSchema` / `resourceSchema` refs (with optional `ignoreWhen.actions` globs); this option maps the refs to validators and picks the level: `'reject'` (default when set) denies requests whose attributes fail validation, `'warn'` reports without changing decisions, `'none'` disables (the Cerbos default when unconfigured). Failures are returned as Cerbos-shaped `validationErrors` (`{ path, message, source }`) on `checkResources` results — regardless of `includeMeta` — and reach the audit log. A definition is a Standard Schema of any library, a validator function, or a JSON Schema that the `compile` hook turns into one of the two. See [Attribute schemas](#attribute-schemas-cerbos-schemas).
 - **`relations`** (KerberosRelationsResolver): ReBAC resolver used by relation-backed derived roles — any object with a `check(args, opts)` method (and an optional batched `list`). See [ReBAC (Relations)](#rebac-relations).
 - **`hooks`** (KerberosHooks): Lifecycle hooks — `beforeRequest`, `afterRequest`, `beforeResource`, `afterResource`, `onError` — awaited inside the request flow. A throwing hook vetoes the request as `KerberosHookError` (following `onError`); `beforeRequest` may return replacement arguments to **enrich** the request (re-validated, marked `enriched` on audit entries, spans and events); `onError`, a failed request's `afterRequest` and a failed resource's `afterResource` are swallowed and never mask the original error. Unknown names / non-functions throw at construction. See [Hooks & events](#hooks--events).
 - **`hooksTimeoutMs`** (`number`, default `5000`, `0` waits without a limit): Bounds every awaited hook invocation; a hook that does not settle fails as `KerberosHookError` (`timedOut: true`, then following that hook's throwing/swallowing rule) instead of hanging authorization — the hook counterpart of `relationsTimeoutMs`.
 - **`maxListeners`** (`number`, default `10`): Listener-leak detection for the events façade — the first subscription past this count on one event name logs a `console.warn` (subscribe once at startup, not per request). Never a limit; `0` disables the warning. The built-in `RelationResolver` accepts the same option.
-- **`z`**: Enables validation using the built-in Zod schema builders.
-- **`ajv`**: Enables validation using the built-in JSON Schema builders compiled with Ajv.
-- **`typebox`**: When used together with `ajv`, switches validation to the built-in TypeBox builders.
 - **`getCallId`** (function): Custom function to generate call IDs for audit tracking. 
   - **Default behavior**: Uses `crypto.randomUUID()` in Node.js, `window.crypto.randomUUID()` in browsers, or falls back to a pseudo UUID generator
   - **Custom example**: `() => \`req-\${Date.now()}-\${Math.random()}\``
 
 ### Using Pino for Production Logging
 
-If you want machine-readable audit logs in production, pass a `Pino` instance as the `logger` option:
+If you want machine-readable audit logs in production, make the logger out of a `Pino` instance:
 
 ```javascript
 import pino from 'pino';
 import { Kerberos } from '@alexify/kerberos';
-
-const logger = pino({ level: 'info' });
+import { createLogger } from '@alexify/kerberos/logging';
 
 const kerberos = new Kerberos(policies, derivedRoles, {
-  logger,
+  logger: createLogger(pino({ level: 'info' })),
 });
 ```
 
@@ -1093,14 +1146,14 @@ At the result level:
 
 ## Caching / Storing policies
 
-Kerberos.js can resolve policies dynamically from a remote store (Redis, MongoDB, PostgreSQL, in-memory, ...) instead of loading every policy up front. Following the same delegating philosophy as the `logger` option, Kerberos stays **agnostic**: it does not implement caching, TTL or invalidation logic itself. You pass a `cache`, and Kerberos simply calls `cache.get(key)` when it needs a policy. Everything else — storage, layering, expiry, and multi-host invalidation — is delegated to dedicated solutions such as [`keyv`](https://keyv.org), [`cacheable`](https://cacheable.org) (`CacheSync`) and [`qified`](https://qified.org).
+Kerberos.js can resolve policies dynamically from a remote store (Redis, MongoDB, PostgreSQL, in-memory, ...) instead of loading every policy up front. Following the same delegating philosophy as the `logger` option, Kerberos stays **agnostic**: it does not implement caching, TTL or invalidation logic itself. You wrap your store with `createPolicyCache` of the `/caching` subpath, and Kerberos simply calls its `get(key)` when it needs a policy. Everything else — storage, layering, expiry, and multi-host invalidation — is delegated to dedicated solutions such as [`keyv`](https://keyv.org), [`cacheable`](https://cacheable.org) (`CacheSync`) and [`qified`](https://qified.org).
 
 ### How it works (fallback layer)
 
-Static policies passed to the constructor stay in memory; the `cache` is a fallback source. Resolution collects the **whole policy chain** along the scope search chain, with per-scope precedence:
+Static policies passed to the constructor stay in memory; the store is a fallback source. Resolution collects the **whole policy chain** along the scope search chain, with per-scope precedence:
 
-1. For each scope in the chain (most specific → base), look the policy up in memory first, then — only on a miss at that scope, and only if a `cache` is configured — call `await cache.get(key)`.
-2. On a hit, the JSON document is handled according to the `codec` option (see below).
+1. For each scope in the chain (most specific → base), look the policy up in memory first, then — only on a miss at that scope, and only if a `cache` is configured — call `await store.get(key)`.
+2. On a hit, the JSON document goes through the `codec` (see below).
 3. Every policy found participates in [per-action scope evaluation](#scopes-and-policy-versions) — a more specific policy decides first, and actions it does not decide fall through to less specific ones.
 4. If nothing matches, the action falls back to `EFFECT_DENY` (unchanged behavior).
 
@@ -1118,7 +1171,7 @@ Cache keys follow this layout:
 
 `<version>` defaults to `default`, and `<scope>` is empty for unscoped policies (e.g. `resource:expense:default:`).
 
-### `CacheLike`
+### The store
 
 The only requirement is a single `get` method, so any cache backend works:
 
@@ -1128,15 +1181,15 @@ type CacheLike = {
 };
 ```
 
-### `codec` option — three modes
+### The `codec` — three modes
 
-The `codec` option controls how a value returned from the cache is transformed before being passed to the policy constructor:
+The `codec` of `createPolicyCache(store, { codec })` turns a stored value into what the policy classes take:
 
-| Provided option | Behaviour |
-| --------------- | --------- |
-| `codec: { jsep }` | Kerberos uses the **built-in AST allowlist evaluator** with the pre-configured `jsep` instance you supply. `{ $expr: "..." }` descriptors are resolved into runtime evaluator functions. |
-| `codec: { deserialize }` | Your own **custom deserialization** function is called on the raw cached value. |
-| *(omit `codec`)* | The cached value is **passed as-is** to the policy constructor — no `{ $expr }` transformation. Use this when your stored JSON documents don't contain expression descriptors (e.g. plain rules with static `effect` and `roles`). |
+| `codec` | Behaviour |
+| ------- | --------- |
+| `createSafeExprCodec({ jsep })` | The **built-in AST allowlist evaluator** of the `/codec` subpath, with the pre-configured `jsep` instance you supply. `{ $expr: "..." }` descriptors are resolved into runtime evaluator functions. |
+| `{ deserialize }` | Your own **custom deserialization** function is called on the raw cached value. |
+| *(omitted)* | The stored value is **passed as-is** to the policy constructor — no `{ $expr }` transformation. Use this when your stored JSON documents don't contain expression descriptors (e.g. plain rules with static `effect` and `roles`). |
 
 > **`jsep` is not a dependency of `@alexify/kerberos`.** It is deliberately kept out so you only pay for it when you need expression-based policies. Install it (and any plugins) separately and pass the instance to Kerberos.
 
@@ -1216,7 +1269,11 @@ import jsep from 'jsep';
 import jsepObject from '@jsep-plugin/object';
 import jsepTernary from '@jsep-plugin/ternary';
 import jsepNew from '@jsep-plugin/new';
-import { Kerberos, serializePolicy } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec, serializePolicy } from '@alexify/kerberos/codec';
 
 // 1. Configure jsep once — register plugins and any extra unary operators.
 jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
@@ -1244,7 +1301,8 @@ await keyv.set('resource:document:default:', serializePolicy({
 }, { jsep }));
 
 // 3. Pass the same jsep instance so Kerberos can evaluate $expr at runtime.
-const kerberos = new Kerberos([], [], { cache: keyv, codec: { jsep } });
+const codec = createSafeExprCodec({ jsep });
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(keyv, { codec }) });
 
 const allowed = await kerberos.isAllowed({
   principal: { id: 'u1', roles: ['USER'] },
@@ -1276,6 +1334,8 @@ import jsepObject from '@jsep-plugin/object';
 import jsepTernary from '@jsep-plugin/ternary';
 import jsepNew from '@jsep-plugin/new';
 import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 // Configure jsep once per process.
 jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
@@ -1293,7 +1353,8 @@ const cacheable = new Cacheable({
   cacheSync, // distributed invalidation via qified pub/sub
 });
 
-const kerberos = new Kerberos([], [], { cache: cacheable, codec: { jsep } });
+const codec = createSafeExprCodec({ jsep });
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(cacheable, { codec }) });
 
 // Reads transparently use layer 1 -> layer 2; writes/invalidations are handled
 // by cacheable + qified, not by Kerberos.
@@ -1322,20 +1383,20 @@ Instead, the built-in codec (`createSafeExprCodec({ jsep })`) uses an **AST allo
 **Comparisons are strict.** `<`, `<=`, `>` and `>=` compare two numbers, two strings or two booleans; every other pairing throws `KerberosExprError` instead of applying JavaScript's coercion, which would let a wrongly-typed attribute widen access (`"500" < 1000`, `null < 1000`, `[999] < 1000` and `true >= 1` are all `true` in plain JavaScript). This matches CEL, so imported Cerbos policies behave the same in both engines; the error then follows the engine's `onError` option, and inside a `checkResources` batch it is isolated to a fail-closed `EFFECT_DENY` for that resource. Equality and arithmetic are unchanged. Pass `createSafeExprCodec({ jsep, relational: 'js' })` to restore the old coercing behaviour.
 
 
-**`jsep` is not bundled** — you install it separately and pass the pre-configured instance, the same way you pass `ajv` for schema validation. This keeps `@alexify/kerberos` itself zero-dependency.
+**`jsep` is not bundled** — you install it separately and pass the pre-configured instance. This keeps `@alexify/kerberos` itself zero-dependency.
 
 ```javascript
 // Using the full createSafeExprCodec helper (serialize + deserialize):
-import { createSafeExprCodec, serializePolicy } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 const codec = createSafeExprCodec({ jsep });
 
 // Serialize before storing:
 await redis.set('resource:document:default:', JSON.stringify(codec.serialize(policyShape)));
 
-// Kerberos deserializes automatically when codec.jsep (or codec.deserialize) is set:
-const kerberos = new Kerberos([], [], { cache, codec });
-// equivalently: codec: { jsep } — Kerberos creates the built-in evaluator internally
+// The cache deserializes what it reads:
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(store, { codec }) });
 ```
 
 ### Using a custom codec
@@ -1343,7 +1404,8 @@ const kerberos = new Kerberos([], [], { cache, codec });
 The codec is fully pluggable. Supply `{ deserialize }` to use your own deserialization logic:
 
 ```javascript
-const kerberos = new Kerberos([], [], { cache, codec: { deserialize: myDeserializeFn } });
+const cache = createPolicyCache(store, { codec: { deserialize: myDeserializeFn } });
+const kerberos = new Kerberos([], [], { cache });
 ```
 
 Other eval-free options such as [`jexl`](https://github.com/TomFrost/jexl) or [`cel-js`](https://www.npmjs.com/package/cel-js) (CEL, the same expression language Cerbos uses) are good fits. Function-serializing libraries like `serialize-javascript` can also be wrapped, but only if you fully trust the store and accept the `eval`-based trust boundary they require.
@@ -1351,7 +1413,7 @@ Other eval-free options such as [`jexl`](https://github.com/TomFrost/jexl) or [`
 To skip deserialization entirely (e.g. your cached documents are already plain JSON without `{ $expr }` descriptors), simply omit `codec`:
 
 ```javascript
-const kerberos = new Kerberos([], [], { cache }); // values passed as-is to policy constructors
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(store) }); // values passed as-is to policy constructors
 ```
 
 ## Importing Cerbos Policies
@@ -1360,7 +1422,8 @@ The **`@alexify/kerberos/cerbos`** subpath turns an existing **Cerbos policy rep
 
 ```javascript
 import { importCerbosPolicies } from '@alexify/kerberos/cerbos';
-import { Kerberos, createSafeExprCodec, deserializePolicy } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createSafeExprCodec, deserializePolicy } from '@alexify/kerberos/codec';
 
 // The importer emits SERIALIZED documents ({ $expr } conditions), so the
 // standard dynamic-policy codec setup applies (see "Caching / Storing Policies"):
@@ -1414,7 +1477,9 @@ import { loadPolicyDirectory, writePolicyBundle, loadPolicyBundle } from '@alexi
 
 // Boot: load a directory (Kerberos JSON and Cerbos YAML/JSON can mix; `_schemas/` included).
 const { policies, derivedRoles, schemas } = loadPolicyDirectory('./policies', { codec });
-const kerberos = new Kerberos(policies, derivedRoles, { ajv, schemas: { definitions: schemas } });
+const kerberos = new Kerberos(policies, derivedRoles, {
+  schemas: { definitions: schemas, compile: (schema) => ajv.compile(schema) },
+});
 
 // CI: bake the repo into one hash-stamped artifact…
 const bundle = writePolicyBundle('./dist/policies.bundle.json', loadPolicyDirectory('./policies'));
@@ -1550,10 +1615,13 @@ What it borrows from SpiceDB (see [`src/relations/`](./src/relations)):
 
 ### Resolver telemetry
 
-The resolver takes the same `telemetry` option as the engine (`{ api }` or `{ tracer, meter }`, see [OpenTelemetry](#opentelemetry)): one span per public call (`Kerberos.relations.check` / `.list` / `.lookupSubjects` / `.lookupResources`, with resource/relation attributes and identity attributes gated by `includeIdentity`), a `kerberos.relations.checks` counter (`kerberos.relations.result: allow|deny`), the shared `kerberos.request.duration` histogram, and tuple-document cache reads counted in `kerberos.cache.requests` with `kerberos.cache.kind: relation`. When the resolver runs inside a Kerberos engine that also has telemetry, resolver spans nest under the `isAllowed`/`checkResources` span automatically (active span context). As everywhere else, telemetry failures are swallowed and can never affect resolution.
+The resolver takes the same `telemetry` option as the engine, and may share its value (`createTelemetry()`, see [OpenTelemetry](#opentelemetry)): one span per public call (`Kerberos.relations.check` / `.list` / `.lookupSubjects` / `.lookupResources`, with resource/relation attributes and identity attributes gated by `includeIdentity`), a `kerberos.relations.checks` counter (`kerberos.relations.result: allow|deny`), the shared `kerberos.request.duration` histogram, and tuple-document cache reads counted in `kerberos.cache.requests` with `kerberos.cache.kind: relation`. When the resolver runs inside a Kerberos engine that also has telemetry, resolver spans nest under the `isAllowed`/`checkResources` span automatically (active span context). As everywhere else, telemetry failures are swallowed and can never affect resolution.
 
 ```javascript
-const relations = new RelationResolver({ schema, tuples, telemetry: { api: require('@opentelemetry/api') } });
+import * as api from '@opentelemetry/api';
+import { createTelemetry } from '@alexify/kerberos/telemetry';
+
+const relations = new RelationResolver({ schema, tuples, telemetry: createTelemetry({ api }) });
 ```
 
 ### Resolver hooks & events
@@ -1562,7 +1630,7 @@ The resolver accepts a `hooks` option with the request-level subset of the engin
 
 ### Dynamic tuples (cache-backed)
 
-Exactly like dynamic policies, tuples can live in your cache/store — Kerberos **only reads**; storage, TTL, invalidation and multi-host sync are the backend's job (keyv → cacheable → qified works here too):
+Exactly like dynamic policies, tuples can live in your store, behind `cache: createCacheReader(store)` of `@alexify/kerberos/caching` — Kerberos **only reads**; storage, TTL, invalidation and multi-host sync are the backend's job (keyv → cacheable → qified works here too):
 
 - **Forward documents** (required): key **`rel:<resourceType>:<id>:<relation>`** → JSON array of subject entries:
 
@@ -1572,7 +1640,7 @@ Exactly like dynamic policies, tuples can live in your cache/store — Kerberos 
 
 - **Reverse documents** (opt-in, only needed for `lookupResources` over cache-backed tuples): key **`rel:rev:<subjectKey>`** (e.g. `rel:rev:user:emilia`, `rel:rev:group:eng#member`) → JSON array of `{ "resource": "document:readme", "relation": "viewer" }` entries. Enable with `reverseIndex: true`; without it `lookupResources` throws a typed error when a cache is configured (`check`/`list`/`lookupSubjects` never need reverse documents).
 
-Static tuples always win per `(resource, relation)` key — the cache is only consulted on a static miss, and sources for the same key are never merged. **A corrupt document throws a typed `KerberosCodecError`** (propagating per the engine's `onError` semantics) instead of resolving as empty — an "empty" read would silently *widen* access in exclusion positions (`read_only = viewer − editor`: a real editor whose editor document fails to parse would gain `read_only`). The same rule applies to a caveat whose condition **throws** (→ `KerberosRelationsError`): an evaluation error is never read as an answer; a caveat that cleanly evaluates to `false` simply does not match. Genuine absence (cache miss) still resolves as an empty set, and entries the schema does not admit are skipped with an operator log. Transient cache failures retry per `cacheRetry` and then surface as `KerberosCacheError`.
+Static tuples always win per `(resource, relation)` key — the cache is only consulted on a static miss, and sources for the same key are never merged. **A corrupt document throws a typed `KerberosCodecError`** (propagating per the engine's `onError` semantics) instead of resolving as empty — an "empty" read would silently *widen* access in exclusion positions (`read_only = viewer − editor`: a real editor whose editor document fails to parse would gain `read_only`). The same rule applies to a caveat whose condition **throws** (→ `KerberosRelationsError`): an evaluation error is never read as an answer; a caveat that cleanly evaluates to `false` simply does not match. Genuine absence (cache miss) still resolves as an empty set, and entries the schema does not admit are skipped with an operator log. Transient failures are retried (`createCacheReader(store, retry)`) and then surface as `KerberosCacheError`; there is no degraded mode.
 
 **Session memo contract** (`opts.memo` on `check`/`list`/`lookupSubjects`/`lookupResources`): pass one `Map` to share work across calls — document reads are shared whenever the same resolver instance is used, and decision entries are automatically scoped by resolver instance plus the *identity* of the `principal`/`context` objects, so reusing a memo across different principals, contexts or resolver instances is safe by construction (reuse the same object references to maximize sharing — that is exactly what the Kerberos engine does across a `checkResources` batch). A read that fails (rejects) is evicted from the memo automatically, so a transient backend failure never poisons a long-lived memo — the next call retries; successfully resolved reads stay memoized for the memo's lifetime, so treat the memo as request/batch-scoped when document freshness matters. Checks running **concurrently** on one memo — the resources of a `checkResources` batch, a `lookupResources` verification wave — also share subproblems that are still being computed: a check that needs one waits for it instead of repeating the walk. Waits are checked for cycles first, so cyclic data still ends at the depth guard instead of deadlocking, and if the computation being waited on fails, the waiting check computes the subproblem itself — sharing never changes an answer.
 
@@ -1591,7 +1659,9 @@ This is deliberately **not** full Zanzibar. The hard part of Zanzibar is distrib
 The response is shaped like the [Cerbos PlanResources API](https://docs.cerbos.dev/cerbos/latest/api/#resources-query-plan) (`filter.kind` + `condition` operand tree, same operator vocabulary), so Cerbos-ecosystem query-plan adapters ([queryPlanToPrisma](https://github.com/cerbos/query-plan-adapters), etc.) understand the shape. Kerberos adds two operators of its own: [`opaque`](#opaque-conditions-post-filtering) and [`relation`](#relation-operands-rebac).
 
 ```javascript
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos');
+const { Kerberos } = require('@alexify/kerberos');
+const { createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos/codec');
+const { planner } = require('@alexify/kerberos/planning');
 
 const codec = createSafeExprCodec({ jsep });
 const policy = deserializePolicy({
@@ -1605,7 +1675,7 @@ const policy = deserializePolicy({
   },
 }, codec);
 
-const kerberos = new Kerberos([policy], []);
+const kerberos = new Kerberos([policy], [], { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'u1', roles: ['USER'] },
   resource: { kind: 'expense' },
@@ -1688,7 +1758,7 @@ The planner works on the codec's `{ $expr }` ASTs, so **plannable conditions are
 [Relation-backed derived roles](#relation-backed-derived-roles) plan as `{ operator: 'relation', operands: [{ value: { name, relation } }] }` — the ABAC part of the filter is complete, the ReBAC part depends on relationship data. Materialize it with `expandRelationOperands`:
 
 ```javascript
-const { expandRelationOperands } = require('@alexify/kerberos');
+const { expandRelationOperands } = require('@alexify/kerberos/planning');
 const { RelationResolver } = require('@alexify/kerberos/relations');
 
 const resolver = new RelationResolver({ schema, tuples });
@@ -1705,7 +1775,7 @@ The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, 
 Cerbos's own [query-plan adapters](https://github.com/cerbos/query-plan-adapters) — [`@cerbos/orm-prisma`](https://www.npmjs.com/package/@cerbos/orm-prisma) and [`@cerbos/orm-drizzle`](https://www.npmjs.com/package/@cerbos/orm-drizzle) — accept Kerberos plans through one exported hop: `toCerbosQueryPlan` converts the HTTP-API operand encoding Kerberos emits (`{ variable }` / `{ expression }`) into the flattened `@cerbos/core` SDK encoding the adapters consume (`{ name }` / `{ operator, operands }`; the plan kinds are byte-identical):
 
 ```javascript
-import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos';
+import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos/planning';
 import { queryPlanToPrisma } from '@cerbos/orm-prisma';
 
 const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });
@@ -1826,7 +1896,7 @@ describe('KerberosTests', () => {
       ],
     };
 
-    const kerberos = new Kerberos(policies, derivedRoles, { logger: true });
+    const kerberos = new Kerberos(policies, derivedRoles, { logger: createLogger() });
     const tests = new KerberosTests(kerberos, [expenseTestPolicy]);
 
     tests.run({}, { describe, it, assert });
@@ -1909,115 +1979,84 @@ describe('Outputs functionality', () => {
 
 ## Schema Validation
 
-Kerberos.js supports multiple validation backends:
+The engine checks every shape it is given. There is nothing to install and nothing to switch on:
 
-- **Zod** for consumers already using `zod`
-- **JSON Schema + Ajv** for standards-based schema validation
-- **TypeBox + Ajv** for typed schema builders backed by Ajv
-
-Install only the validation stack you need:
-
-```bash
-npm install ajv
-npm install @sinclair/typebox ajv
-npm install zod
-```
-
-### Using Zod
+| What | When | Error |
+| ---- | ---- | ----- |
+| Policies and derived roles | when the engine or a policy class is constructed; a stored document when it is read | `KerberosPolicyError`, `ALX_ERR_INVALID_POLICY` |
+| Arguments of `isAllowed`, `checkResources`, `planResources` | on every call | `KerberosValidationError`, `ALX_ERR_VALIDATION` |
+| Relation schemas and tuples | when a `RelationResolver` is constructed | `KerberosRelationsError` |
 
 ```javascript
-import { z } from 'zod';
-import { Kerberos } from '@alexify/kerberos';
+new Kerberos([{
+  resourcePolicy: {
+    resource: 'doc',
+    version: 'default',
+    rules: [{ actions: ['view'], effect: 'EFFECT_ALLOW', roles: ['USER'], condition: { match: { any: [isOwner], nome: [isBlocked] } } }],
+  },
+}], []);
+// KerberosPolicyError: Invalid policy resource.doc.vdefault rules[0].condition.match: unknown condition operator "nome"
 
-const kerberos = new Kerberos(policies, derivedRoles, { z });
+await kerberos.isAllowed({ principal: { id: 'sally', roles: [] }, action: 'view', resource: { id: 'd1', kind: 'doc' } });
+// KerberosValidationError: Invalid isAllowed arguments: Validation failed: /principal/roles must be a non-empty array
+// error.details: [{ path: '/principal/roles', message: 'must be a non-empty array' }]
 ```
 
-### Using JSON Schema + Ajv
+- **A policy may hold only keys the engine reads.** A misspelled key would be skipped without a word, and when it belongs to a DENY rule or a condition, the skipped part is a protection. Where a shape could be read more strictly than Cerbos reads it, Cerbos decides: a rule may name both `roles` and `derivedRoles`, and a policy may have no rules.
+- **A request may hold anything else you put on it**, but what the engine reads must be right: non-empty `roles`, an `id` and a `kind` on the resource (a plan needs only the `kind`), `attr` as an object. `null` in an optional field means "not set".
+- **Malformed arguments always throw**, whatever [`onError`](#options) says: they are a programming error, not a decision.
 
-```javascript
-import Ajv from 'ajv';
-import { Kerberos, registerAjvKeywords } from '@alexify/kerberos';
-
-const ajv = registerAjvKeywords(new Ajv({ strict: false }));
-const kerberos = new Kerberos(policies, derivedRoles, { ajv });
-```
-
-### Using TypeBox + Ajv
-
-```javascript
-import Ajv from 'ajv';
-import { Type } from '@sinclair/typebox';
-import { Kerberos, registerAjvKeywords } from '@alexify/kerberos';
-
-const ajv = registerAjvKeywords(new Ajv({ strict: false }));
-const kerberos = new Kerberos(policies, derivedRoles, {
-  ajv,
-  typebox: Type,
-});
-```
-
-### Using Explicit Builders
-
-Kerberos.js also exports first-class schema builders and Ajv adapters if you want to compile validators yourself:
-
-```javascript
-import Ajv from 'ajv';
-import {
-  JsonSchemas,
-  KerberosJsonSchemas,
-  PrincipalPolicyJsonSchemas,
-  ResourcePolicyJsonSchemas,
-  createAjvAdapter,
-  registerAjvKeywords,
-} from '@alexify/kerberos';
-
-const ajv = registerAjvKeywords(new Ajv({ strict: false }));
-
-const requestValidator = createAjvAdapter(ajv, JsonSchemas.buildRequest());
-const argsValidator = createAjvAdapter(ajv, KerberosJsonSchemas.buildCheckResourcesArgs());
-const resourcePolicyValidator = createAjvAdapter(ajv, ResourcePolicyJsonSchemas.buildShape());
-const principalPolicyValidator = createAjvAdapter(ajv, PrincipalPolicyJsonSchemas.buildShape());
-```
-
-### Notes About Function Fields
-
-Kerberos policies can contain JavaScript functions in:
-
-- conditions
-- variables
-- outputs
-
-When using Ajv or TypeBox, Kerberos.js registers custom Ajv keywords so those function-bearing fields can still be validated at runtime. This keeps the DSL usable even though plain JSON Schema doesn't natively understand JavaScript functions.
+What the engine cannot know is **your data**: which attributes a principal and a resource carry. That is what [attribute schemas](#attribute-schemas-cerbos-schemas) are for. To check a policy *before* it is stored, or the body of an endpoint, there are [ready-made schemas](#schemas-for-documents-and-endpoints).
 
 ### Attribute schemas (Cerbos `schemas`)
 
-Conditions read `P.attr` / `R.attr` — and garbage attributes silently flow into them (an undefined comparison quietly denies or allows). Cerbos guards this with per-kind attribute schemas; Kerberos implements the same model:
+Conditions read `P.attr` / `R.attr` — and garbage attributes silently flow into them (an undefined comparison quietly denies or allows). Cerbos guards this with per-kind attribute schemas; Kerberos implements the same model with the schema library you already use:
 
 ```javascript
+import { z } from 'zod';
+import { Schema } from '@alexify/metaschema';
+
 const kerberos = new Kerberos(
   [{
     resourcePolicy: {
       version: 'default',
       resource: 'expense',
       schemas: {
-        principalSchema: { ref: 'principal.json' },
-        resourceSchema: { ref: 'expense.json', ignoreWhen: { actions: ['create'] } },
+        principalSchema: { ref: 'principal' },
+        resourceSchema: { ref: 'expense', ignoreWhen: { actions: ['create'] } },
       },
       rules: [/* ... */],
     },
   }],
   [],
   {
-    ajv: new Ajv({ allErrors: true }),
     schemas: {
       enforcement: 'reject', // 'reject' | 'warn' | 'none'
       definitions: {
-        'expense.json': { type: 'object', required: ['amount'], properties: { amount: { type: 'number' } } },
-        'principal.json': z.object({ department: z.string() }), // Zod works too
+        principal: z.object({ department: z.string() }),
+        expense: Schema.from({ Struct: { unknown: 'ignore' }, amount: 'number' }),
       },
     },
   },
 );
+```
+
+A definition is one of:
+
+- **a [Standard Schema](https://standardschema.dev)** of any library: [metaschema](https://metaschema.vercel.app), Zod 3.24+ (and `zod/mini`), Valibot, ArkType and others;
+- **a function** that returns error messages, as strings or `{ path, message }` (nothing or an empty list means valid), or `false` with the reasons in its `errors` property, which is what a compiled Ajv schema does;
+- **a JSON Schema**, which the `compile` hook turns into one of the two. The files of a Cerbos `_schemas/` directory are JSON Schemas:
+
+```javascript
+import Ajv from 'ajv';
+
+const ajv = new Ajv({ allErrors: true });
+const { policies, derivedRoles, schemas } = loadPolicyDirectory('./policies', { codec });
+
+const kerberos = new Kerberos(policies, derivedRoles, {
+  schemas: { definitions: schemas, compile: (schema) => ajv.compile(schema) },
+});
+// or, without Ajv: compile: (schema) => fromJSONSchema(schema, { as: 'schema' })  from '@alexify/metaschema/generators'
 ```
 
 Semantics (mirroring Cerbos):
@@ -2029,23 +2068,58 @@ Semantics (mirroring Cerbos):
 - With scoped policies, the **most specific** policy in the resource scope chain that declares `schemas` wins.
 - A policy referencing a ref missing from `definitions` throws `KerberosValidationError` (always — a configuration error never reads as valid *or* invalid).
 
-Definitions may be plain JSON Schema objects (compiled with the engine's `ajv` option), Zod-like schemas (anything with `safeParse`), or validator functions returning error messages. The [Cerbos importer](#importing-cerbos-policies) translates `schemas:` blocks verbatim, so an imported policy repo enforces the same rules once you wire its schema files into `definitions`.
+Two things to know:
+
+- **Only the verdict is used.** Conditions see the attributes of the request, not the output of the schema, so defaults, coercion and transforms of the schema have no effect here.
+- **Validation is synchronous.** A schema that answers with a promise (an async `refine`) throws `KerberosValidationError`: a promise is never read as valid.
+
+> [!NOTE]
+> Libraries differ in what they do with an attribute the schema does not name. Zod ignores it, metaschema refuses it unless the schema says `{ Struct: { unknown: 'ignore' } }`. Under `reject` that difference is a denied request.
+
+The [Cerbos importer](#importing-cerbos-policies) translates `schemas:` blocks verbatim, so an imported policy repo enforces the same rules once you wire its schema files into `definitions`.
+
+### Schemas for documents and endpoints
+
+The engine refuses a malformed policy when it meets one. An admin panel or an API wants to know earlier, before the document is stored. The opt-in **`@alexify/kerberos/schemas`** subpath describes the shapes of the package as [metaschema](https://metaschema.vercel.app) schemas; you pass the module in, Kerberos does not depend on it:
+
+```javascript
+import * as metaschema from '@alexify/metaschema'; // 4.0 or later
+import { toJSONSchema } from '@alexify/metaschema/generators';
+import { createSchemas } from '@alexify/kerberos/schemas';
+
+const { args, documents, policies, meta } = createSchemas(metaschema);
+
+documents.rolePolicy.check(body).errors;
+// ['Field "RolePolicyDocument.rolePolicy.rules[0].condition.match.all[0]" has unexpected keys: $exp']
+
+toJSONSchema(documents.resourcePolicy); // for a policy editor or OpenAPI
+```
+
+| Group | What it describes |
+| ----- | ----------------- |
+| `args` | `isAllowed`, `checkResources` and `planResources` arguments, for the body of an endpoint. |
+| `documents` | `resourcePolicy`, `principalPolicy`, `rolePolicy`, `derivedRoles` and `relationSchema` as data, with `{ $expr }` conditions. Export to JSON Schema. |
+| `policies` | The same five in code, with functions. JSON Schema cannot express a function, so those fields are open in an export. |
+| `meta` | The `meta` of a `checkResources` result. |
+
+Each is also a Standard Schema, so any framework that takes one can validate with it. They give the verdict the engine gives; what spans several documents stays with the engine: imports that resolve, duplicate policies, the syntax of an expression ([`serializePolicy`](#serialization-mechanism-security--performance) checks that one).
 
 ## OpenTelemetry
 
-Kerberos.js ships native OpenTelemetry support (traces + metrics) following the same delegating philosophy as `logger` and `cache`: **the package never depends on `@opentelemetry/api`** (not even as a peer dependency). You pass either the api module or pre-created instances:
+Kerberos.js ships native OpenTelemetry support (traces + metrics) following the same delegating philosophy as `logger` and `cache`: **the package never depends on `@opentelemetry/api`** (not even as a peer dependency). You give `createTelemetry` either the api module or pre-created instances:
 
 ```javascript
 import * as api from '@opentelemetry/api';
 import { Kerberos } from '@alexify/kerberos';
+import { createTelemetry } from '@alexify/kerberos/telemetry';
 
 // Preferred: pass the api module — Kerberos derives its own tracer/meter with
 // the correct instrumentation scope ('@alexify/kerberos').
-const kerberos = new Kerberos(policies, derivedRoles, { telemetry: { api } });
+const kerberos = new Kerberos(policies, derivedRoles, { telemetry: createTelemetry({ api }) });
 
 // Escape hatch: pre-created instances (either may be omitted).
 const kerberos2 = new Kerberos(policies, derivedRoles, {
-  telemetry: { tracer: myTracer, meter: myMeter },
+  telemetry: createTelemetry({ tracer: myTracer, meter: myMeter }),
 });
 ```
 
@@ -2070,7 +2144,7 @@ Works out of the box with any registered SDK (e.g. `NodeSDK` from `@opentelemetr
 
 Notes:
 
-- **Identity attributes are on by default** (parity with audit logs). Set `telemetry: { includeIdentity: false }` to strip `kerberos.principal.id` / `kerberos.resource.id` from spans and events when traces are exported to backends where identity data is unwanted.
+- **Identity attributes are on by default** (parity with audit logs). Pass `createTelemetry({ api, includeIdentity: false })` to strip `kerberos.principal.id` / `kerberos.resource.id` from spans and events when traces are exported to backends where identity data is unwanted.
 - Telemetry failures (a broken tracer, exporter bugs) are swallowed internally — they can never affect authorization results.
 - `@opentelemetry/api` is browser-compatible, so telemetry works in browser builds too.
 
@@ -2128,7 +2202,7 @@ Hooks may be sync or async; they are awaited. A hook changes the outcome in exac
 
 #### What a hook receives
 
-- `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the same principal/resource objects the engine evaluates (under Zod, the parsed output; **without a validation backend, the caller's own objects**). After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects without a validation backend and leaves no trace in the audit log. Enrich by returning a replacement instead.
+- `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the caller's own objects, which the engine evaluates. After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects and leaves no trace in the audit log. Enrich by returning a replacement instead.
 - `info` — `{ index, total, resource, actions }` (frozen): the resource's position in the request (`0` of `1` for `isAllowed`), the resource object and the requested actions.
 - `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName?, errorCode? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
 - `summary` — `{ success, durationMs, error?, failClosed?, enriched? }`. `success` is `false` whenever the request failed, **including** when `onError: 'deny'` converted the failure into a fail-closed result — `failClosed: true` tells the two apart; `enriched: true` says `beforeRequest` replaced the arguments.
@@ -2227,7 +2301,7 @@ kerberos
 | `plan` | `{ callId, reqKind, reqId?, principal, resource, actions, filterKind, opaqueCount, relationCount, enriched? }` | After `planResources` built its filter. |
 | `relations:resolved` | `{ callId, principal, resource, relations, granted, mode: 'list' \| 'check', durationMs }` | After the `relations` resolver answered for one resource. |
 | `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName?, errorCode? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
-| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `cacheRetry.breaker` changed its state. |
+| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `retry.breaker` changed its state. |
 
 Rules every payload follows:
 
@@ -2360,7 +2434,7 @@ Bundle size for the browser (`pnpm size:compare`: esbuild, min+gzip, the same me
 
 | Library | min | min+gzip |  |
 | --- | ---: | ---: | --- |
-| **`@alexify/kerberos`** (main entry) | 150.2 KB | 45.3 KB |  |
+| **`@alexify/kerberos`** (main entry) | 74.8 KB | 25.0 KB |  |
 | `@casl/ability` | 18.3 KB | 6.6 KB |  |
 | `casbin` | 125.3 KB | 33.9 KB | does not bundle for the browser (Node builtins) — measured as a Node bundle |
 | `accesscontrol` | 92.5 KB | 29.0 KB |  |

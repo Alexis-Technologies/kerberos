@@ -1,18 +1,19 @@
 # OpenTelemetry
 
-Kerberos.js ships native OpenTelemetry support (traces + metrics) following the same delegating philosophy as `logger` and `cache`: **the package never depends on `@opentelemetry/api`** (not even as a peer dependency). You pass either the api module or pre-created instances:
+Kerberos.js ships native OpenTelemetry support (traces + metrics) following the same delegating philosophy as `logger` and `cache`: **the package never depends on `@opentelemetry/api`** (not even as a peer dependency). You give `createTelemetry` either the api module or pre-created instances:
 
 ```javascript
 import * as api from '@opentelemetry/api';
 import { Kerberos } from '@alexify/kerberos';
+import { createTelemetry } from '@alexify/kerberos/telemetry';
 
 // Preferred: pass the api module — Kerberos derives its own tracer/meter with
 // the correct instrumentation scope ('@alexify/kerberos').
-const kerberos = new Kerberos(policies, derivedRoles, { telemetry: { api } });
+const kerberos = new Kerberos(policies, derivedRoles, { telemetry: createTelemetry({ api }) });
 
 // Escape hatch: pre-created instances (either may be omitted).
 const kerberos2 = new Kerberos(policies, derivedRoles, {
-  telemetry: { tracer: myTracer, meter: myMeter },
+  telemetry: createTelemetry({ tracer: myTracer, meter: myMeter }),
 });
 ```
 
@@ -39,6 +40,6 @@ Metric attributes deliberately exclude actions and principals to keep cardinalit
 
 Notes:
 
-- **Identity attributes are on by default** (parity with audit logs). Set `telemetry: { includeIdentity: false }` to strip `kerberos.principal.id` / `kerberos.resource.id` from spans and events when traces are exported to backends where identity data is unwanted.
+- **Identity attributes are on by default** (parity with audit logs). Pass `createTelemetry({ api, includeIdentity: false })` to strip `kerberos.principal.id` / `kerberos.resource.id` from spans and events when traces are exported to backends where identity data is unwanted.
 - Telemetry failures (a broken tracer, exporter bugs) are swallowed internally — they can never affect authorization results.
 - `@opentelemetry/api` is browser-compatible, so telemetry works in browser builds too.

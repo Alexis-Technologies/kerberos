@@ -41,11 +41,12 @@ Paths are relative to `src/`:
 | [Matching](/guide/scopes#wildcards) | `matching.js`, `rule-index.js` | Cerbos globs and kind sanitization, precompiled per rule; per-action / per-role rule indexes |
 | [Decision](#the-decision-walk) | `decision.js`, `derived-role-view.js` | the unified decision walk; derived roles resolved on demand |
 | [Query planning](/guide/query-plans) | `planning/` | partial evaluation of `$expr` ASTs into a plan tree, Cerbos filter output, ORM and ReBAC bridges |
-| [Dynamic policies](/guide/caching) | `caching/cache.js`, `caching/codec.js` | read-only cache reader with retries; the AST-allowlist `$expr` interpreter |
-| [Validation](/guide/schema-validation) | `validation/`, `attribute-schemas.js` | pluggable Zod / JSON Schema / TypeBox backends; attribute-schema enforcement |
+| [Dynamic policies](/guide/caching) | `caching/` | read-only reader with retries and a circuit breaker; built policies by document; the AST-allowlist `$expr` interpreter |
+| [Validation](/guide/schema-validation) | `policy-checks.js`, `shape-checks.js`, `request-checks.js`, `attribute-schemas.js` | the shape of policies and arguments; attribute schemas of any Standard Schema library |
 | [Observability](/guide/hooks) | `logging.js`, `telemetry.js`, `hooks.js`, `events.js` | audit entries, spans and metrics, awaited hooks, synchronous events |
+| Parts | `parts.js` | how an engine gets the planner, the cache, the logger and telemetry, which live in subpaths and are never imported by it |
 | [Platform](/guide/installation#browser-usage) | `runtime/node.js`, `runtime/browser.js` | call ids and the clock — the only platform-specific files of the main entry |
-| [Subpaths](/api/exports) | `relations/`, `cerbos/`, `loader/`, `tests/`, `cli/` | ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
+| [Subpaths](/api/exports) | `planning/`, `caching/`, `telemetry.js`, `logging.js`, `schemas/`, `relations/`, `cerbos/`, `loader/`, `tests/`, `cli/` | the parts above, metaschema schemas, ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
 
 ## Life of a request
 

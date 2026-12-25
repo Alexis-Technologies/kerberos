@@ -4,13 +4,13 @@ The core package never touches the filesystem — policies come from the constru
 
 ```js
 import { loadPolicyDirectory } from '@alexify/kerberos/loader';
-import { Kerberos, createSafeExprCodec } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 const codec = createSafeExprCodec({ jsep }); // the usual dynamic-policy setup
 
 const { policies, derivedRoles, schemas } = loadPolicyDirectory('./policies', { codec });
 const kerberos = new Kerberos(policies, derivedRoles, {
-  ajv,
   schemas: { enforcement: 'reject', definitions: schemas }, // _schemas/ wired in one line
 });
 ```
@@ -72,7 +72,9 @@ const { policies, derivedRoles, schemas } = loadPolicyBundle('./dist/policies.bu
   codec,
   expectedVersion: process.env.POLICY_VERSION, // optional: refuse any other bundle
 });
-const kerberos = new Kerberos(policies, derivedRoles, { ajv, schemas: { definitions: schemas } });
+const kerberos = new Kerberos(policies, derivedRoles, {
+  schemas: { definitions: schemas, compile: (schema) => ajv.compile(schema) },
+});
 ```
 
 The hash travels inside the file. It shows that the bundle is whole, **not where it came from**: whoever can replace the file can stamp their own. `expectedVersion` closes that gap when the version reaches the service another way (a release record, a signed manifest, an environment variable of the deploy).
@@ -93,7 +95,7 @@ flowchart TD
 
 The same artifact is one command away: `npx kerberos bundle ./policies --out dist/policies.bundle.json` (add `--reproducible` for byte-stable output). `loadPolicyBundle` recomputes the hash on load (`verify: false` opts out) and accepts either a file path or an already-parsed object — so the same verification works for a bundle fetched from S3 or a database. `createPolicyBundle(content, { createdAt: null })` produces byte-reproducible output for content-addressed storage. `writePolicyBundle` replaces the file at once, so a service that reads it meanwhile sees the old bundle or the new one, never a part.
 
-A bundle with schemas has format 2, which releases before 4.4 refuse; without schemas it stays format 1 with the version it always had.
+A bundle with schemas has format 2, which releases before 5.0 refuse; without schemas it stays format 1 with the version it always had.
 
 Bundles hold **serialized** documents only (`{ $expr }` descriptors) — trying to bundle deserialized policies (live functions) throws instead of silently producing a hollow artifact.
 

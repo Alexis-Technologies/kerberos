@@ -53,7 +53,7 @@ const response = await kerberos.checkResources({
 
 ## `kerberos.planResources(args) => Promise<PlanResourcesResponse>`
 
-Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](/guide/query-plans).
+Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](/guide/query-plans). The method needs the `planner` option:
 
 - `args.principal` — the principal (`id`, `roles`, optional `policyVersion`, `scope`, `attr`).
 - `args.resource` — the resource **kind** (`kind`, optional `policyVersion`, `scope`, `attr`). No `id`: `attr` carries only the *known* attributes; everything else stays unknown and surfaces in the filter.
@@ -61,6 +61,9 @@ Builds a **resources query plan**: instead of a yes/no decision for one resource
 - `args.reqId` / `args.includeMeta` — as in `checkResources`; `includeMeta` adds `filterDebug`, `matchedScopes` and the `resolution` trace.
 
 ```javascript
+import { planner } from '@alexify/kerberos/planning';
+
+const kerberos = new Kerberos(policies, derivedRoles, { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'user1', roles: ['USER'] },
   resource: { kind: 'expense' },

@@ -5,12 +5,14 @@
 Key facts:
 
 - npm: `@alexify/kerberos` — zero runtime dependencies, CommonJS, ships `src/` as-is (no build step).
-- Size: ~45 KB min+gzip for the main entry; 24 KB for the opt-in `/relations` subpath.
+- Size: ~25 KB min+gzip for the main entry; the planner, the cache, the codec, telemetry, logging and ReBAC are subpaths that are bundled only when imported.
 - Runtimes: Node.js >= 18 and modern browsers (bundler required; the browser build has zero Node builtins).
-- Entry points: `@alexify/kerberos` (engine), `@alexify/kerberos/relations` (built-in ReBAC resolver), `@alexify/kerberos/tests` (declarative test DSL).
+- Entry points: `@alexify/kerberos` (engine), `/planning` (`planner`, needed by `planResources`), `/caching` (`createPolicyCache`, `createCacheReader`), `/codec` (`createSafeExprCodec`, `serializePolicy`, `deserializePolicy`), `/telemetry` (`createTelemetry`), `/logging` (`createLogger`), `/schemas` (`createSchemas(metaschema)`), `/relations` (built-in ReBAC resolver), `/cerbos` (policy importer), `/loader` (policy files, Node only), `/tests` (declarative test DSL).
+- Parts connect through options: `new Kerberos(policies, derivedRoles, { planner, cache: createPolicyCache(store, { codec }), logger: createLogger(pino()), telemetry: createTelemetry({ api }) })`. Raw values (`logger: true`, `cache: new Map()`, `telemetry: { api }`) and the options `z`, `ajv`, `typebox`, `codec`, `cacheRetry`, `cacheKeyPrefix` of 4.x are refused.
 - Public API: `isAllowed(args)`, `checkResources(args, effectAsBoolean?)`, `planResources(args)`.
 - Policy model: `resourcePolicy` / `principalPolicy` / `rolePolicy` documents, derived roles, conditions, variables, constants, outputs, scopes and policy versions.
-- Optional integrations (never dependencies): Zod / Ajv / TypeBox for validation, any `get(key)` cache for dynamic policies, `@opentelemetry/api` for traces and metrics, Pino for structured audit logs.
+- Validation: shapes of policies and arguments are always checked by the engine itself. Attribute schemas (`schemas.definitions`) take a Standard Schema of any library (metaschema, Zod 3.24+, Valibot, ArkType), a function, or a JSON Schema through `schemas.compile`.
+- Optional integrations (never dependencies): any schema library for attributes, any `get(key)` store for dynamic policies, `@opentelemetry/api` for traces and metrics, Pino for structured audit logs.
 - Source: https://github.com/Alexis-Technologies/kerberos
 
 ## Guide
@@ -18,13 +20,14 @@ Key facts:
 - [Why Kerberos.js?](https://kerberosjs.vercel.app/guide/why): The case for in-process authorization, positioning against Cerbos and SpiceDB, and when NOT to use it.
 - [Installation](https://kerberosjs.vercel.app/guide/installation): Install commands, bundle-size table, and browser/bundler setup.
 - [Quick Start](https://kerberosjs.vercel.app/guide/getting-started): A resource policy with a derived role, checked through both `isAllowed` and `checkResources`.
+- [Migrating from 4.x](https://kerberosjs.vercel.app/guide/migrating-from-4): Every change of 5.0 with code before and after.
 - [Policy Types](https://kerberosjs.vercel.app/guide/policy-types): ResourcePolicy, PrincipalPolicy, RolePolicy and the per-action resolution order between them.
 - [Scopes and Policy Versions](https://kerberosjs.vercel.app/guide/scopes): Hierarchical scope search chains crossed with `policyVersion`.
 - [Architecture](https://kerberosjs.vercel.app/guide/architecture): Diagrams of how the engine works — policy sources, the request lifecycle, the per-role decision walk over the scope chain, lazy derived roles, the sync/async drivers, query planning and the observability seams.
 - [Configuration Options](https://kerberosjs.vercel.app/guide/configuration): Every constructor option, Pino logging, and call-ID generation.
 - [Outputs](https://kerberosjs.vercel.app/guide/outputs): Emitting structured data alongside a decision.
 - [Decision metadata](https://kerberosjs.vercel.app/guide/decision-metadata): `includeMeta` — deny reasons and the full policy-resolution trace.
-- [Schema Validation](https://kerberosjs.vercel.app/guide/schema-validation): Pluggable validation via Zod, JSON Schema + Ajv, or TypeBox + Ajv.
+- [Schema Validation](https://kerberosjs.vercel.app/guide/schema-validation): What the engine checks by itself, attribute schemas of any Standard Schema library, and `createSchemas` for documents and endpoints.
 - [Testing](https://kerberosjs.vercel.app/guide/testing): The Cerbos-style declarative test runner on the `/tests` subpath.
 - [Caching / Storing policies](https://kerberosjs.vercel.app/guide/caching): Cache-agnostic dynamic policies and the `{ $expr }` JSON policy format.
 - [Serialization & security](https://kerberosjs.vercel.app/guide/serialization): Why the codec is an eval-free AST interpreter, and how to plug in your own.
