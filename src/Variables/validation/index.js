@@ -1,4 +1,5 @@
 const { parseWithValidation } = require('../../validation');
+const { KerberosPolicyError } = require('../../errors.js');
 const { VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = require('../schemas');
 
 /**
@@ -11,6 +12,7 @@ const { VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = r
 function parseVariablesShape(shape, options = {}) {
   return parseWithValidation(shape, {
     ...options,
+    ErrorClass: KerberosPolicyError,
     buildJson: () => VariablesJsonSchemas.buildShape(),
     buildTypeBox: (t) => VariablesTypeBoxSchemas.buildShape(t),
     buildZod: (z) => VariablesZodSchemas.buildShape(z),

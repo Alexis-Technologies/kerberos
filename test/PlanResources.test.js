@@ -9,7 +9,6 @@ const { Type } = require('@sinclair/typebox');
 const {
   Effect,
   Kerberos,
-  KerberosValidationError,
   PlanKind,
   createSafeExprCodec,
   deserializePolicy,
@@ -444,10 +443,10 @@ describe('planResources', () => {
         ],
         [],
       );
-      await assert.rejects(
-        planOf(kerberos, { principal: { id: 'u1', roles: ['A'] } }),
-        /Circular role policy inheritance/,
-      );
+      await assert.rejects(planOf(kerberos, { principal: { id: 'u1', roles: ['A'] } }), {
+        code: 'ALX_ERR_INVALID_POLICY',
+        message: /Circular role policy inheritance/,
+      });
     });
   });
 
@@ -571,7 +570,10 @@ describe('planResources', () => {
       // Plans without a condition pass through unchanged.
       const denied = await planOf(new Kerberos([], []), {});
       assert.strictEqual(await expandRelationOperands(denied, async () => []), denied);
-      await assert.rejects(expandRelationOperands(plan, null), TypeError);
+      await assert.rejects(expandRelationOperands(plan, null), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        name: 'KerberosConfigError',
+      });
 
       // A truncated lookup degrades to `opaque` instead of baking an
       // incomplete id list into the plan (which would silently drop
@@ -718,26 +720,29 @@ describe('planResources', () => {
     const kerberos = new Kerberos([], []);
 
     it('requires exactly one of action / actions', async () => {
-      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), KerberosValidationError);
+      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
       await assert.rejects(
         kerberos.planResources({ principal: user, resource: docKind, action: 'view', actions: ['view'] }),
-        KerberosValidationError,
+        { code: 'ALX_ERR_VALIDATION', name: 'KerberosValidationError' },
       );
-      await assert.rejects(
-        kerberos.planResources({ principal: user, resource: docKind, actions: [] }),
-        KerberosValidationError,
-      );
-      await assert.rejects(
-        kerberos.planResources({ principal: user, resource: docKind, actions: [42] }),
-        KerberosValidationError,
-      );
+      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind, actions: [] }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
+      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind, actions: [42] }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
     });
 
     it('rejects the wildcard action', async () => {
-      await assert.rejects(
-        kerberos.planResources({ principal: user, resource: docKind, action: '*' }),
-        /wildcard action/,
-      );
+      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind, action: '*' }), {
+        code: 'ALX_ERR_VALIDATION',
+        message: /wildcard action/,
+      });
     });
 
     it('validates argument shapes across the three backends', async () => {
@@ -753,12 +758,12 @@ describe('planResources', () => {
         // Plan resources take no `id`; a malformed principal must throw.
         await assert.rejects(
           instance.planResources({ principal: { id: 'u1', roles: [] }, resource: docKind, action: 'view' }),
-          KerberosValidationError,
+          { code: 'ALX_ERR_VALIDATION', name: 'KerberosValidationError' },
         );
-        await assert.rejects(
-          instance.planResources({ principal: user, resource: {}, action: 'view' }),
-          KerberosValidationError,
-        );
+        await assert.rejects(instance.planResources({ principal: user, resource: {}, action: 'view' }), {
+          code: 'ALX_ERR_VALIDATION',
+          name: 'KerberosValidationError',
+        });
       }
     });
   });
@@ -783,7 +788,10 @@ describe('planResources', () => {
 
     it('propagates evaluation errors by default (onError: throw)', async () => {
       const kerberos = new Kerberos([badPolicy()], []);
-      await assert.rejects(planOf(kerberos, { resource: badResource }), TypeError);
+      await assert.rejects(planOf(kerberos, { resource: badResource }), {
+        code: 'ALX_ERR_EXPR_TYPE',
+        name: 'KerberosExprError',
+      });
     });
 
     it('fails closed with onError: deny', async () => {
@@ -798,7 +806,10 @@ describe('planResources', () => {
 
     it('always rethrows validation errors even with onError: deny', async () => {
       const kerberos = new Kerberos([], [], { onError: 'deny' });
-      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), KerberosValidationError);
+      await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
     });
 
     it('plans safely with circular principal attributes (wire guard, no throw)', async () => {

@@ -25,10 +25,13 @@ const {
 } = require('./lifecycle.js');
 const {
   KerberosCodecError,
+  KerberosConfigError,
   KerberosHookError,
+  KerberosPolicyError,
   KerberosRelationsError,
   KerberosValidationError,
 } = require('./errors.js');
+const { isKerberosError, messageOf, toValidationError } = require('./error-tools.js');
 const { createLimiter, settleAll, withTimeout } = require('./async.js');
 const { createSafeExprCodec } = require('./caching/codec.js');
 const { sanitizeResourceKind } = require('./matching.js');
@@ -48,6 +51,8 @@ let plannerModule = null;
 const loadPlanner = () => (plannerModule ??= require('./planning/planner.js'));
 
 const EMPTY_ROWS = new Map();
+
+const duplicatePolicy = (message) => new KerberosPolicyError(message, { code: 'ALX_ERR_DUPLICATE_POLICY' });
 
 // Correlation fields of every engine event payload (the `fieldsOf` of the
 // shared lifecycle emitters in src/lifecycle.js).
@@ -117,6 +122,7 @@ class Kerberos {
     if (segments.length > MAX_SCOPE_SEGMENTS) {
       throw new KerberosValidationError(
         `Scope exceeds the maximum depth of ${MAX_SCOPE_SEGMENTS} dot-segments (got ${segments.length})`,
+        { code: 'ALX_ERR_SCOPE_TOO_DEEP' },
       );
     }
     const searchChain = [];
@@ -132,6 +138,7 @@ class Kerberos {
       return parseWithValidation(policy, {
         ...options,
         schema: options.resourceSchema ?? options.schema,
+        ErrorClass: KerberosPolicyError,
         buildJson: () => KerberosJsonSchemas.buildResourcePolicyInstance(),
         buildTypeBox: (t) => KerberosTypeBoxSchemas.buildResourcePolicyInstance(t),
         buildZod: (z) => KerberosZodSchemas.buildResourcePolicyInstance(z),
@@ -141,6 +148,7 @@ class Kerberos {
       return parseWithValidation(policy, {
         ...options,
         schema: options.principalSchema ?? options.schema,
+        ErrorClass: KerberosPolicyError,
         buildJson: () => KerberosJsonSchemas.buildPrincipalPolicyInstance(),
         buildTypeBox: (t) => KerberosTypeBoxSchemas.buildPrincipalPolicyInstance(t),
         buildZod: (z) => KerberosZodSchemas.buildPrincipalPolicyInstance(z),
@@ -150,6 +158,7 @@ class Kerberos {
       return parseWithValidation(policy, {
         ...options,
         schema: options.roleSchema ?? options.schema,
+        ErrorClass: KerberosPolicyError,
         buildJson: () => KerberosJsonSchemas.buildRolePolicyInstance(),
         buildTypeBox: (t) => KerberosTypeBoxSchemas.buildRolePolicyInstance(t),
         buildZod: (z) => KerberosZodSchemas.buildRolePolicyInstance(z),
@@ -173,6 +182,7 @@ class Kerberos {
     if (roles instanceof DerivedRoles) {
       return parseWithValidation(roles, {
         ...options,
+        ErrorClass: KerberosPolicyError,
         buildJson: () => KerberosJsonSchemas.buildDerivedRolesInstance(),
         buildTypeBox: (t) => KerberosTypeBoxSchemas.buildDerivedRolesInstance(t),
         buildZod: (z) => KerberosZodSchemas.buildDerivedRolesInstance(z),
@@ -434,51 +444,55 @@ class Kerberos {
     this.#getCallId = Kerberos.generateCallId;
 
     if (onError !== undefined && onError !== null && onError !== 'throw' && onError !== 'deny') {
-      throw new TypeError(`Invalid onError option "${onError}" — expected 'throw' or 'deny'`);
+      throw new KerberosConfigError(`Invalid onError option "${onError}" — expected 'throw' or 'deny'`);
     }
     this.#onError = onError ?? 'throw';
 
     const onExhausted = cacheRetry?.onExhausted;
     if (onExhausted !== undefined && onExhausted !== null && onExhausted !== 'throw' && onExhausted !== 'miss') {
-      throw new TypeError(`Invalid cacheRetry.onExhausted option "${onExhausted}" — expected 'throw' or 'miss'`);
+      throw new KerberosConfigError(
+        `Invalid cacheRetry.onExhausted option "${onExhausted}" — expected 'throw' or 'miss'`,
+      );
     }
     this.#cacheOnExhausted = onExhausted ?? 'throw';
 
     if (cacheKeyPrefix !== undefined && cacheKeyPrefix !== null && typeof cacheKeyPrefix !== 'string') {
-      throw new TypeError('Invalid cacheKeyPrefix option — expected a string');
+      throw new KerberosConfigError('Invalid cacheKeyPrefix option — expected a string');
     }
     this.#cacheKeyPrefix = cacheKeyPrefix ?? '';
 
     if (relationsTimeoutMs !== undefined && relationsTimeoutMs !== null) {
       if (typeof relationsTimeoutMs !== 'number' || !Number.isFinite(relationsTimeoutMs) || relationsTimeoutMs < 0) {
-        throw new TypeError('Invalid relationsTimeoutMs option — expected a non-negative finite number');
+        throw new KerberosConfigError('Invalid relationsTimeoutMs option — expected a non-negative finite number');
       }
       this.#relationsTimeoutMs = relationsTimeoutMs;
     }
 
     if (hooksTimeoutMs !== undefined && hooksTimeoutMs !== null) {
       if (typeof hooksTimeoutMs !== 'number' || !Number.isFinite(hooksTimeoutMs) || hooksTimeoutMs < 0) {
-        throw new TypeError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
+        throw new KerberosConfigError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
       }
       this.#hooksTimeoutMs = hooksTimeoutMs;
     }
 
     if (maxListeners !== undefined && maxListeners !== null) {
       if (typeof maxListeners !== 'number' || !Number.isInteger(maxListeners) || maxListeners < 0) {
-        throw new TypeError('Invalid maxListeners option — expected a non-negative integer (0 disables the warning)');
+        throw new KerberosConfigError(
+          'Invalid maxListeners option — expected a non-negative integer (0 disables the warning)',
+        );
       }
     }
 
     if (audit !== undefined && audit !== null) {
       if (typeof audit !== 'object') {
-        throw new TypeError('Invalid audit option — expected an object like { includeMeta: true }');
+        throw new KerberosConfigError('Invalid audit option — expected an object like { includeMeta: true }');
       }
       this.#auditIncludeMeta = audit.includeMeta === true;
     }
 
     if (maxConcurrency !== undefined && maxConcurrency !== null) {
       if (typeof maxConcurrency !== 'number' || Number.isNaN(maxConcurrency) || maxConcurrency < 1) {
-        throw new TypeError('Invalid maxConcurrency option — expected a number >= 1');
+        throw new KerberosConfigError('Invalid maxConcurrency option — expected a number >= 1');
       }
       this.#maxConcurrency = maxConcurrency;
     }
@@ -488,7 +502,9 @@ class Kerberos {
     // `@alexify/kerberos/relations`.
     if (relations !== undefined && relations !== null) {
       if (typeof relations.check !== 'function') {
-        throw new TypeError('Invalid relations option — expected an object with a check(args, options) method');
+        throw new KerberosConfigError(
+          'Invalid relations option — expected an object with a check(args, options) method',
+        );
       }
       this.#relations = relations;
     }
@@ -683,7 +699,7 @@ class Kerberos {
       // it is logged and treated as a cache miss instead of failing the
       // request — the affected policy simply does not resolve.
       const codecError = new KerberosCodecError(
-        `Failed to deserialize cached policy for key "${key}": ${error.message}`,
+        `Failed to deserialize cached policy for key "${key}": ${messageOf(error)}`,
         { cause: error },
       );
       this.#recordCacheResult(key, 'error', codecError);
@@ -713,14 +729,14 @@ class Kerberos {
       // a deny rule — a privilege-escalation hazard, not a convenience.
       if (handledPolicy instanceof PrincipalPolicy) {
         const key = `${handledPolicy.principal}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-        if (principalPolicies.has(key)) throw new Error(`Duplicate principal policy "${key}"`);
+        if (principalPolicies.has(key)) throw duplicatePolicy(`Duplicate principal policy "${key}"`);
         principalPolicies.set(key, handledPolicy);
         continue;
       }
 
       if (handledPolicy instanceof RolePolicy) {
         const key = `${handledPolicy.role}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-        if (rolePolicies.has(key)) throw new Error(`Duplicate role policy "${key}"`);
+        if (rolePolicies.has(key)) throw duplicatePolicy(`Duplicate role policy "${key}"`);
         rolePolicies.set(key, handledPolicy);
         continue;
       }
@@ -730,7 +746,7 @@ class Kerberos {
       // error), so they must not silently shadow each other here.
       const kind = sanitizeResourceKind(handledPolicy.kind);
       const key = `${kind}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-      if (resourcePolicies.has(key)) throw new Error(`Duplicate resource policy "${key}"`);
+      if (resourcePolicies.has(key)) throw duplicatePolicy(`Duplicate resource policy "${key}"`);
       resourcePolicies.set(key, handledPolicy);
     }
     return { resourcePolicies, principalPolicies, rolePolicies };
@@ -747,7 +763,7 @@ class Kerberos {
         typebox: this.#typebox,
       });
       if (derivedRolesMap.has(handledRole.name)) {
-        throw new Error(`Duplicate derived roles definition "${handledRole.name}"`);
+        throw duplicatePolicy(`Duplicate derived roles definition "${handledRole.name}"`);
       }
       derivedRolesMap.set(handledRole.name, handledRole);
     }
@@ -848,6 +864,28 @@ class Kerberos {
   }
 
   /**
+   * One call to the `relations` resolver. With `relationsTimeoutMs` set, a call
+   * that neither resolves nor rejects fails instead of hanging authorization.
+   * The resolver is user code: what it throws becomes the `cause` of a
+   * `KerberosRelationsError`, whatever value it was.
+   */
+  async #askRelations(op, args, options) {
+    const timeoutMs = this.#relationsTimeoutMs;
+    const timedOut = () =>
+      new KerberosRelationsError(`relations.${op} timed out after ${timeoutMs}ms`, {
+        code: 'ALX_ERR_RELATION_TIMEOUT',
+      });
+    const ask = async () => this.#relations[op](args, options);
+    try {
+      return await withTimeout(ask(), timeoutMs, timedOut);
+    } catch (error) {
+      if (isKerberosError(error)) throw error;
+      const message = `relations.${op} failed: ${messageOf(error)}`;
+      throw new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_LOOKUP', cause: error });
+    }
+  }
+
+  /**
    * Resolves relation-backed derived-role candidates through the configured
    * `relations` resolver: list-first (one batched call), falling back to
    * parallel `check` calls. The per-request `memo` is shared across every
@@ -871,26 +909,12 @@ class Kerberos {
       relationNames.push(candidate.relation);
     }
 
-    // With `relationsTimeoutMs` set, a resolver call that neither resolves nor
-    // rejects fails as KerberosRelationsError instead of hanging authorization.
-    const relationsTimeout = this.#relationsTimeoutMs;
-    const relationsTimedOut = (op) =>
-      new KerberosRelationsError(`relations.${op} timed out after ${relationsTimeout}ms`);
-
     let granted;
     const mode = typeof this.#relations.list === 'function' ? 'list' : 'check';
     if (mode === 'list') {
-      const listed = await withTimeout(
-        Promise.resolve().then(() =>
-          // callId joins resolver-side spans/diagnostics to this decision.
-          this.#relations.list(
-            { principal: req.P, resource: req.R, relations: relationNames },
-            { memo, callId: req.callId },
-          ),
-        ),
-        relationsTimeout,
-        () => relationsTimedOut('list'),
-      );
+      const args = { principal: req.P, resource: req.R, relations: relationNames };
+      // callId joins resolver-side spans/diagnostics to this decision.
+      const listed = await this.#askRelations('list', args, { memo, callId: req.callId });
       granted = listed instanceof Set ? listed : new Set(listed ?? []);
     } else {
       // Parallel checks; allSettled so one rejection never leaves siblings
@@ -898,27 +922,12 @@ class Kerberos {
       // semantics) — a resolver error must not silently read as "not granted".
       const checks = [];
       for (const relation of relationNames) {
-        checks.push(
-          withTimeout(
-            Promise.resolve().then(() =>
-              this.#relations.check({ principal: req.P, resource: req.R, relation }, { memo, callId: req.callId }),
-            ),
-            relationsTimeout,
-            () => relationsTimedOut('check'),
-          ),
-        );
+        const args = { principal: req.P, resource: req.R, relation };
+        checks.push(this.#askRelations('check', args, { memo, callId: req.callId }));
       }
-      const settled = await Promise.allSettled(checks);
+      const answers = await settleAll(checks);
       granted = new Set();
-      let firstError = null;
-      for (let i = 0; i < settled.length; i++) {
-        if (settled[i].status === 'rejected') {
-          if (!firstError) firstError = settled[i].reason;
-          continue;
-        }
-        if (settled[i].value === true) granted.add(relationNames[i]);
-      }
-      if (firstError) throw firstError instanceof Error ? firstError : new Error(String(firstError));
+      for (let i = 0; i < answers.length; i++) if (answers[i] === true) granted.add(relationNames[i]);
     }
 
     if (this.#telemetry.enabled) {
@@ -961,8 +970,9 @@ class Kerberos {
     try {
       return validator.parse(args);
     } catch (error) {
-      if (error instanceof KerberosValidationError) throw error;
-      throw new KerberosValidationError(`${label}: ${error.message}`, { cause: error });
+      const refusal = toValidationError(error);
+      const { details, cause = refusal } = refusal;
+      throw new KerberosValidationError(`${label}: ${refusal.message}`, { cause, details });
     }
   }
 
@@ -1257,7 +1267,7 @@ class Kerberos {
       for (const { policy } of chains.get(role) ?? []) {
         for (const parentRole of policy.parentRoles) {
           if (path.has(parentRole)) {
-            throw new Error(`Circular role policy inheritance detected for role "${parentRole}"`);
+            throw new KerberosPolicyError(`Circular role policy inheritance detected for role "${parentRole}"`);
           }
           ancestors.add(parentRole);
           if (!chains.has(parentRole)) {
@@ -1382,11 +1392,7 @@ class Kerberos {
       for (const entry of resourceTrace) trace.push(entry);
     }
 
-    for (const outcome of settled) {
-      if (outcome.status === 'rejected') {
-        throw outcome.reason instanceof Error ? outcome.reason : new Error(String(outcome.reason));
-      }
-    }
+    for (const outcome of settled) if (outcome.status === 'rejected') throw outcome.reason;
 
     const principalChain = settled[0].value;
     const { rowsByScope, roleChains } = settled[1].value;
@@ -1625,7 +1631,7 @@ class Kerberos {
       for (const { policy } of chains.get(role) ?? []) {
         for (const parentRole of policy.parentRoles) {
           if (path.has(parentRole)) {
-            throw new Error(`Circular role policy inheritance detected for role "${parentRole}"`);
+            throw new KerberosPolicyError(`Circular role policy inheritance detected for role "${parentRole}"`);
           }
           ancestors.add(parentRole);
           if (!chains.has(parentRole)) {
@@ -2313,7 +2319,9 @@ class Kerberos {
     const expected = original.resources.length;
     const actual = Array.isArray(enriched.resources) ? enriched.resources.length : -1;
     if (actual !== expected) {
-      throw new Error(`"resources" must keep the request's ${expected} entries (positional results), got ${actual}`);
+      throw new KerberosValidationError(
+        `"resources" must keep the request's ${expected} entries (positional results), got ${actual}`,
+      );
     }
   }
 

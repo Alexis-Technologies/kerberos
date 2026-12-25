@@ -177,8 +177,11 @@ describe('createEventHub', () => {
   it('rejects non-function listeners on on/once/off', () => {
     const hub = createEventHub();
     for (const method of ['on', 'once', 'off']) {
-      assert.throws(() => hub[method]('decision', 'nope'), TypeError);
-      assert.throws(() => hub[method]('decision'), TypeError);
+      assert.throws(() => hub[method]('decision', 'nope'), {
+        code: 'ALX_ERR_INVALID_LISTENER',
+        name: 'KerberosConfigError',
+      });
+      assert.throws(() => hub[method]('decision'), { code: 'ALX_ERR_INVALID_LISTENER', name: 'KerberosConfigError' });
     }
   });
 
@@ -186,10 +189,16 @@ describe('createEventHub', () => {
     const hub = createEventHub({ allowed: ENGINE_EVENTS });
     const listener = () => {};
     for (const method of ['on', 'once', 'off']) {
-      assert.throws(() => hub[method]('decison', listener), /unknown event "decison" \(expected one of request:start/);
+      assert.throws(() => hub[method]('decison', listener), {
+        code: 'ALX_ERR_INVALID_LISTENER',
+        message: /unknown event "decison" \(expected one of request:start/,
+      });
     }
-    assert.throws(() => hub.listenerCount('nope'), TypeError);
-    assert.throws(() => hub.removeAllListeners('nope'), TypeError);
+    assert.throws(() => hub.listenerCount('nope'), { code: 'ALX_ERR_INVALID_LISTENER', name: 'KerberosConfigError' });
+    assert.throws(() => hub.removeAllListeners('nope'), {
+      code: 'ALX_ERR_INVALID_LISTENER',
+      name: 'KerberosConfigError',
+    });
     hub.on('decision', listener);
     hub.removeAllListeners();
     // Without a list every name is accepted (the resolver passes its own).

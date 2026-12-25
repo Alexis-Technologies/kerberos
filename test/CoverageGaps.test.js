@@ -198,7 +198,9 @@ describe('Coverage: RelationResolver construction across ajv / ajv+typebox valid
     });
     assert.ok(Array.isArray(resources));
 
-    await assert.rejects(() => relations.check({ resource: 'document:d1', permission: 42, subject: 'user:u1' }));
+    await assert.rejects(() => relations.check({ resource: 'document:d1', permission: 42, subject: 'user:u1' }), {
+      code: 'ALX_ERR_INVALID_ARGUMENT',
+    });
   });
 
   it('validates check/list/lookupSubjects/lookupResources args with a TypeBox + Ajv backend', async () => {
@@ -221,7 +223,9 @@ describe('Coverage: RelationResolver construction across ajv / ajv+typebox valid
     });
     assert.ok(Array.isArray(resources));
 
-    await assert.rejects(() => relations.list({ resource: 'document:d1', subject: 'user:u1', relations: [42] }));
+    await assert.rejects(() => relations.list({ resource: 'document:d1', subject: 'user:u1', relations: [42] }), {
+      code: 'ALX_ERR_INVALID_ARGUMENT',
+    });
   });
 });
 
@@ -703,13 +707,13 @@ describe('Coverage: validation/index.js + ajv.js + caching/cache.js', () => {
     }
     const adapter = toValidationAdapter(validator);
     assert.equal(adapter.parse('ok'), 'ok');
-    assert.throws(() => adapter.parse('bad'), /not ok/);
+    assert.throws(() => adapter.parse('bad'), { code: 'ALX_ERR_VALIDATION', message: /not ok/ });
   });
 
   it('builds a validator adapter from a { validate } style object', () => {
     const adapter = toValidationAdapter({ validate: (value) => value === 'ok', message: 'custom failure' });
     assert.equal(adapter.parse('ok'), 'ok');
-    assert.throws(() => adapter.parse('bad'), /custom failure/);
+    assert.throws(() => adapter.parse('bad'), { code: 'ALX_ERR_VALIDATION', message: /custom failure/ });
   });
 
   it('returns null from toValidationAdapter for a falsy or unsupported value', () => {
@@ -728,13 +732,16 @@ describe('Coverage: validation/index.js + ajv.js + caching/cache.js', () => {
   });
 
   it('throws a TypeError from createAjvAdapter without a compile()-capable ajv instance', () => {
-    assert.throws(() => createAjvAdapter(null, { type: 'string' }), TypeError);
+    assert.throws(() => createAjvAdapter(null, { type: 'string' }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 
   it('registerAjvKeywords is idempotent and rejects a non-ajv instance', () => {
     const ajv = createAjv();
     assert.doesNotThrow(() => registerAjvKeywords(ajv));
-    assert.throws(() => registerAjvKeywords({}), TypeError);
+    assert.throws(() => registerAjvKeywords({}), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
   });
 
   it('validates every kerberosType branch (bigint/boolean/number/object/string/symbol/undefined) and rejects unknown types', () => {

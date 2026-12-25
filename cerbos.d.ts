@@ -10,12 +10,21 @@
  * the main entry before passing it to the `Kerberos` constructor.
  */
 
+export type KerberosImportErrorCode = 'ALX_ERR_IMPORT_SYNTAX' | 'ALX_ERR_IMPORT_UNSUPPORTED';
+
 /**
- * Error thrown when a document, expression or YAML construct falls outside
- * the importer's supported subset.
+ * Error thrown when a document, expression or YAML construct is malformed
+ * (`ALX_ERR_IMPORT_SYNTAX`) or falls outside the importer's supported subset
+ * (`ALX_ERR_IMPORT_UNSUPPORTED`).
  */
 export declare class KerberosImportError extends Error {
+  constructor(
+    message: string,
+    options?: { code?: KerberosImportErrorCode; cause?: unknown; details?: unknown; line?: number },
+  );
   name: 'KerberosImportError';
+  readonly code: KerberosImportErrorCode;
+  readonly details: unknown;
   /** 1-based line number, present for YAML parsing errors. */
   line?: number;
 }

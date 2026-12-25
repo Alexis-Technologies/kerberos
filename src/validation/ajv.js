@@ -1,4 +1,5 @@
 const { KERBEROS_TYPE_KEYWORD, KERBEROS_INSTANCE_OF_KEYWORD } = require('./keywords.js');
+const { KerberosConfigError } = require('../errors.js');
 
 // O(1) strategy dispatch for the `typeof` check keyword. A prototype-less table
 // guards against poisoned `expectedType` values (e.g. "constructor"), and the
@@ -21,7 +22,9 @@ const TYPE_CHECKS = Object.assign(Object.create(null), {
  * @returns {unknown}
  */
 function registerAjvKeywords(ajv) {
-  if (!ajv || typeof ajv.addKeyword !== 'function') throw new TypeError('Ajv instance with addKeyword() is required');
+  if (!ajv || typeof ajv.addKeyword !== 'function') {
+    throw new KerberosConfigError('Ajv instance with addKeyword() is required');
+  }
 
   if (!ajv.getKeyword?.(KERBEROS_TYPE_KEYWORD)) {
     ajv.addKeyword({

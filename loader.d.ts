@@ -10,9 +10,24 @@
 
 import type { PolicyCodec } from './index.js';
 
-/** Error thrown for I/O, format and bundle-integrity failures. */
+export type KerberosLoaderErrorCode =
+  | 'ALX_ERR_LOADER_READ'
+  | 'ALX_ERR_LOADER_FORMAT'
+  | 'ALX_ERR_BUNDLE_INTEGRITY';
+
+/**
+ * Error thrown for I/O, format and bundle-integrity failures. `cause` is the
+ * filesystem or importer error underneath, so a missing file is
+ * `error.cause.code === 'ENOENT'`. A wrong option throws `KerberosConfigError`.
+ */
 export declare class KerberosLoaderError extends Error {
+  constructor(
+    message: string,
+    options?: { code?: KerberosLoaderErrorCode; cause?: unknown; details?: unknown; file?: string },
+  );
   name: 'KerberosLoaderError';
+  readonly code: KerberosLoaderErrorCode;
+  readonly details: unknown;
   /** The file (or directory) the failure belongs to, when known. */
   file?: string;
 }

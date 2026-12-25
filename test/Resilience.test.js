@@ -82,7 +82,10 @@ describe('Resilience', () => {
       const silentLogger = { info() {}, debug() {}, error() {} };
       const kerberos = new Kerberos(throwingConditionPolicies, [], { logger: silentLogger });
 
-      await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), /evaluation boom/);
+      await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_CONDITION_FAILED',
+        message: /evaluation boom/,
+      });
     });
 
     it("should return fallback results with onError: 'deny'", async () => {
@@ -166,12 +169,21 @@ describe('Resilience', () => {
       const { z } = require('zod');
       const kerberos = new Kerberos(policies, [], { onError: 'deny', z });
 
-      await assert.rejects(() => kerberos.isAllowed({ principal, resource }), { name: 'KerberosValidationError' });
-      await assert.rejects(() => kerberos.checkResources({ principal }), { name: 'KerberosValidationError' });
+      await assert.rejects(() => kerberos.isAllowed({ principal, resource }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
+      await assert.rejects(() => kerberos.checkResources({ principal }), {
+        code: 'ALX_ERR_VALIDATION',
+        name: 'KerberosValidationError',
+      });
     });
 
     it('should reject invalid onError values at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { onError: 'swallow' }), /Invalid onError option/);
+      assert.throws(() => new Kerberos(policies, [], { onError: 'swallow' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        message: /Invalid onError option/,
+      });
     });
   });
 
@@ -235,6 +247,7 @@ describe('Resilience', () => {
 
       const throwing = new Kerberos([], [], { cache: deadCache, cacheRetry: { attempts: 1 } });
       await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_CACHE_READ',
         name: 'KerberosCacheError',
       });
 
@@ -284,7 +297,10 @@ describe('Resilience', () => {
 
       await assert.rejects(
         () => reader.get('resource:x:default:'),
-        (error) => error instanceof KerberosCacheError && error.cause instanceof TypeError,
+        (error) =>
+          error.code === 'ALX_ERR_CACHE_READ' &&
+          error instanceof KerberosCacheError &&
+          error.cause instanceof TypeError,
       );
       // A programming error cannot be transient — exactly one attempt is made.
       assert.equal(calls, 1);
@@ -325,10 +341,11 @@ describe('Resilience', () => {
       const reader = createCacheReader(hungCache, { attempts: 1, timeoutMs: 40 });
 
       const start = Date.now();
-      await assert.rejects(
-        () => reader.get('resource:x:default:'),
-        (error) => error instanceof KerberosCacheError && /timed out after 40ms/.test(error.message),
-      );
+      await assert.rejects(() => reader.get('resource:x:default:'), {
+        code: 'ALX_ERR_CACHE_TIMEOUT',
+        name: 'KerberosCacheError',
+        message: /timed out after 40ms/,
+      });
       assert.ok(Date.now() - start < 500);
     });
   });
@@ -354,15 +371,16 @@ describe('Resilience', () => {
     it("should keep the default fail-closed 'throw' semantics without the option", async () => {
       const kerberos = new Kerberos(policies, [], { cache: deadCache, cacheRetry: { attempts: 1 } });
       await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_CACHE_READ',
         name: 'KerberosCacheError',
       });
     });
 
     it('should reject invalid onExhausted values at construction', () => {
-      assert.throws(
-        () => new Kerberos(policies, [], { cache: deadCache, cacheRetry: { onExhausted: 'ignore' } }),
-        TypeError,
-      );
+      assert.throws(() => new Kerberos(policies, [], { cache: deadCache, cacheRetry: { onExhausted: 'ignore' } }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
   });
 
@@ -398,7 +416,10 @@ describe('Resilience', () => {
     });
 
     it('should reject a non-string cacheKeyPrefix at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { cacheKeyPrefix: 42 }), TypeError);
+      assert.throws(() => new Kerberos(policies, [], { cacheKeyPrefix: 42 }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
   });
 
@@ -421,15 +442,15 @@ describe('Resilience', () => {
     };
 
     it('should bound a hung relations.check and follow onError semantics', async () => {
-      const { KerberosRelationsError } = require('../src/index.js');
       const throwing = new Kerberos(relationPolicies, relationDerivedRoles, {
         relations: hungResolver,
         relationsTimeoutMs: 40,
       });
-      await assert.rejects(
-        () => throwing.isAllowed({ principal, action: 'view', resource }),
-        (error) => error instanceof KerberosRelationsError && /timed out after 40ms/.test(error.message),
-      );
+      await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_RELATION_TIMEOUT',
+        name: 'KerberosRelationsError',
+        message: /timed out after 40ms/,
+      });
 
       const denying = new Kerberos(relationPolicies, relationDerivedRoles, {
         relations: hungResolver,
@@ -440,7 +461,6 @@ describe('Resilience', () => {
     });
 
     it('should bound a hung relations.list too', async () => {
-      const { KerberosRelationsError } = require('../src/index.js');
       const hungListResolver = {
         check: async () => false,
         list() {
@@ -451,15 +471,22 @@ describe('Resilience', () => {
         relations: hungListResolver,
         relationsTimeoutMs: 40,
       });
-      await assert.rejects(
-        () => kerberos.isAllowed({ principal, action: 'view', resource }),
-        (error) => error instanceof KerberosRelationsError && /relations\.list timed out/.test(error.message),
-      );
+      await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_RELATION_TIMEOUT',
+        name: 'KerberosRelationsError',
+        message: /relations\.list timed out/,
+      });
     });
 
     it('should reject invalid relationsTimeoutMs values at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { relationsTimeoutMs: -1 }), TypeError);
-      assert.throws(() => new Kerberos(policies, [], { relationsTimeoutMs: 'fast' }), TypeError);
+      assert.throws(() => new Kerberos(policies, [], { relationsTimeoutMs: -1 }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
+      assert.throws(() => new Kerberos(policies, [], { relationsTimeoutMs: 'fast' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
   });
 
@@ -510,8 +537,14 @@ describe('Resilience', () => {
     });
 
     it('rejects invalid maxConcurrency values at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { maxConcurrency: 0 }), TypeError);
-      assert.throws(() => new Kerberos(policies, [], { maxConcurrency: 'many' }), TypeError);
+      assert.throws(() => new Kerberos(policies, [], { maxConcurrency: 0 }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
+      assert.throws(() => new Kerberos(policies, [], { maxConcurrency: 'many' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
   });
 
@@ -578,7 +611,10 @@ describe('Resilience', () => {
 
   describe('duplicate policies', () => {
     it('should throw on duplicate resource policy keys', () => {
-      assert.throws(() => new Kerberos([...policies, ...policies], []), /Duplicate resource policy/);
+      assert.throws(() => new Kerberos([...policies, ...policies], []), {
+        code: 'ALX_ERR_DUPLICATE_POLICY',
+        message: /Duplicate resource policy/,
+      });
     });
 
     it('should throw on duplicate principal policy keys', () => {
@@ -589,7 +625,10 @@ describe('Resilience', () => {
           rules: [{ resource: 'expense', actions: [{ action: 'view', effect: Effect.Allow }] }],
         },
       };
-      assert.throws(() => new Kerberos([principalPolicy, principalPolicy], []), /Duplicate principal policy/);
+      assert.throws(() => new Kerberos([principalPolicy, principalPolicy], []), {
+        code: 'ALX_ERR_DUPLICATE_POLICY',
+        message: /Duplicate principal policy/,
+      });
     });
 
     it('should throw on duplicate role policy keys', () => {
@@ -600,7 +639,10 @@ describe('Resilience', () => {
           rules: [{ resource: 'expense', allowActions: ['view'] }],
         },
       };
-      assert.throws(() => new Kerberos([rolePolicy, rolePolicy], []), /Duplicate role policy/);
+      assert.throws(() => new Kerberos([rolePolicy, rolePolicy], []), {
+        code: 'ALX_ERR_DUPLICATE_POLICY',
+        message: /Duplicate role policy/,
+      });
     });
 
     it('should throw on duplicate derived roles definitions', () => {
@@ -608,7 +650,10 @@ describe('Resilience', () => {
         name: 'common_roles',
         definitions: [{ name: 'OWNER', parentRoles: ['USER'], condition: { match: () => true } }],
       };
-      assert.throws(() => new Kerberos(policies, [derived, derived]), /Duplicate derived roles definition/);
+      assert.throws(() => new Kerberos(policies, [derived, derived]), {
+        code: 'ALX_ERR_DUPLICATE_POLICY',
+        message: /Duplicate derived roles definition/,
+      });
     });
   });
 
@@ -634,7 +679,7 @@ describe('Resilience', () => {
 
       await assert.rejects(
         () => kerberos.isAllowed({ principal: { id: 'u1', roles: ['A'] }, action: 'view', resource }),
-        /Circular role policy inheritance/,
+        { code: 'ALX_ERR_INVALID_POLICY', message: /Circular role policy inheritance/ },
       );
     });
   });
@@ -650,8 +695,6 @@ describe('Resilience', () => {
 });
 
 describe('Resilience — lifecycle hooks', () => {
-  const { KerberosHookError } = require('../src/index.js');
-
   it("hook failures follow onError ('throw' propagates KerberosHookError, 'deny' fails closed)", async () => {
     const hooks = {
       beforeRequest() {
@@ -659,11 +702,14 @@ describe('Resilience — lifecycle hooks', () => {
       },
     };
     const throwing = new Kerberos(policies, [], { hooks });
-    await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), KerberosHookError);
-    await assert.rejects(
-      () => throwing.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }),
-      KerberosHookError,
-    );
+    await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      name: 'KerberosHookError',
+    });
+    await assert.rejects(() => throwing.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      name: 'KerberosHookError',
+    });
 
     const denying = new Kerberos(policies, [], { hooks, onError: 'deny' });
     assert.equal(await denying.isAllowed({ principal, action: 'view', resource }), false);
@@ -688,13 +734,25 @@ describe('Resilience — lifecycle hooks', () => {
         },
       },
     });
-    await assert.rejects(() => kerberos.isAllowed({ principal, resource }), KerberosValidationError);
+    await assert.rejects(() => kerberos.isAllowed({ principal, resource }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
     assert.equal(fired, false);
   });
 
   it('rejects malformed hooks options at construction', () => {
-    assert.throws(() => new Kerberos(policies, [], { hooks: 'nope' }), TypeError);
-    assert.throws(() => new Kerberos(policies, [], { hooks: { beforeAll() {} } }), TypeError);
-    assert.throws(() => new Kerberos(policies, [], { hooks: { onError: 1 } }), TypeError);
+    assert.throws(() => new Kerberos(policies, [], { hooks: 'nope' }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
+    assert.throws(() => new Kerberos(policies, [], { hooks: { beforeAll() {} } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
+    assert.throws(() => new Kerberos(policies, [], { hooks: { onError: 1 } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 });

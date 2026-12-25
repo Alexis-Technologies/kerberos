@@ -167,7 +167,7 @@ kerberos
   .on('cache:error', ({ key, errorName }) => alerts.notify(`policy cache read failed: ${key} (${errorName})`));
 ```
 
-`on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `TypeError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
+`on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `KerberosConfigError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
 
 | Event | Payload | When |
 | ----- | ------- | ---- |

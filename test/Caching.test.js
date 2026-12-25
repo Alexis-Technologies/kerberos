@@ -251,12 +251,21 @@ describe('Caching / Storing policies', () => {
     });
 
     it('throws when asked to serialize a raw JavaScript function', () => {
-      assert.throws(() => serializePolicy({ condition: { match: ({ P }) => P.id === 'x' } }), KerberosExprError);
+      assert.throws(() => serializePolicy({ condition: { match: ({ P }) => P.id === 'x' } }), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
     });
 
     it('throws when a descriptor has a non-string $expr', () => {
-      assert.throws(() => serializePolicy({ condition: { match: { $expr: 42 } } }), KerberosExprError);
-      assert.throws(() => codec.deserialize({ condition: { match: { $expr: null } } }), KerberosExprError);
+      assert.throws(() => serializePolicy({ condition: { match: { $expr: 42 } } }), {
+        code: 'ALX_ERR_EXPR_SYNTAX',
+        name: 'KerberosExprError',
+      });
+      assert.throws(() => codec.deserialize({ condition: { match: { $expr: null } } }), {
+        code: 'ALX_ERR_EXPR_SYNTAX',
+        name: 'KerberosExprError',
+      });
     });
 
     it('accepts a full codec object (createSafeExprCodec result) as codec option', async () => {
@@ -342,10 +351,22 @@ describe('Caching / Storing policies', () => {
 
     it('rejects disallowed constructors and functions', () => {
       const ctx = { P: {}, R: { attr: {} }, V: {}, C: {} };
-      assert.throws(() => codec.compileExpr('new Function("return process")()')(ctx), KerberosExprError);
-      assert.throws(() => codec.compileExpr('new Object()')(ctx), KerberosExprError);
-      assert.throws(() => codec.compileExpr('eval("1")')(ctx), KerberosExprError);
-      assert.throws(() => codec.compileExpr('Date.constructor("return 1")()')(ctx), KerberosExprError);
+      assert.throws(() => codec.compileExpr('new Function("return process")()')(ctx), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
+      assert.throws(() => codec.compileExpr('new Object()')(ctx), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
+      assert.throws(() => codec.compileExpr('eval("1")')(ctx), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
+      assert.throws(() => codec.compileExpr('Date.constructor("return 1")()')(ctx), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
     });
   });
 
@@ -395,7 +416,10 @@ describe('Caching / Storing policies', () => {
           ],
         },
       };
-      assert.throws(() => deserializePolicy(malicious, codec), KerberosExprError);
+      assert.throws(() => deserializePolicy(malicious, codec), {
+        code: 'ALX_ERR_EXPR_FORBIDDEN',
+        name: 'KerberosExprError',
+      });
     });
   });
 
@@ -452,14 +476,20 @@ describe('Caching / Storing policies', () => {
   describe('resource limits (configurable, safe defaults)', () => {
     it('rejects expressions longer than maxExprLength', () => {
       const limited = createSafeExprCodec({ jsep, maxExprLength: 32 });
-      assert.throws(() => limited.compileExpr(`P.id == '${'x'.repeat(64)}'`), KerberosExprError);
+      assert.throws(() => limited.compileExpr(`P.id == '${'x'.repeat(64)}'`), {
+        code: 'ALX_ERR_EXPR_LIMIT',
+        name: 'KerberosExprError',
+      });
       // Under the limit still works.
       assert.strictEqual(limited.compileExpr("P.id == 'u1'")({ P: { id: 'u1' } }), true);
     });
 
     it('rejects expressions nested deeper than maxDepth', () => {
       const limited = createSafeExprCodec({ jsep, maxDepth: 4 });
-      assert.throws(() => limited.compileExpr(`${'!'.repeat(20)}P.flag`), KerberosExprError);
+      assert.throws(() => limited.compileExpr(`${'!'.repeat(20)}P.flag`), {
+        code: 'ALX_ERR_EXPR_LIMIT',
+        name: 'KerberosExprError',
+      });
     });
 
     it('caps strings BUILT by expressions (repeat/padStart/padEnd) at maxBuiltStringLength', () => {
@@ -468,16 +498,19 @@ describe('Caching / Storing policies', () => {
       // memory exhaustion from exactly the compromised-store threat the
       // limits exist for.
       const evalOne = (expr) => codec.compileExpr(expr)({ P: {}, R: {} });
-      assert.throws(() => evalOne("'x'.repeat(2000000)"), KerberosExprError);
-      assert.throws(() => evalOne("'ab'.padStart(1000001)"), KerberosExprError);
-      assert.throws(() => evalOne("'ab'.padEnd(1000001)"), KerberosExprError);
+      assert.throws(() => evalOne("'x'.repeat(2000000)"), { code: 'ALX_ERR_EXPR_LIMIT', name: 'KerberosExprError' });
+      assert.throws(() => evalOne("'ab'.padStart(1000001)"), { code: 'ALX_ERR_EXPR_LIMIT', name: 'KerberosExprError' });
+      assert.throws(() => evalOne("'ab'.padEnd(1000001)"), { code: 'ALX_ERR_EXPR_LIMIT', name: 'KerberosExprError' });
       // Under the cap the methods behave natively.
       assert.strictEqual(evalOne("'ab'.repeat(3)"), 'ababab');
       assert.strictEqual(evalOne("'7'.padStart(3, '0')"), '007');
 
       // Configurable, like the other limits; Infinity disables the cap.
       const tight = createSafeExprCodec({ jsep, maxBuiltStringLength: 8 });
-      assert.throws(() => tight.compileExpr("'abc'.repeat(3)")({}), KerberosExprError);
+      assert.throws(() => tight.compileExpr("'abc'.repeat(3)")({}), {
+        code: 'ALX_ERR_EXPR_LIMIT',
+        name: 'KerberosExprError',
+      });
       const unbounded = createSafeExprCodec({ jsep, maxBuiltStringLength: Infinity });
       assert.strictEqual(unbounded.compileExpr("'x'.repeat(20)")({}).length, 20);
     });
@@ -502,7 +535,10 @@ describe('Caching / Storing policies', () => {
 
     it('applies the default limits without configuration', () => {
       const fresh = createSafeExprCodec({ jsep });
-      assert.throws(() => fresh.compileExpr(`P.id == '${'x'.repeat(5000)}'`), KerberosExprError);
+      assert.throws(() => fresh.compileExpr(`P.id == '${'x'.repeat(5000)}'`), {
+        code: 'ALX_ERR_EXPR_LIMIT',
+        name: 'KerberosExprError',
+      });
     });
   });
 });

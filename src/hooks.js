@@ -1,4 +1,4 @@
-const { KerberosHookError } = require('./errors.js');
+const { KerberosConfigError, KerberosHookError } = require('./errors.js');
 const { withTimeout } = require('./async.js');
 
 /**
@@ -62,18 +62,20 @@ function createDisabledHookRunner() {
 function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutMs = 0, now = null, onTiming } = {}) {
   if (hooks === undefined || hooks === null) return createDisabledHookRunner();
   if (typeof hooks !== 'object' || Array.isArray(hooks)) {
-    throw new TypeError('Invalid hooks option — expected an object of hook functions');
+    throw new KerberosConfigError('Invalid hooks option — expected an object of hook functions');
   }
 
   const resolved = {};
   let configured = false;
   for (const key of Object.keys(hooks)) {
     if (!allowed.includes(key)) {
-      throw new TypeError(`Invalid hooks option — unknown hook "${key}" (expected one of ${allowed.join(', ')})`);
+      throw new KerberosConfigError(
+        `Invalid hooks option — unknown hook "${key}" (expected one of ${allowed.join(', ')})`,
+      );
     }
     const hook = hooks[key];
     if (hook === undefined || hook === null) continue;
-    if (typeof hook !== 'function') throw new TypeError(`Invalid hooks option — "${key}" must be a function`);
+    if (typeof hook !== 'function') throw new KerberosConfigError(`Invalid hooks option — "${key}" must be a function`);
     resolved[key] = hook;
     configured = true;
   }

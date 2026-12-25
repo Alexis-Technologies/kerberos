@@ -181,7 +181,7 @@ describe('fuzz — $expr codec', () => {
     for (const source of spellings) {
       assert.throws(
         () => codec.compileExpr(source)(ctx),
-        KerberosExprError,
+        { code: 'ALX_ERR_EXPR_FORBIDDEN', name: 'KerberosExprError' },
         `${source} should be blocked at parse or evaluation`,
       );
     }

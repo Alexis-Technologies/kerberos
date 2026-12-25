@@ -78,12 +78,24 @@ describe('createHookRunner', () => {
   });
 
   it('rejects malformed options with a TypeError', () => {
-    assert.throws(() => createHookRunner('nope'), TypeError);
-    assert.throws(() => createHookRunner([]), TypeError);
-    assert.throws(() => createHookRunner({ beforeAll() {} }), /unknown hook "beforeAll"/);
-    assert.throws(() => createHookRunner({ beforeRequest: 42 }), /"beforeRequest" must be a function/);
-    assert.throws(() => createHookRunner({ beforeResource() {} }, { allowed: RESOLVER_HOOKS }), /unknown hook/);
-    assert.throws(() => new Kerberos(policies, [], { hooks: { afterEach() {} } }), TypeError);
+    assert.throws(() => createHookRunner('nope'), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
+    assert.throws(() => createHookRunner([]), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
+    assert.throws(() => createHookRunner({ beforeAll() {} }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      message: /unknown hook "beforeAll"/,
+    });
+    assert.throws(() => createHookRunner({ beforeRequest: 42 }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      message: /"beforeRequest" must be a function/,
+    });
+    assert.throws(() => createHookRunner({ beforeResource() {} }, { allowed: RESOLVER_HOOKS }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      message: /unknown hook/,
+    });
+    assert.throws(() => new Kerberos(policies, [], { hooks: { afterEach() {} } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 
   it('exposes hasResourceHooks only for per-resource hooks', () => {
@@ -115,12 +127,16 @@ describe('createHookRunner', () => {
     await assert.rejects(
       () => runner.beforeRequest({}),
       (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
         error instanceof KerberosHookError &&
         error.hook === 'beforeRequest' &&
         error.cause === boom &&
         /The beforeRequest hook failed: boom/.test(error.message),
     );
-    await assert.rejects(() => runner.afterRequest({}, { success: true }), { hook: 'afterRequest' });
+    await assert.rejects(() => runner.afterRequest({}, { success: true }), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      hook: 'afterRequest',
+    });
     await runner.afterRequest({}, { success: false });
     await runner.onError(boom, {});
     // Unconfigured hooks resolve without calling anything.
@@ -151,7 +167,10 @@ describe('createHookRunner', () => {
       },
     );
     await runner.onError(new Error('original'), {});
-    await assert.rejects(() => runner.beforeRequest({}), /The beforeRequest hook failed: plain string/);
+    await assert.rejects(() => runner.beforeRequest({}), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      message: /The beforeRequest hook failed: plain string/,
+    });
     // No onSwallowed at all is fine too.
     await createHookRunner({
       onError() {
@@ -248,12 +267,18 @@ describe('engine hooks — order and context', () => {
   it('fires no hook at all for malformed arguments (KerberosValidationError)', async () => {
     const { calls, hooks } = recorder();
     const kerberos = engine(hooks, { z, onError: 'deny' });
-    await assert.rejects(() => kerberos.isAllowed({ principal }), KerberosValidationError);
-    await assert.rejects(() => kerberos.checkResources({ principal }), KerberosValidationError);
-    await assert.rejects(
-      () => kerberos.planResources({ principal, resource: { kind: 'expense' }, actions: [] }),
-      KerberosValidationError,
-    );
+    await assert.rejects(() => kerberos.isAllowed({ principal }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
+    await assert.rejects(() => kerberos.checkResources({ principal }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
+    await assert.rejects(() => kerberos.planResources({ principal, resource: { kind: 'expense' }, actions: [] }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
     assert.deepEqual(calls, []);
   });
 
@@ -272,7 +297,8 @@ describe('engine hooks — error contract', () => {
     const { calls, hooks, names } = recorder();
     const kerberos = engine(hooks);
     await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource: brokenResource }), {
-      message: 'condition boom',
+      code: 'ALX_ERR_CONDITION_FAILED',
+      message: 'Condition failed: condition boom',
     });
     // The failed resource still reaches afterResource — with its fail-closed
     // view, marked like the decision event and the audit entry.
@@ -282,11 +308,12 @@ describe('engine hooks — error contract', () => {
       actions: { view: Effect.Deny },
       outputs: [],
       reason: 'evaluation-error',
-      errorName: 'Error',
+      errorName: 'KerberosPolicyError',
     });
     assert.ok(Object.isFrozen(failedResult));
     const [, error, ctx] = calls[3];
-    assert.equal(error.message, 'condition boom');
+    assert.equal(error.code, 'ALX_ERR_CONDITION_FAILED');
+    assert.equal(error.cause.message, 'condition boom');
     assert.equal(ctx.reqKind, 'IsAllowed');
     const [, , summary] = calls[4];
     assert.equal(summary.success, false);
@@ -300,7 +327,10 @@ describe('engine hooks — error contract', () => {
     assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource: brokenResource }), false);
     assert.deepEqual(names(), ['beforeRequest', 'beforeResource', 'afterResource', 'onError', 'afterRequest']);
     const [, , summary] = calls[4];
-    assert.deepEqual([summary.success, summary.failClosed, summary.error.message], [false, true, 'condition boom']);
+    assert.deepEqual(
+      [summary.success, summary.failClosed, summary.error.code],
+      [false, true, 'ALX_ERR_CONDITION_FAILED'],
+    );
   });
 
   it('a throwing beforeRequest vetoes the request as KerberosHookError (throw) or a fail-closed result (deny)', async () => {
@@ -313,7 +343,11 @@ describe('engine hooks — error contract', () => {
     const throwing = engine(hooks);
     await assert.rejects(
       () => throwing.isAllowed({ principal, action: 'view', resource }),
-      (error) => error instanceof KerberosHookError && error.hook === 'beforeRequest' && error.cause === boom,
+      (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
+        error instanceof KerberosHookError &&
+        error.hook === 'beforeRequest' &&
+        error.cause === boom,
     );
     assert.deepEqual(names(), ['beforeRequest', 'onError', 'afterRequest']);
     assert.equal(calls[1][1].hook, 'beforeRequest');
@@ -348,7 +382,8 @@ describe('engine hooks — error contract', () => {
     });
     await assert.rejects(
       () => engine(hooks).isAllowed({ principal, action: 'view', resource }),
-      (error) => error instanceof KerberosHookError && error.hook === 'afterRequest',
+      (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' && error instanceof KerberosHookError && error.hook === 'afterRequest',
     );
     assert.deepEqual(names(), ['beforeRequest', 'beforeResource', 'afterResource', 'afterRequest']);
 
@@ -367,7 +402,8 @@ describe('engine hooks — error contract', () => {
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {
         await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource: brokenResource }), {
-          message: 'condition boom',
+          code: 'ALX_ERR_CONDITION_FAILED',
+          message: 'Condition failed: condition boom',
         });
       }
     });
@@ -383,7 +419,8 @@ describe('engine hooks — error contract', () => {
     });
     await withPatchedWarn(async () => {
       await assert.rejects(() => engine(hooks).isAllowed({ principal, action: 'view', resource: brokenResource }), {
-        message: 'condition boom',
+        code: 'ALX_ERR_CONDITION_FAILED',
+        message: 'Condition failed: condition boom',
       });
     });
     assert.deepEqual(names(), ['beforeRequest', 'beforeResource', 'afterResource', 'onError', 'afterRequest']);
@@ -435,7 +472,8 @@ describe('engine hooks — error contract', () => {
     });
     await assert.rejects(
       () => engine(hooks).isAllowed({ principal, action: 'view', resource }),
-      (error) => error instanceof KerberosHookError && error.hook === 'afterResource',
+      (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' && error instanceof KerberosHookError && error.hook === 'afterResource',
     );
     assert.equal(await engine(hooks, { onError: 'deny' }).isAllowed({ principal, action: 'view', resource }), false);
   });
@@ -514,7 +552,10 @@ describe('RelationResolver hooks', () => {
   });
 
   it('rejects unknown resolver hooks (only beforeRequest/afterRequest/onError)', () => {
-    assert.throws(() => new RelationResolver({ schema, tuples, hooks: { beforeResource() {} } }), TypeError);
+    assert.throws(() => new RelationResolver({ schema, tuples, hooks: { beforeResource() {} } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 
   it('always propagates KerberosHookError (no onError option); the engine converts it under deny', async () => {
@@ -526,7 +567,8 @@ describe('RelationResolver hooks', () => {
     const resolver = new RelationResolver({ schema, tuples, hooks });
     await assert.rejects(
       () => resolver.check({ resource: 'doc:d1', permission: 'view', subject: 'user:sally' }),
-      (error) => error instanceof KerberosHookError && error.hook === 'beforeRequest',
+      (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' && error instanceof KerberosHookError && error.hook === 'beforeRequest',
     );
     assert.deepEqual(names(), ['beforeRequest', 'onError', 'afterRequest']);
     assert.equal(calls[2][2].success, false);
@@ -545,10 +587,10 @@ describe('RelationResolver hooks', () => {
     const denying = new Kerberos(relationPolicies, derived, { relations: resolver, onError: 'deny' });
     assert.equal(await denying.isAllowed({ principal, action: 'view', resource: { id: 'd1', kind: 'doc' } }), false);
     const throwing = new Kerberos(relationPolicies, derived, { relations: resolver });
-    await assert.rejects(
-      () => throwing.isAllowed({ principal, action: 'view', resource: { id: 'd1', kind: 'doc' } }),
-      KerberosHookError,
-    );
+    await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource: { id: 'd1', kind: 'doc' } }), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      name: 'KerberosHookError',
+    });
   });
 
   it('swallows a failing afterRequest after a failed call and warns once', async () => {
@@ -576,6 +618,7 @@ describe('RelationResolver hooks', () => {
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {
         await assert.rejects(() => resolver.check({ resource: 'doc:d2', permission: 'view', subject: 'user:sally' }), {
+          code: 'ALX_ERR_CACHE_READ',
           name: 'KerberosCacheError',
         });
       }
@@ -596,7 +639,8 @@ describe('RelationResolver hooks', () => {
     });
     await assert.rejects(
       () => resolver.check({ resource: 'doc:d1', permission: 'view', subject: 'user:sally' }),
-      (error) => error instanceof KerberosHookError && error.hook === 'afterRequest',
+      (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' && error instanceof KerberosHookError && error.hook === 'afterRequest',
     );
   });
 });
@@ -677,7 +721,10 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
     await assert.rejects(
       () => strict.isAllowed({ principal, action: 'view', resource }),
       (error) =>
-        error instanceof KerberosHookError && error.hook === 'beforeRequest' && error.cause instanceof TypeError,
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
+        error instanceof KerberosHookError &&
+        error.hook === 'beforeRequest' &&
+        error.cause instanceof TypeError,
     );
   });
 
@@ -687,6 +734,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
     await assert.rejects(
       () => kerberos.isAllowed({ principal, action: 'view', resource }),
       (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
         error instanceof KerberosHookError &&
         error.hook === 'beforeRequest' &&
         error.cause instanceof KerberosValidationError &&
@@ -702,24 +750,26 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
 
   it('a checkResources replacement must keep the batch shape; planResources re-checks the action invariants', async () => {
     const reshape = engine({ beforeRequest: (ctx) => ({ ...ctx.args, resources: [] }) });
-    await assert.rejects(
-      () => reshape.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }),
-      (error) => error instanceof KerberosHookError && /must keep the request's 1 entries/.test(error.message),
-    );
+    await assert.rejects(() => reshape.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }), {
+      code: 'ALX_ERR_HOOK_FAILED',
+      name: 'KerberosHookError',
+      message: /must keep the request's 1 entries/,
+    });
     const wildcard = engine({ beforeRequest: (ctx) => ({ ...ctx.args, action: '*' }) });
     await assert.rejects(
       () => wildcard.planResources({ principal, resource: { kind: 'expense' }, action: 'view' }),
       (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
         error instanceof KerberosHookError &&
         error.cause instanceof KerberosValidationError &&
         /wildcard action/.test(error.cause.message),
     );
     // The original invariants still fire as plain validation errors (no hook).
     const { calls, hooks } = recorder({ beforeRequest: promote });
-    await assert.rejects(
-      () => engine(hooks).planResources({ principal, resource: { kind: 'expense' }, actions: [] }),
-      KerberosValidationError,
-    );
+    await assert.rejects(() => engine(hooks).planResources({ principal, resource: { kind: 'expense' }, actions: [] }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
     assert.deepEqual(calls, []);
   });
 
@@ -789,7 +839,7 @@ describe('engine hooks — afterResource on a failed resource', () => {
       actions: { view: Effect.Deny, edit: Effect.Deny },
       outputs: [],
       reason: 'evaluation-error',
-      errorName: 'Error',
+      errorName: 'KerberosPolicyError',
     });
     assert.equal('reason' in afters.find((call) => call[2].index === 0)[3], false);
   });
@@ -814,7 +864,8 @@ describe('engine hooks — afterResource on a failed resource', () => {
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {
         await assert.rejects(() => engine(hooks).isAllowed({ principal, action: 'view', resource: brokenResource }), {
-          message: 'condition boom',
+          code: 'ALX_ERR_CONDITION_FAILED',
+          message: 'Condition failed: condition boom',
         });
       }
     });
@@ -839,7 +890,10 @@ describe('engine hooks — hooksTimeoutMs', () => {
 
   it('rejects malformed values', () => {
     for (const value of [-1, Number.NaN, Number.POSITIVE_INFINITY, '20']) {
-      assert.throws(() => new Kerberos(policies, [], { hooksTimeoutMs: value }), TypeError);
+      assert.throws(() => new Kerberos(policies, [], { hooksTimeoutMs: value }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     }
     // 0 / null keep the timeout off.
     assert.ok(new Kerberos(policies, [], { hooksTimeoutMs: 0, hooks: { beforeRequest() {} } }));
@@ -851,6 +905,7 @@ describe('engine hooks — hooksTimeoutMs', () => {
     await assert.rejects(
       () => engine(hooks, { hooksTimeoutMs: 20 }).isAllowed({ principal, action: 'view', resource }),
       (error) =>
+        error.code === 'ALX_ERR_HOOK_TIMEOUT' &&
         error instanceof KerberosHookError &&
         error.hook === 'beforeRequest' &&
         error.timedOut === true &&
@@ -892,7 +947,8 @@ describe('engine hooks — hooksTimeoutMs', () => {
     // onError hangs on a failed request: swallowed after the timeout, counted, warned.
     const warnings = await withPatchedWarn(async () => {
       await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource: brokenResource }), {
-        message: 'condition boom',
+        code: 'ALX_ERR_CONDITION_FAILED',
+        message: 'Condition failed: condition boom',
       });
     });
     assert.equal(warnings.length, 1);
@@ -962,6 +1018,7 @@ describe('RelationResolver hooks — enrichment and timeout', () => {
     await assert.rejects(
       () => resolver.check({ resource: 'doc:d1', permission: 'view', subject: 'user:sally' }),
       (error) =>
+        error.code === 'ALX_ERR_HOOK_FAILED' &&
         error instanceof KerberosHookError &&
         error.hook === 'beforeRequest' &&
         /returned invalid arguments/.test(error.message),
@@ -969,7 +1026,10 @@ describe('RelationResolver hooks — enrichment and timeout', () => {
   });
 
   it('hooksTimeoutMs bounds resolver hooks too', async () => {
-    assert.throws(() => new RelationResolver({ schema, tuples, hooksTimeoutMs: -1 }), TypeError);
+    assert.throws(() => new RelationResolver({ schema, tuples, hooksTimeoutMs: -1 }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
     const resolver = new RelationResolver({
       schema,
       tuples,
@@ -978,7 +1038,7 @@ describe('RelationResolver hooks — enrichment and timeout', () => {
     });
     await assert.rejects(
       () => resolver.check({ resource: 'doc:d1', permission: 'view', subject: 'user:sally' }),
-      (error) => error instanceof KerberosHookError && error.timedOut === true,
+      (error) => error.code === 'ALX_ERR_HOOK_TIMEOUT' && error instanceof KerberosHookError && error.timedOut === true,
     );
   });
 });

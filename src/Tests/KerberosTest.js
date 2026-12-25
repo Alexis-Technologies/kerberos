@@ -1,6 +1,9 @@
 const { ResourceMock, ResourcesMock, PrincipalMock, PrincipalsMock } = require('./Mocks/index.js');
 const { Kerberos } = require('../Kerberos.js');
 const { parseKerberosTestShape } = require('./validation');
+const { KerberosConfigError } = require('../errors.js');
+
+const invalidArgument = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
 
 /**
  * Declarative test case for running authorization expectations against Kerberos.
@@ -32,7 +35,7 @@ class KerberosTest {
    */
   constructor(shape, kerberos, options = {}) {
     this.#shape = KerberosTest.parseShape(shape, options);
-    if (kerberos && !(kerberos instanceof Kerberos)) throw new Error('Invalid Kerberos instance!');
+    if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
     this.#kerberos = kerberos;
     if (this.#shape.input.principals instanceof PrincipalsMock) this.#principals.push(this.#shape.input.principals);
     if (this.#shape.input.resources instanceof ResourcesMock) this.#resources.push(this.#shape.input.resources);
@@ -51,23 +54,23 @@ class KerberosTest {
    */
   run({ kerberos, principals, resources, effectAsBoolean = false }, { describe, it, assert }) {
     describe(this.#shape.name, () => {
-      if (kerberos && !(kerberos instanceof Kerberos)) throw new Error('Invalid Kerberos instance!');
+      if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
 
       const kerberosInstance = this.#kerberos || kerberos;
-      if (!kerberosInstance) throw new Error('Kerberos instance is required!');
+      if (!kerberosInstance) throw invalidArgument('Kerberos instance is required!');
 
       const principalMocks = [];
       const resourceMocks = [];
 
       if (principals) {
         for (const p of principals) {
-          if (!(p instanceof PrincipalsMock)) throw new Error('Invalid PrincipalsMock instance!');
+          if (!(p instanceof PrincipalsMock)) throw invalidArgument('Invalid PrincipalsMock instance!');
           principalMocks.push(...p.mocks);
         }
       }
       if (resources) {
         for (const r of resources) {
-          if (!(r instanceof ResourcesMock)) throw new Error('Invalid ResourcesMock instance!');
+          if (!(r instanceof ResourcesMock)) throw invalidArgument('Invalid ResourcesMock instance!');
           resourceMocks.push(...r.mocks);
         }
       }
@@ -89,8 +92,8 @@ class KerberosTest {
         const principal = allPrincipalsMock.get(principalName);
         const resource = allResourcesMock.get(resourceName);
 
-        if (!principal) throw new Error(`Principal "${principalName}" not found!`);
-        if (!resource) throw new Error(`Resource "${resourceName}" not found!`);
+        if (!principal) throw invalidArgument(`Principal "${principalName}" not found!`);
+        if (!resource) throw invalidArgument(`Resource "${resourceName}" not found!`);
 
         if (!expectedByPrincipal.has(principalName)) {
           expectedByPrincipal.set(principalName, {

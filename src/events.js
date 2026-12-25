@@ -20,6 +20,8 @@
  *   failure; the hub warns about leaks instead).
  */
 
+const { KerberosConfigError } = require('./errors.js');
+
 const RESOLVED = Promise.resolve();
 
 function aggregate(errors, eventName) {
@@ -148,9 +150,11 @@ const RESOLVER_EVENTS = Object.freeze([
 
 const DEFAULT_MAX_LISTENERS = 10;
 
+const invalidListener = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_LISTENER' });
+
 function assertListener(listener) {
   if (typeof listener !== 'function') {
-    throw new TypeError(`Invalid event listener — expected a function, got ${typeof listener}`);
+    throw invalidListener(`Invalid event listener — expected a function, got ${typeof listener}`);
   }
 }
 
@@ -185,7 +189,7 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
 
   function assertName(eventName) {
     if (allowedSet !== null && !allowedSet.has(eventName)) {
-      throw new TypeError(
+      throw invalidListener(
         `Invalid event name — unknown event "${String(eventName)}" (expected one of ${allowed.join(', ')})`,
       );
     }

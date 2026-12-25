@@ -769,32 +769,145 @@ export type PolicyCodec = {
   maxBuiltStringLength?: number;
 };
 
+/** What every error class of the package takes besides the message. */
+export interface KerberosErrorOptions<Code extends string = KerberosErrorCode> {
+  /** Why the call failed. Each class has a default. */
+  code?: Code;
+  /** What was thrown underneath: a driver error, a user callback, a parser. */
+  cause?: unknown;
+  /** Structured data about the failure, such as validation issues. */
+  details?: unknown;
+}
+
+/** One finding of a validation backend, in the `details` of the error it raised. */
+export interface KerberosIssue {
+  /** JSON pointer to the value, or `''` for the root. */
+  path: string;
+  message: string;
+}
+
+export type KerberosConfigErrorCode =
+  | 'ALX_ERR_INVALID_OPTION'
+  | 'ALX_ERR_INVALID_LISTENER'
+  | 'ALX_ERR_INVALID_ARGUMENT';
+
+export type KerberosPolicyErrorCode =
+  | 'ALX_ERR_INVALID_POLICY'
+  | 'ALX_ERR_DUPLICATE_POLICY'
+  | 'ALX_ERR_CONDITION_FAILED';
+
+export type KerberosValidationErrorCode =
+  | 'ALX_ERR_VALIDATION'
+  | 'ALX_ERR_SCOPE_TOO_DEEP'
+  | 'ALX_ERR_SCHEMA_NOT_FOUND'
+  | 'ALX_ERR_PLAN_NOT_TRANSLATABLE'
+  | 'ALX_ERR_INVALID_OPTION';
+
+export type KerberosCacheErrorCode = 'ALX_ERR_CACHE_READ' | 'ALX_ERR_CACHE_TIMEOUT';
+
+export type KerberosCodecErrorCode = 'ALX_ERR_CORRUPT_DOCUMENT';
+
+export type KerberosExprErrorCode =
+  | 'ALX_ERR_EXPR_SYNTAX'
+  | 'ALX_ERR_EXPR_FORBIDDEN'
+  | 'ALX_ERR_EXPR_LIMIT'
+  | 'ALX_ERR_EXPR_TYPE';
+
+export type KerberosRelationsErrorCode =
+  | 'ALX_ERR_RELATION_SCHEMA'
+  | 'ALX_ERR_RELATION_TUPLE'
+  | 'ALX_ERR_RELATION_DEPTH'
+  | 'ALX_ERR_RELATION_TRUNCATED'
+  | 'ALX_ERR_RELATION_TIMEOUT'
+  | 'ALX_ERR_RELATION_LOOKUP'
+  | 'ALX_ERR_REVERSE_INDEX'
+  | 'ALX_ERR_CAVEAT_FAILED'
+  | 'ALX_ERR_INVALID_ARGUMENT';
+
+export type KerberosHookErrorCode = 'ALX_ERR_HOOK_FAILED' | 'ALX_ERR_HOOK_TIMEOUT';
+
+/**
+ * Every code an error of the main entry and of `/relations` can carry. Branch
+ * on `error.code`, never on the message. Removing or renaming a code is a
+ * breaking change. `/cerbos` and `/loader` declare theirs in their own types.
+ */
+export type KerberosErrorCode =
+  | KerberosConfigErrorCode
+  | KerberosPolicyErrorCode
+  | KerberosValidationErrorCode
+  | KerberosCacheErrorCode
+  | KerberosCodecErrorCode
+  | KerberosExprErrorCode
+  | KerberosRelationsErrorCode
+  | KerberosHookErrorCode;
+
+/**
+ * Thrown for a wrong option, event name, listener or helper argument, where the
+ * mistake is made. Extends `TypeError`, which these cases threw before 4.4.
+ */
+export class KerberosConfigError extends TypeError {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosConfigErrorCode>);
+  name: 'KerberosConfigError';
+  readonly code: KerberosConfigErrorCode;
+  readonly details: unknown;
+}
+
+/**
+ * Thrown for a policy or derived-roles document the engine refuses to run, and
+ * for a condition or variable of one that threw while it was evaluated (then
+ * `cause` is what it threw, and the failure follows `onError`).
+ */
+export class KerberosPolicyError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosPolicyErrorCode>);
+  name: 'KerberosPolicyError';
+  readonly code: KerberosPolicyErrorCode;
+  /** `KerberosIssue[]` when a validation backend refused the document. */
+  readonly details: unknown;
+}
+
+/** Thrown when a `{ $expr }` uses a construct outside the safe allowlist, exceeds a limit or cannot be parsed. */
 export class KerberosExprError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosExprErrorCode>);
   name: 'KerberosExprError';
+  readonly code: KerberosExprErrorCode;
+  readonly details: unknown;
 }
 
 /** Thrown when a cache backend fails after exhausting the configured retry attempts. */
 export class KerberosCacheError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosCacheErrorCode>);
   name: 'KerberosCacheError';
+  readonly code: KerberosCacheErrorCode;
+  readonly details: unknown;
 }
 
-/** Thrown when a cached policy document cannot be deserialized (corrupt entry → treated as a miss). */
+/** Thrown when a cached document cannot be deserialized or constructed. */
 export class KerberosCodecError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosCodecErrorCode>);
   name: 'KerberosCodecError';
+  readonly code: KerberosCodecErrorCode;
+  readonly details: unknown;
 }
 
 /** Thrown when request arguments fail validation. Always propagates regardless of `onError`. */
 export class KerberosValidationError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosValidationErrorCode>);
   name: 'KerberosValidationError';
+  readonly code: KerberosValidationErrorCode;
+  /** `KerberosIssue[]` when a validation backend refused the arguments. */
+  readonly details: unknown;
 }
 
 /**
- * Thrown for ReBAC relation errors: invalid relation schemas (fail-fast at
- * construction) and runtime guard violations (`maxDepth`, missing
- * reverse-index contract).
+ * Thrown for ReBAC failures: an invalid relation schema or tuple (at
+ * construction), a guard hit while resolving (`maxDepth`, `maxResults`, the
+ * reverse-index contract), or a resolver that did not answer.
  */
 export class KerberosRelationsError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosRelationsErrorCode>);
   name: 'KerberosRelationsError';
+  readonly code: KerberosRelationsErrorCode;
+  readonly details: unknown;
 }
 
 /**
@@ -809,7 +922,13 @@ export class KerberosRelationsError extends Error {
  * mask the original error.
  */
 export class KerberosHookError extends Error {
+  constructor(
+    message: string,
+    options?: KerberosErrorOptions<KerberosHookErrorCode> & { hook?: KerberosHookName | null; timedOut?: boolean },
+  );
   name: 'KerberosHookError';
+  readonly code: KerberosHookErrorCode;
+  readonly details: unknown;
   hook: KerberosHookName | null;
   /** True when the hook exceeded `hooksTimeoutMs`. */
   timedOut: boolean;

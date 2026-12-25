@@ -13,7 +13,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { KerberosImportError, SYNTAX, UNSUPPORTED } = require('./errors.js');
 
 // Reserved words of the CEL grammar; using one as an identifier is an error.
 const RESERVED = new Set([
@@ -75,8 +75,8 @@ function tokenize(source) {
   const tokens = [];
   let i = 0;
 
-  const fail = (message, at = i) => {
-    throw new KerberosImportError(`CEL parse error at offset ${at}: ${message} — in \`${source}\``);
+  const fail = (message, at = i, code = SYNTAX) => {
+    throw new KerberosImportError(`CEL parse error at offset ${at}: ${message} — in \`${source}\``, { code });
   };
 
   while (i < source.length) {
@@ -101,7 +101,7 @@ function tokenize(source) {
       const start = i;
       let j = i;
       while (source[j] === 'r' || source[j] === 'R' || source[j] === 'b' || source[j] === 'B') {
-        if (source[j] === 'b' || source[j] === 'B') fail('bytes literals are not supported', j);
+        if (source[j] === 'b' || source[j] === 'B') fail('bytes literals are not supported', j, UNSUPPORTED);
         raw = true;
         j++;
       }
@@ -242,9 +242,9 @@ class CelParser {
     this.index = 0;
   }
 
-  fail(message, token = this.peek()) {
+  fail(message, token = this.peek(), code = SYNTAX) {
     const at = token ? ` at offset ${token.pos}` : ' at end of input';
-    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${this.source}\``);
+    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${this.source}\``, { code });
   }
 
   peek() {
@@ -381,7 +381,7 @@ class CelParser {
         continue;
       }
       if (this.atPunct('{')) {
-        this.fail('message construction (`Type{...}`) is not supported');
+        this.fail('message construction (`Type{...}`) is not supported', this.peek(), UNSUPPORTED);
       }
       return node;
     }
@@ -458,7 +458,7 @@ class CelParser {
         return { type: 'map', entries };
       }
       if (token.value === '.') {
-        this.fail('leading-dot absolute names (`.name`) are not supported');
+        this.fail('leading-dot absolute names (`.name`) are not supported', this.peek(), UNSUPPORTED);
       }
       this.fail(`unexpected \`${token.value}\``);
     }
@@ -466,7 +466,7 @@ class CelParser {
     if (token.type === 'ident') {
       this.next();
       if (this.atPunct('(')) return { type: 'call', target: null, name: token.value, args: this.parseArgs() };
-      if (this.atPunct('{')) this.fail('message construction (`Type{...}`) is not supported');
+      if (this.atPunct('{')) this.fail('message construction (`Type{...}`) is not supported', this.peek(), UNSUPPORTED);
       return { type: 'ident', name: token.value };
     }
 

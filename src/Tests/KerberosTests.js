@@ -2,6 +2,9 @@ const { Kerberos } = require('../Kerberos.js');
 const { KerberosTest } = require('./KerberosTest.js');
 const { parseKerberosTestsPolicies } = require('./validation');
 const { ResourcesMock, PrincipalsMock } = require('./Mocks');
+const { KerberosConfigError } = require('../errors.js');
+
+const invalidArgument = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
 
 /**
  * Runner for grouped KerberosTest policies.
@@ -44,7 +47,7 @@ class KerberosTests {
    * @param {object} [options]
    */
   constructor(kerberos, policies, options = {}) {
-    if (!kerberos || !(kerberos instanceof Kerberos)) throw new Error('Kerberos instance is required');
+    if (!kerberos || !(kerberos instanceof Kerberos)) throw invalidArgument('Kerberos instance is required');
     this.#kerberos = kerberos;
     const parsedPolicies = KerberosTests.parsePolicies(policies, options);
     for (const policy of parsedPolicies) {

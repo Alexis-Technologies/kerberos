@@ -13,13 +13,12 @@
 // the ESM named surface. Keeping index.js built only from `...require()`
 // spreads is what makes `import { createSafeExprCodec, PlanKind } from
 // '@alexify/kerberos'` work under Node ESM.
-const { createSafeExprCodec, serializePolicy, deserializePolicy, KerberosExprError } = require('./caching/codec.js');
+const { createSafeExprCodec, serializePolicy, deserializePolicy } = require('./caching/codec.js');
 const { PlanKind } = require('./planning/nodes.js');
 
 module.exports = {
   createSafeExprCodec,
   serializePolicy,
   deserializePolicy,
-  KerberosExprError,
   PlanKind,
 };

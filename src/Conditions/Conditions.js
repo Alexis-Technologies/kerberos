@@ -1,4 +1,16 @@
 const { parseConditionsShape } = require('./validation');
+const { KerberosPolicyError } = require('../errors.js');
+const { isKerberosError, messageOf } = require('../error-tools.js');
+
+const evaluate = (condition, req) => {
+  try {
+    return condition(req);
+  } catch (error) {
+    if (isKerberosError(error)) throw error;
+    const options = { code: 'ALX_ERR_CONDITION_FAILED', cause: error };
+    throw new KerberosPolicyError(`Condition failed: ${messageOf(error)}`, options);
+  }
+};
 
 /**
  * Evaluates condition trees used in policies, derived roles and outputs.
@@ -56,7 +68,7 @@ class Conditions {
    */
   isFulfilled(req, condition = undefined) {
     const cond = condition === undefined ? this.#shape.match : condition;
-    if (typeof cond === 'function') return cond(req);
+    if (typeof cond === 'function') return evaluate(cond, req);
     // Fail closed on invalid nested leaves (e.g. `{ all: [false] }` without a
     // validator). Using `||` here would treat falsy nested values as "missing"
     // and recurse back to the root match, causing stack overflow.

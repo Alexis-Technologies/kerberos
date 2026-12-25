@@ -56,9 +56,12 @@ describe('Constants', () => {
   });
 
   it('should throw an error with an invalid schema if zod is provided', () => {
-    assert.throws(() => {
-      // oxlint-disable-next-line no-new
-      new Constants(new Map(), { z });
-    });
+    assert.throws(
+      () => {
+        // oxlint-disable-next-line no-new
+        new Constants(new Map(), { z });
+      },
+      { code: 'ALX_ERR_INVALID_POLICY' },
+    );
   });
 });

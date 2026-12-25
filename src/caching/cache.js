@@ -77,7 +77,7 @@ function createCacheReader(cache, retry) {
           return await withTimeout(
             Promise.resolve().then(() => cache.get(key)),
             timeoutMs,
-            () => new Error(`timed out after ${timeoutMs}ms`),
+            () => new KerberosCacheError(`timed out after ${timeoutMs}ms`, { code: 'ALX_ERR_CACHE_TIMEOUT' }),
           );
         } catch (error) {
           lastError = error;
@@ -90,7 +90,7 @@ function createCacheReader(cache, retry) {
       }
       throw new KerberosCacheError(
         `Cache get("${key}") failed after ${attemptsMade} attempt(s): ${lastError?.message}`,
-        { cause: lastError },
+        { cause: lastError, code: lastError instanceof KerberosCacheError ? lastError.code : undefined },
       );
     },
   };

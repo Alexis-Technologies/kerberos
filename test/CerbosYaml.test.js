@@ -110,7 +110,7 @@ describe('parseYamlDocuments — rejected constructs', () => {
   }
 
   it('rejects non-string input', () => {
-    assert.throws(() => parseYamlDocuments(42), KerberosImportError);
+    assert.throws(() => parseYamlDocuments(42), { code: 'ALX_ERR_IMPORT_SYNTAX', name: 'KerberosImportError' });
   });
 
   it('carries the offending line number', () => {

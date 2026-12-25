@@ -1,4 +1,5 @@
 const { parseWithValidation } = require('../../validation');
+const { KerberosPolicyError } = require('../../errors.js');
 const { DerivedRolesJsonSchemas, DerivedRolesTypeBoxSchemas, DerivedRolesZodSchemas } = require('../schemas');
 
 /**
@@ -11,6 +12,7 @@ const { DerivedRolesJsonSchemas, DerivedRolesTypeBoxSchemas, DerivedRolesZodSche
 function parseDerivedRolesShape(shape, options = {}) {
   return parseWithValidation(shape, {
     ...options,
+    ErrorClass: KerberosPolicyError,
     buildJson: () => DerivedRolesJsonSchemas.buildShape(),
     buildTypeBox: (t) => DerivedRolesTypeBoxSchemas.buildShape(t),
     buildZod: (z) => DerivedRolesZodSchemas.buildShape(z),

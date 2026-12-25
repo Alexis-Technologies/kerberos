@@ -34,6 +34,7 @@ const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 
+const { KerberosConfigError } = require('../errors.js');
 const { KerberosLoaderError } = require('./errors.js');
 const { importCerbosPolicies } = require('../cerbos/importer.js');
 const { KerberosImportError } = require('../cerbos/errors.js');
@@ -52,8 +53,16 @@ const DEFAULT_READ_CONCURRENCY = 64;
 // both drivers feed it file lists and text and get identical results.
 // ---------------------------------------------------------------------------
 
-function fail(message, file) {
-  throw new KerberosLoaderError(message, { file });
+const FORMAT = 'ALX_ERR_LOADER_FORMAT';
+const READ = 'ALX_ERR_LOADER_READ';
+const INTEGRITY = 'ALX_ERR_BUNDLE_INTEGRITY';
+
+function fail(code, message, file, cause) {
+  throw new KerberosLoaderError(message, cause === undefined ? { code, file } : { code, file, cause });
+}
+
+function invalid(code, message) {
+  throw new KerberosConfigError(message, { code });
 }
 
 /** Deterministic JSON with lexicographically sorted object keys — the hash input. */
@@ -70,6 +79,7 @@ function stableStringify(value) {
 function assertNoFunctions(value, at) {
   if (typeof value === 'function') {
     fail(
+      FORMAT,
       `bundle content contains a function at ${at} — bundle SERIALIZED documents ({ $expr }), not deserialized policies`,
     );
   }
@@ -87,7 +97,7 @@ function contentHash({ policies, derivedRoles }) {
 /** Splits parsed Kerberos serialized documents into policies vs derived roles. */
 function classifyDocument(doc, file, into) {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
-    fail(`expected a policy document object, got ${Array.isArray(doc) ? 'an array' : typeof doc}`, file);
+    fail(FORMAT, `expected a policy document object, got ${Array.isArray(doc) ? 'an array' : typeof doc}`, file);
   }
   if (POLICY_ROOTS.some((root) => doc[root] !== undefined)) {
     into.policies.push(doc);
@@ -98,6 +108,7 @@ function classifyDocument(doc, file, into) {
     return;
   }
   fail(
+    FORMAT,
     'unrecognized document — expected { resourcePolicy | principalPolicy | rolePolicy } or a derived-roles ' +
       'document ({ name, definitions })',
     file,
@@ -116,7 +127,7 @@ function ingestPolicyText(text, displayName, { cerbos, drop }, into) {
     if (extension === '.yaml' || extension === '.yml') {
       // Cerbos policies are the only YAML documents in scope.
       if (cerbos === false) {
-        fail('YAML policies need the Cerbos importer, but the `cerbos` option is false', displayName);
+        fail(FORMAT, 'YAML policies need the Cerbos importer, but the `cerbos` option is false', displayName);
       }
       const imported = importCerbosPolicies(text, { drop });
       into.policies.push(...imported.policies);
@@ -128,7 +139,7 @@ function ingestPolicyText(text, displayName, { cerbos, drop }, into) {
     try {
       parsed = JSON.parse(text);
     } catch (error) {
-      fail(`invalid JSON — ${error.message}`, displayName);
+      fail(FORMAT, `invalid JSON — ${error.message}`, displayName, error);
     }
     const documents = Array.isArray(parsed) ? parsed : [parsed];
     for (const doc of documents) {
@@ -141,14 +152,14 @@ function ingestPolicyText(text, displayName, { cerbos, drop }, into) {
         into.derivedRoles.push(...imported.derivedRoles);
       } else {
         if (isCerbosJson(doc)) {
-          fail('document carries `apiVersion` (Cerbos format), but the `cerbos` option is false', displayName);
+          fail(FORMAT, 'document carries `apiVersion` (Cerbos format), but the `cerbos` option is false', displayName);
         }
         classifyDocument(doc, displayName, into);
       }
     }
   } catch (error) {
     if (error instanceof KerberosImportError) {
-      fail(`Cerbos import failed — ${error.message}`, displayName);
+      fail(FORMAT, `Cerbos import failed — ${error.message}`, displayName, error);
     }
     throw error;
   }
@@ -160,7 +171,7 @@ function addSchemaDefinition(definitions, entryRelative, text) {
   try {
     parsed = JSON.parse(text);
   } catch (error) {
-    fail(`invalid JSON schema — ${error.message}`, `_schemas/${entryRelative}`);
+    fail(FORMAT, `invalid JSON schema — ${error.message}`, `_schemas/${entryRelative}`, error);
   }
   // Cerbos policies reference schemas as `cerbos:///<path>`; expose the
   // bare path too so hand-written Kerberos policies can use either.
@@ -187,10 +198,10 @@ function normalizeOptions(options = {}) {
     concurrency = DEFAULT_READ_CONCURRENCY,
   } = options;
   if (cerbos !== 'auto' && typeof cerbos !== 'boolean') {
-    fail("invalid `cerbos` option — expected 'auto', true or false");
+    invalid('ALX_ERR_INVALID_OPTION', "invalid `cerbos` option — expected 'auto', true or false");
   }
   if (typeof concurrency !== 'number' || Number.isNaN(concurrency) || concurrency < 1) {
-    fail('invalid `concurrency` option — expected a number >= 1');
+    invalid('ALX_ERR_INVALID_OPTION', 'invalid `concurrency` option — expected a number >= 1');
   }
   return { codec, cerbos, drop, recursive, concurrency };
 }
@@ -217,11 +228,13 @@ function assembleDirectory({ files, texts, schemaFiles, schemaTexts, codec, cerb
 }
 
 function buildBundle(input, options = {}) {
-  if (!input || typeof input !== 'object') fail('createPolicyBundle expects { policies, derivedRoles }');
+  if (!input || typeof input !== 'object') {
+    invalid('ALX_ERR_INVALID_ARGUMENT', 'createPolicyBundle expects { policies, derivedRoles }');
+  }
   const policies = input.policies ?? [];
   const derivedRoles = input.derivedRoles ?? [];
   if (!Array.isArray(policies) || !Array.isArray(derivedRoles)) {
-    fail('createPolicyBundle expects `policies` and `derivedRoles` arrays');
+    invalid('ALX_ERR_INVALID_ARGUMENT', 'createPolicyBundle expects `policies` and `derivedRoles` arrays');
   }
   // JSON.stringify silently drops functions, so a deserialized policy would
   // bundle as a hollow shell — scan for them explicitly instead.
@@ -250,14 +263,14 @@ function parseBundleText(text, file) {
   try {
     return JSON.parse(text);
   } catch (error) {
-    return fail(`failed to read bundle — ${error.message}`, file);
+    return fail(FORMAT, `failed to read bundle — ${error.message}`, file, error);
   }
 }
 
 /** Marker check + hash verification + result assembly — everything after the read. */
 function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
   if (!bundle || typeof bundle !== 'object' || bundle[BUNDLE_MARKER] !== BUNDLE_FORMAT_VERSION) {
-    fail('not a Kerberos policy bundle (missing/unknown marker) — create one with createPolicyBundle', file);
+    fail(FORMAT, 'not a Kerberos policy bundle (missing/unknown marker) — create one with createPolicyBundle', file);
   }
   const policies = bundle.policies ?? [];
   const derivedRoles = bundle.derivedRoles ?? [];
@@ -265,6 +278,7 @@ function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
     const actual = contentHash({ policies, derivedRoles });
     if (actual !== bundle.version) {
       fail(
+        INTEGRITY,
         `bundle integrity check failed — content hashes to ${actual} but the bundle is stamped ${bundle.version}`,
         file,
       );
@@ -281,6 +295,14 @@ function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
 // Synchronous driver
 // ---------------------------------------------------------------------------
 
+function readText(filePath) {
+  try {
+    return fs.readFileSync(filePath, 'utf8');
+  } catch (error) {
+    return fail(READ, `failed to read — ${error.message}`, filePath, error);
+  }
+}
+
 /**
  * Loads one policy file (`.json` Kerberos/Cerbos document(s), or `.yaml`
  * Cerbos document(s)).
@@ -292,7 +314,7 @@ function resolveBundle(bundle, file, { codec = null, verify = true } = {}) {
 function loadPolicyFile(filePath, options = {}) {
   const { codec, cerbos, drop } = normalizeOptions(options);
   const into = { policies: [], derivedRoles: [] };
-  ingestPolicyText(fs.readFileSync(filePath, 'utf8'), filePath, { cerbos, drop }, into);
+  ingestPolicyText(readText(filePath), filePath, { cerbos, drop }, into);
   return maybeDeserialize(into, codec);
 }
 
@@ -340,15 +362,15 @@ function collectSchemaFiles(dir) {
 function loadPolicyDirectory(dir, options = {}) {
   const { codec, cerbos, drop, recursive } = normalizeOptions(options);
   if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) {
-    fail(`not a directory`, dir);
+    fail(READ, 'not a directory', dir);
   }
   const files = collectFiles(dir, recursive);
   const schemaFiles = collectSchemaFiles(dir);
   return assembleDirectory({
     files,
-    texts: files.map((file) => fs.readFileSync(path.join(dir, file), 'utf8')),
+    texts: files.map((file) => readText(path.join(dir, file))),
     schemaFiles,
-    schemaTexts: schemaFiles.map((file) => fs.readFileSync(path.join(dir, '_schemas', file), 'utf8')),
+    schemaTexts: schemaFiles.map((file) => readText(path.join(dir, '_schemas', file))),
     codec,
     cerbos,
     drop,
@@ -401,7 +423,7 @@ function loadPolicyBundle(source, options = {}) {
   try {
     text = fs.readFileSync(source, 'utf8');
   } catch (error) {
-    fail(`failed to read bundle — ${error.message}`, source);
+    fail(READ, `failed to read bundle — ${error.message}`, source, error);
   }
   return resolveBundle(parseBundleText(text, source), source, options);
 }
@@ -411,10 +433,18 @@ function loadPolicyBundle(source, options = {}) {
 // run concurrently (bounded), results stay in deterministic sorted order.
 // ---------------------------------------------------------------------------
 
+async function readTextAsync(filePath) {
+  try {
+    return await fsp.readFile(filePath, 'utf8');
+  } catch (error) {
+    return fail(READ, `failed to read — ${error.message}`, filePath, error);
+  }
+}
+
 async function loadPolicyFileAsync(filePath, options = {}) {
   const { codec, cerbos, drop } = normalizeOptions(options);
   const into = { policies: [], derivedRoles: [] };
-  ingestPolicyText(await fsp.readFile(filePath, 'utf8'), filePath, { cerbos, drop }, into);
+  ingestPolicyText(await readTextAsync(filePath), filePath, { cerbos, drop }, into);
   return maybeDeserialize(into, codec);
 }
 
@@ -466,7 +496,7 @@ async function loadPolicyDirectoryAsync(dir, options = {}) {
   } catch {
     // Falls through to the same `not a directory` failure as the sync driver.
   }
-  if (!stat?.isDirectory()) fail(`not a directory`, dir);
+  if (!stat?.isDirectory()) fail(READ, 'not a directory', dir);
 
   const [files, schemaFiles] = await Promise.all([collectFilesAsync(dir, recursive), collectSchemaFilesAsync(dir)]);
   // The whole point of the async driver: file contents stream in concurrently
@@ -474,8 +504,8 @@ async function loadPolicyDirectoryAsync(dir, options = {}) {
   // time — the win that makes cold starts over large repositories fast.
   const limit = createLimiter(concurrency);
   const [texts, schemaTexts] = await Promise.all([
-    Promise.all(files.map((file) => limit(() => fsp.readFile(path.join(dir, file), 'utf8')))),
-    Promise.all(schemaFiles.map((file) => limit(() => fsp.readFile(path.join(dir, '_schemas', file), 'utf8')))),
+    Promise.all(files.map((file) => limit(() => readTextAsync(path.join(dir, file))))),
+    Promise.all(schemaFiles.map((file) => limit(() => readTextAsync(path.join(dir, '_schemas', file))))),
   ]);
   return assembleDirectory({ files, texts, schemaFiles, schemaTexts, codec, cerbos, drop });
 }
@@ -492,7 +522,7 @@ async function loadPolicyBundleAsync(source, options = {}) {
   try {
     text = await fsp.readFile(source, 'utf8');
   } catch (error) {
-    fail(`failed to read bundle — ${error.message}`, source);
+    fail(READ, `failed to read bundle — ${error.message}`, source, error);
   }
   return resolveBundle(parseBundleText(text, source), source, options);
 }

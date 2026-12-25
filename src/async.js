@@ -45,15 +45,14 @@ async function withTimeout(promise, timeoutMs, makeError) {
 async function settleAll(promises) {
   const settled = await Promise.allSettled(promises);
   const values = new Array(settled.length);
-  let firstError = null;
+  // The status decides, never the reason: a rejection with `undefined` is a
+  // rejection, and reading it as an answer would drop a DENY.
+  let rejected = null;
   for (let i = 0; i < settled.length; i++) {
-    if (settled[i].status === 'rejected') {
-      if (!firstError) firstError = settled[i].reason;
-      continue;
-    }
-    values[i] = settled[i].value;
+    if (settled[i].status === 'rejected') rejected ??= settled[i];
+    else values[i] = settled[i].value;
   }
-  if (firstError) throw firstError instanceof Error ? firstError : new Error(String(firstError));
+  if (rejected !== null) throw rejected.reason;
   return values;
 }
 

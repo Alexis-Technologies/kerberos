@@ -348,7 +348,10 @@ describe('Planning', () => {
 
     it('propagates evaluation errors on fully-known subtrees (runtime parity)', () => {
       const resource = { kind: 'document', attr: { obj: null } };
-      assert.throws(() => plan('R.attr.obj.x === 1', { resource }), TypeError);
+      assert.throws(() => plan('R.attr.obj.x === 1', { resource }), {
+        code: 'ALX_ERR_EXPR_TYPE',
+        name: 'KerberosExprError',
+      });
     });
 
     describe('wire-safety guard', () => {

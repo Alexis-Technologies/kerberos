@@ -14,9 +14,14 @@
  * Platform-neutral: no Node builtins, safe for the browser bundle.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { KerberosImportError, SYNTAX } = require('./errors.js');
 
 function fail(message, line) {
+  throw new KerberosImportError(message, { code: SYNTAX, line });
+}
+
+/** Valid YAML outside the subset Cerbos policies are written in. */
+function unsupported(message, line) {
   throw new KerberosImportError(message, { line });
 }
 
@@ -65,7 +70,7 @@ function resolvePlainScalar(text, lineNo) {
   if (INT_RE.test(text)) return parseInt(text, 10);
   if (HEX_RE.test(text)) return parseInt(text.slice(2), 16);
   if (OCT_RE.test(text)) return parseInt(text.slice(2), 8);
-  if (SPECIAL_FLOAT_RE.test(text)) fail(`non-finite float \`${text}\` is not supported`, lineNo);
+  if (SPECIAL_FLOAT_RE.test(text)) unsupported(`non-finite float \`${text}\` is not supported`, lineNo);
   if (FLOAT_RE.test(text)) return parseFloat(text);
   return text;
 }
@@ -139,11 +144,11 @@ function parseQuoted(text, start, lineNo) {
 
 function rejectNodeProperties(text, lineNo, where) {
   const ch = text[0];
-  if (ch === '&') fail(`anchors (\`&\`) are not supported${where}`, lineNo);
-  if (ch === '*') fail(`aliases (\`*\`) are not supported${where}`, lineNo);
-  if (ch === '!') fail(`tags (\`!\`) are not supported${where}`, lineNo);
+  if (ch === '&') unsupported(`anchors (\`&\`) are not supported${where}`, lineNo);
+  if (ch === '*') unsupported(`aliases (\`*\`) are not supported${where}`, lineNo);
+  if (ch === '!') unsupported(`tags (\`!\`) are not supported${where}`, lineNo);
   if (ch === '?' && (text.length === 1 || text[1] === ' ')) {
-    fail(`explicit keys (\`? \`) are not supported${where}`, lineNo);
+    unsupported(`explicit keys (\`? \`) are not supported${where}`, lineNo);
   }
   if (ch === '@' || ch === '`') fail(`reserved indicator \`${ch}\`${where}`, lineNo);
 }
@@ -430,7 +435,7 @@ class BlockParser {
   parseScalarLine(indent, line) {
     const content = stripComment(line.text).slice(indent);
     if (content[0] === '|' || content[0] === '>') {
-      fail('a block scalar is only supported as a mapping value in this subset', line.lineNo);
+      unsupported('a block scalar is only supported as a mapping value in this subset', line.lineNo);
     }
     const value =
       content[0] === '[' || content[0] === '{'
@@ -441,7 +446,7 @@ class BlockParser {
     this.skipBlank();
     const next = this.peek();
     if (next && indentOf(next.text, next.lineNo) >= indent) {
-      fail('multi-line plain scalars are not supported — use a block scalar (`|` or `>`)', next.lineNo);
+      unsupported('multi-line plain scalars are not supported — use a block scalar (`|` or `>`)', next.lineNo);
     }
     return value;
   }
@@ -597,7 +602,7 @@ function foldLines(lines) {
  * @returns {unknown[]}
  */
 function parseYamlDocuments(text) {
-  if (typeof text !== 'string') throw new KerberosImportError('YAML input must be a string');
+  if (typeof text !== 'string') throw new KerberosImportError('YAML input must be a string', { code: SYNTAX });
   const rawLines = text.split(/\r\n|\r|\n/);
   // A trailing newline terminates the last line — it is not an extra blank
   // line (which would change `|+` / `>+` keep-chomping).
@@ -609,10 +614,10 @@ function parseYamlDocuments(text) {
     const lineNo = i + 1;
     const raw = rawLines[i];
     const trimmed = raw.trimEnd();
-    if (trimmed[0] === '%') fail('YAML directives (`%`) are not supported', lineNo);
+    if (trimmed[0] === '%') unsupported('YAML directives (`%`) are not supported', lineNo);
     if (trimmed === '---' || trimmed.startsWith('--- ') || trimmed.startsWith('---\t')) {
       const rest = stripComment(trimmed.slice(3)).trim();
-      if (rest !== '') fail('content on the `---` document marker line is not supported', lineNo);
+      if (rest !== '') unsupported('content on the `---` document marker line is not supported', lineNo);
       documents.push([]);
       continue;
     }

@@ -23,7 +23,8 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { KerberosValidationError } = require('./errors.js');
+const { KerberosConfigError, KerberosValidationError } = require('./errors.js');
+const { ajvIssues, zodIssues } = require('./error-tools.js');
 
 const ENFORCEMENT_LEVELS = new Set(['none', 'warn', 'reject']);
 
@@ -33,6 +34,7 @@ function normalizeErrors(raw, ref) {
   if (!Array.isArray(raw)) {
     throw new KerberosValidationError(
       `Attribute schema "${ref}": a validator function must return an array of errors (or nothing when valid)`,
+      { code: 'ALX_ERR_INVALID_OPTION' },
     );
   }
   return raw.map((entry) => {
@@ -49,12 +51,7 @@ function compileDefinition(ref, definition, ajv) {
   if (definition && typeof definition.safeParse === 'function') {
     return (value) => {
       const parsed = definition.safeParse(value);
-      if (parsed.success) return [];
-      const issues = parsed.error?.issues ?? [];
-      return issues.map((issue) => ({
-        path: `/${(issue.path ?? []).join('/')}`,
-        message: issue.message ?? 'invalid',
-      }));
+      return parsed.success ? [] : zodIssues(parsed.error);
     };
   }
 
@@ -66,22 +63,18 @@ function compileDefinition(ref, definition, ajv) {
   // Plain object: JSON Schema, compiled through the engine's ajv option.
   if (definition && typeof definition === 'object') {
     if (!ajv) {
-      throw new KerberosValidationError(
+      throw new KerberosConfigError(
         `Attribute schema "${ref}" is a JSON Schema, which requires the \`ajv\` engine option to compile ` +
           '(or provide a Zod schema / validator function instead)',
       );
     }
     const validate = ajv.compile(definition);
     return (value) => {
-      if (validate(value)) return [];
-      return (validate.errors ?? []).map((error) => ({
-        path: error.instancePath ?? '',
-        message: error.message ?? 'invalid',
-      }));
+      return validate(value) ? [] : ajvIssues(validate.errors);
     };
   }
 
-  throw new KerberosValidationError(
+  throw new KerberosConfigError(
     `Attribute schema "${ref}": expected a JSON Schema object, a Zod-like schema or a validator function`,
   );
 }
@@ -97,17 +90,19 @@ function compileDefinition(ref, definition, ajv) {
 function createAttributeSchemaRegistry(options, ajv) {
   if (options === undefined || options === null) return null;
   if (typeof options !== 'object') {
-    throw new TypeError('Invalid schemas option — expected an object like { enforcement, definitions }');
+    throw new KerberosConfigError('Invalid schemas option — expected an object like { enforcement, definitions }');
   }
   const enforcement = options.enforcement ?? 'reject';
   if (!ENFORCEMENT_LEVELS.has(enforcement)) {
-    throw new TypeError(`Invalid schemas.enforcement "${enforcement}" — expected 'none', 'warn' or 'reject'`);
+    throw new KerberosConfigError(`Invalid schemas.enforcement "${enforcement}" — expected 'none', 'warn' or 'reject'`);
   }
   if (enforcement === 'none') return null;
 
   const definitions = options.definitions ?? {};
   if (typeof definitions !== 'object' || definitions === null || Array.isArray(definitions)) {
-    throw new TypeError('Invalid schemas.definitions — expected an object mapping refs to schema definitions');
+    throw new KerberosConfigError(
+      'Invalid schemas.definitions — expected an object mapping refs to schema definitions',
+    );
   }
 
   const validators = new Map();
@@ -125,6 +120,7 @@ function createAttributeSchemaRegistry(options, ajv) {
         // onError option — this must never silently read as valid OR invalid.
         throw new KerberosValidationError(
           `Attribute schema "${ref}" is referenced by a policy but missing from schemas.definitions`,
+          { code: 'ALX_ERR_SCHEMA_NOT_FOUND' },
         );
       }
       return validator;

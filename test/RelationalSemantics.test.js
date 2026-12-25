@@ -1,14 +1,7 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
-const {
-  Effect,
-  Kerberos,
-  createSafeExprCodec,
-  deserializePolicy,
-  serializePolicy,
-  KerberosExprError,
-} = require('../src/index.js');
+const { Effect, Kerberos, createSafeExprCodec, deserializePolicy, serializePolicy } = require('../src/index.js');
 
 const jsepModule = require('jsep');
 const jsep = jsepModule.default || jsepModule;
@@ -61,7 +54,7 @@ describe('relational operator semantics', () => {
         for (const operator of OPERATORS) {
           assert.throws(
             () => strictCodec.compileExpr(`R.attr.a ${operator} R.attr.b`)(ctx),
-            KerberosExprError,
+            { code: 'ALX_ERR_EXPR_TYPE', name: 'KerberosExprError' },
             `${JSON.stringify(a)} ${operator} ${JSON.stringify(b)}`,
           );
         }
@@ -70,16 +63,20 @@ describe('relational operator semantics', () => {
 
     it('names both operand types in the error message', () => {
       assert.throws(() => strictCodec.compileExpr('R.attr.a < R.attr.b')({ R: { attr: { a: '5', b: 10 } } }), {
+        code: 'ALX_ERR_EXPR_TYPE',
         name: 'KerberosExprError',
         message: /Cannot compare string with number using "<"/,
       });
       assert.throws(() => strictCodec.compileExpr('R.attr.a < R.attr.b')({ R: { attr: { a: null, b: 1 } } }), {
+        code: 'ALX_ERR_EXPR_TYPE',
         message: /Cannot compare null with number/,
       });
       assert.throws(() => strictCodec.compileExpr('R.attr.a < R.attr.b')({ R: { attr: { a: [1], b: 1 } } }), {
+        code: 'ALX_ERR_EXPR_TYPE',
         message: /Cannot compare list with number/,
       });
       assert.throws(() => strictCodec.compileExpr('R.attr.a < R.attr.b')({ R: { attr: { a: {}, b: 1 } } }), {
+        code: 'ALX_ERR_EXPR_TYPE',
         message: /Cannot compare map with number/,
       });
       // A missing attribute is not a type confusion — see below.
@@ -136,7 +133,8 @@ describe('relational operator semantics', () => {
 
   it('rejects an unknown relational mode at construction', () => {
     assert.throws(() => createSafeExprCodec({ jsep, relational: 'cel' }), {
-      name: 'KerberosExprError',
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
       message: /must be 'strict' or 'js'/,
     });
   });
@@ -188,7 +186,7 @@ describe('relational semantics through the engine', () => {
         action: 'approve',
         resource: { id: 'e1', kind: 'expense', attr: { amount: '500' } },
       }),
-      KerberosExprError,
+      { code: 'ALX_ERR_EXPR_TYPE', name: 'KerberosExprError' },
     );
   });
 
@@ -238,7 +236,7 @@ describe('query plans keep the runtime comparison semantics', () => {
   it('folds a known wrongly-typed attribute the same way the runtime does', async () => {
     const strictEngine = buildEngine(strictCodec);
     const args = { principal: user, action: 'approve', resource: { kind: 'expense', attr: { amount: '500' } } };
-    await assert.rejects(strictEngine.planResources(args), KerberosExprError);
+    await assert.rejects(strictEngine.planResources(args), { code: 'ALX_ERR_EXPR_TYPE', name: 'KerberosExprError' });
 
     const jsEngine = buildEngine(jsCodec);
     const plan = await jsEngine.planResources(args);

@@ -354,7 +354,7 @@ describe('Kerberos logger support', () => {
           principal: principalsPolicy.sally,
           resource: resourcesPolicy.expense1,
         }),
-      { name: 'KerberosValidationError' },
+      { code: 'ALX_ERR_VALIDATION', name: 'KerberosValidationError' },
     );
 
     await collector.flush();
@@ -385,12 +385,15 @@ describe('Kerberos logger support', () => {
   it('should rethrow method errors when logging is disabled', async () => {
     const kerberos = createKerberosWithLogger(false, { z });
 
-    await assert.rejects(async () => {
-      await kerberos.isAllowed({
-        principal: principalsPolicy.sally,
-        resource: resourcesPolicy.expense1,
-      });
-    });
+    await assert.rejects(
+      async () => {
+        await kerberos.isAllowed({
+          principal: principalsPolicy.sally,
+          resource: resourcesPolicy.expense1,
+        });
+      },
+      { code: 'ALX_ERR_VALIDATION' },
+    );
   });
 
   describe('audit completeness (wave-2)', () => {
@@ -461,7 +464,7 @@ describe('Kerberos logger support', () => {
       const failed = logger.captured.info.find((entry) => entry.resourceId === 'b1');
       assert.equal(failed.effect, Effect.Deny);
       assert.equal(failed.meta.actions.view.reason, 'evaluation-error');
-      assert.equal(failed.meta.actions.view.errorName, 'Error');
+      assert.equal(failed.meta.actions.view.errorName, 'KerberosPolicyError');
       // The healthy resource still logs normally.
       assert.ok(logger.captured.info.some((entry) => entry.resourceId === resourcesPolicy.expense1.id));
     });
@@ -511,7 +514,10 @@ describe('Kerberos logger support', () => {
     });
 
     it('rejects an invalid audit option at construction', () => {
-      assert.throws(() => new Kerberos([expensePolicy], [commonRolesPolicy], { audit: 'yes' }), TypeError);
+      assert.throws(() => new Kerberos([expensePolicy], [commonRolesPolicy], { audit: 'yes' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
 
     it('emits the PlanResources result at info level, lifecycle events at debug', async () => {

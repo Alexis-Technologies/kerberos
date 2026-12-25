@@ -20,6 +20,8 @@
 
 const { KerberosValidationError } = require('../errors.js');
 
+const notTranslatable = (message) => new KerberosValidationError(message, { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE' });
+
 function convertOperand(operand, path) {
   if (operand && typeof operand === 'object') {
     if ('value' in operand) return { value: operand.value };
@@ -27,14 +29,14 @@ function convertOperand(operand, path) {
     if (operand.expression && typeof operand.expression === 'object') {
       const { operator, operands } = operand.expression;
       if (operator === 'opaque' || operator === 'relation') {
-        throw new KerberosValidationError(
+        throw notTranslatable(
           operator === 'relation'
             ? 'toCerbosQueryPlan: the plan contains a `relation` operand — materialize it with expandRelationOperands(plan, lookup) before handing the plan to a Cerbos ORM adapter'
             : `toCerbosQueryPlan: the plan contains an \`opaque\` operand (${path}) — the condition is not statically plannable, so translate the rest and post-filter (see the query-plans guide)`,
         );
       }
       if (typeof operator !== 'string' || !Array.isArray(operands)) {
-        throw new KerberosValidationError(`toCerbosQueryPlan: malformed expression operand at ${path}`);
+        throw notTranslatable(`toCerbosQueryPlan: malformed expression operand at ${path}`);
       }
       return {
         operator,
@@ -42,7 +44,7 @@ function convertOperand(operand, path) {
       };
     }
   }
-  throw new KerberosValidationError(`toCerbosQueryPlan: unrecognized plan operand at ${path}`);
+  throw notTranslatable(`toCerbosQueryPlan: unrecognized plan operand at ${path}`);
 }
 
 /**
@@ -57,13 +59,11 @@ function toCerbosQueryPlan(planOrFilter) {
   const filter =
     planOrFilter && typeof planOrFilter === 'object' && planOrFilter.filter ? planOrFilter.filter : planOrFilter;
   if (!filter || typeof filter !== 'object' || typeof filter.kind !== 'string') {
-    throw new KerberosValidationError(
-      'toCerbosQueryPlan expects a planResources response (or its `filter`) with a `kind`',
-    );
+    throw notTranslatable('toCerbosQueryPlan expects a planResources response (or its `filter`) with a `kind`');
   }
   if (filter.kind !== 'KIND_CONDITIONAL') return { kind: filter.kind };
   if (filter.condition === undefined) {
-    throw new KerberosValidationError('toCerbosQueryPlan: a KIND_CONDITIONAL filter must carry a condition');
+    throw notTranslatable('toCerbosQueryPlan: a KIND_CONDITIONAL filter must carry a condition');
   }
   return { kind: filter.kind, condition: convertOperand(filter.condition, 'condition') };
 }

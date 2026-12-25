@@ -2,7 +2,7 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
 const { z } = require('zod');
 
-const { Kerberos, Effect, KerberosValidationError } = require('../src/index.js');
+const { Kerberos, Effect } = require('../src/index.js');
 const { RelationResolver } = require('../relations.js');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -139,7 +139,10 @@ describe('engine events — order and payloads', () => {
   it('validation error: request:start → request:error → request:end (success: false, string error)', async () => {
     const kerberos = engine({ z });
     const { events, names } = subscribeAll(kerberos, ENGINE_EVENTS);
-    await assert.rejects(() => kerberos.isAllowed({ principal }), KerberosValidationError);
+    await assert.rejects(() => kerberos.isAllowed({ principal }), {
+      code: 'ALX_ERR_VALIDATION',
+      name: 'KerberosValidationError',
+    });
     assert.deepEqual(names(), ['request:start', 'request:error', 'request:end']);
     const [, error, end] = events.map((event) => event.payload);
     assert.equal(typeof error.error, 'string');
@@ -152,7 +155,9 @@ describe('engine events — order and payloads', () => {
   it("evaluation error: request:error, then the fail-closed decision under onError: 'deny'", async () => {
     const throwing = engine();
     const throwingSeen = subscribeAll(throwing, ENGINE_EVENTS);
-    await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource: brokenResource }));
+    await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource: brokenResource }), {
+      code: 'ALX_ERR_CONDITION_FAILED',
+    });
     assert.deepEqual(throwingSeen.names(), ['request:start', 'request:error', 'request:end']);
 
     const denying = engine({ onError: 'deny' });
@@ -162,7 +167,7 @@ describe('engine events — order and payloads', () => {
     const decision = events[2].payload;
     assert.deepEqual(decision.actions, { view: Effect.Deny });
     assert.equal(decision.reason, 'evaluation-error');
-    assert.equal(decision.errorName, 'Error');
+    assert.equal(decision.errorName, 'KerberosPolicyError');
     assert.equal(events[3].payload.success, false);
 
     // Per-resource fail-closed decisions inside a batch carry the marker too.
@@ -384,14 +389,18 @@ describe('RelationResolver events', () => {
     assert.equal(events[1].name, 'cache:hit');
 
     events.length = 0;
-    await assert.rejects(() => resolver.check({ resource: 'doc:bad', permission: 'view', subject: 'user:sally' }));
+    await assert.rejects(() => resolver.check({ resource: 'doc:bad', permission: 'view', subject: 'user:sally' }), {
+      code: 'ALX_ERR_CACHE_READ',
+    });
     assert.deepEqual(names(), ['request:start', 'cache:error', 'request:error', 'request:end']);
     assert.equal(events[1].payload.errorName, 'KerberosCacheError');
     assert.equal(events[2].payload.errorName, 'KerberosCacheError');
     assert.equal(events[3].payload.success, false);
 
     events.length = 0;
-    await assert.rejects(() => resolver.check({ resource: 'doc:corrupt', permission: 'view', subject: 'user:sally' }));
+    await assert.rejects(() => resolver.check({ resource: 'doc:corrupt', permission: 'view', subject: 'user:sally' }), {
+      code: 'ALX_ERR_CORRUPT_DOCUMENT',
+    });
     assert.equal(events[1].name, 'cache:error');
     assert.equal(events[1].payload.errorName, 'KerberosCodecError');
   });
@@ -431,7 +440,9 @@ describe('RelationResolver events', () => {
     });
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {
-        await assert.rejects(() => resolver.check({ resource: 'doc:d2', permission: 'view', subject: 'user:sally' }));
+        await assert.rejects(() => resolver.check({ resource: 'doc:d2', permission: 'view', subject: 'user:sally' }), {
+          code: 'ALX_ERR_CORRUPT_DOCUMENT',
+        });
       }
     });
     assert.equal(warnings.length, 1);
@@ -498,8 +509,11 @@ describe('engine events — listener safety and subscription API', () => {
     assert.equal(kerberos.removeAllListeners(), kerberos);
     assert.equal(kerberos.listenerCount('plan') + kerberos.listenerCount('decision'), 0);
 
-    assert.throws(() => kerberos.on('decision', 'nope'), TypeError);
-    assert.throws(() => kerberos.off('decision'), TypeError);
+    assert.throws(() => kerberos.on('decision', 'nope'), {
+      code: 'ALX_ERR_INVALID_LISTENER',
+      name: 'KerberosConfigError',
+    });
+    assert.throws(() => kerberos.off('decision'), { code: 'ALX_ERR_INVALID_LISTENER', name: 'KerberosConfigError' });
   });
 });
 
@@ -508,20 +522,32 @@ describe('engine events — subscription guards', () => {
     const kerberos = engine();
     const listener = () => {};
     for (const method of ['on', 'once', 'off']) {
-      assert.throws(() => kerberos[method]('decison', listener), /unknown event "decison" \(expected one of/);
+      assert.throws(() => kerberos[method]('decison', listener), {
+        code: 'ALX_ERR_INVALID_LISTENER',
+        message: /unknown event "decison" \(expected one of/,
+      });
     }
-    assert.throws(() => kerberos.listenerCount('nope'), TypeError);
-    assert.throws(() => kerberos.removeAllListeners('nope'), TypeError);
+    assert.throws(() => kerberos.listenerCount('nope'), {
+      code: 'ALX_ERR_INVALID_LISTENER',
+      name: 'KerberosConfigError',
+    });
+    assert.throws(() => kerberos.removeAllListeners('nope'), {
+      code: 'ALX_ERR_INVALID_LISTENER',
+      name: 'KerberosConfigError',
+    });
     kerberos.removeAllListeners();
     for (const name of ENGINE_EVENTS) kerberos.on(name, listener);
     const resolver = new RelationResolver({ schema: { relationSchema: { definitions: { user: {} } } } });
-    assert.throws(() => resolver.on('decision', listener), TypeError);
+    assert.throws(() => resolver.on('decision', listener), {
+      code: 'ALX_ERR_INVALID_LISTENER',
+      name: 'KerberosConfigError',
+    });
     resolver.on('relation:checked', listener);
   });
 
   it('warns once per event name past maxListeners (default 10); 0 disables; malformed values throw', async () => {
-    assert.throws(() => engine({ maxListeners: -1 }), TypeError);
-    assert.throws(() => engine({ maxListeners: 1.5 }), TypeError);
+    assert.throws(() => engine({ maxListeners: -1 }), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
+    assert.throws(() => engine({ maxListeners: 1.5 }), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
     const warnings = await withPatchedWarn(async () => {
       const kerberos = engine();
       for (let i = 0; i < 12; i++) kerberos.on('decision', () => {});

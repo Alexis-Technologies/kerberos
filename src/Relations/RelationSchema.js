@@ -2,6 +2,10 @@ const { parseRelationSchemaShape } = require('./validation');
 
 const { Conditions } = require('../Conditions');
 const { KerberosRelationsError } = require('../errors.js');
+const { messageOf } = require('../error-tools.js');
+
+const schemaError = (message, cause) => new KerberosRelationsError(message, cause === undefined ? {} : { cause });
+const tupleError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_TUPLE' });
 
 // Characters reserved by the tuple/reference grammar. Names (definition,
 // relation, permission, caveat) must never contain them, so string references
@@ -13,9 +17,9 @@ const RESERVED_NAME_CHARS = /[\s:#@*|]/;
 
 const SUBJECT_WILDCARD_ID = '*';
 
-function assertName(kind, name) {
+function assertName(kind, name, refuse = schemaError) {
   if (typeof name !== 'string' || !name.length || RESERVED_NAME_CHARS.test(name)) {
-    throw new KerberosRelationsError(
+    throw refuse(
       `Invalid ${kind} name "${name}" — names must be non-empty and must not contain whitespace, ":", "#", "@", "*" or "|"`,
     );
   }
@@ -60,11 +64,11 @@ function freezeRewriteNode(node) {
  */
 function parseObjectRef(ref, label = 'object') {
   if (typeof ref !== 'string') {
-    throw new KerberosRelationsError(`Invalid ${label} reference — expected a "type:id" string`);
+    throw tupleError(`Invalid ${label} reference — expected a "type:id" string`);
   }
   const separator = ref.indexOf(':');
   if (separator <= 0 || separator === ref.length - 1) {
-    throw new KerberosRelationsError(`Invalid ${label} reference "${ref}" — expected "type:id"`);
+    throw tupleError(`Invalid ${label} reference "${ref}" — expected "type:id"`);
   }
   return { type: ref.slice(0, separator), id: ref.slice(separator + 1) };
 }
@@ -78,7 +82,7 @@ function parseObjectRef(ref, label = 'object') {
  */
 function parseSubjectRef(ref) {
   if (typeof ref !== 'string') {
-    throw new KerberosRelationsError('Invalid subject reference — expected a "type:id" string');
+    throw tupleError('Invalid subject reference — expected a "type:id" string');
   }
   let base = ref;
   let relation = null;
@@ -86,11 +90,11 @@ function parseSubjectRef(ref) {
   if (hash !== -1) {
     relation = ref.slice(hash + 1);
     base = ref.slice(0, hash);
-    if (!relation) throw new KerberosRelationsError(`Invalid subject reference "${ref}" — empty subject relation`);
+    if (!relation) throw tupleError(`Invalid subject reference "${ref}" — empty subject relation`);
   }
   const { type, id } = parseObjectRef(base, 'subject');
   if (relation !== null && id === SUBJECT_WILDCARD_ID) {
-    throw new KerberosRelationsError(`Invalid subject reference "${ref}" — a wildcard subject cannot have a relation`);
+    throw tupleError(`Invalid subject reference "${ref}" — a wildcard subject cannot have a relation`);
   }
   return { type, id, relation };
 }
@@ -116,13 +120,11 @@ function parseTuple(raw) {
     const hash = raw.indexOf('#');
     const at = hash === -1 ? -1 : raw.indexOf('@', hash + 1);
     if (hash === -1 || at === -1) {
-      throw new KerberosRelationsError(
-        `Invalid tuple "${raw}" — expected "resourceType:id#relation@subjectType:id[#subjectRelation]"`,
-      );
+      throw tupleError(`Invalid tuple "${raw}" — expected "resourceType:id#relation@subjectType:id[#subjectRelation]"`);
     }
     return {
       resource: parseObjectRef(raw.slice(0, hash), 'resource'),
-      relation: assertName('relation', raw.slice(hash + 1, at)),
+      relation: assertName('relation', raw.slice(hash + 1, at), tupleError),
       subject: parseSubjectRef(raw.slice(at + 1)),
       caveat: null,
     };
@@ -132,21 +134,19 @@ function parseTuple(raw) {
     let caveat = null;
     if (raw.caveat !== undefined && raw.caveat !== null) {
       if (typeof raw.caveat !== 'object' || typeof raw.caveat.name !== 'string') {
-        throw new KerberosRelationsError('Invalid tuple caveat — expected { name, context? }');
+        throw tupleError('Invalid tuple caveat — expected { name, context? }');
       }
       caveat = { name: raw.caveat.name, context: raw.caveat.context ?? null };
     }
     return {
       resource: parseObjectRef(raw.resource, 'resource'),
-      relation: assertName('relation', raw.relation),
+      relation: assertName('relation', raw.relation, tupleError),
       subject: parseSubjectRef(raw.subject),
       caveat,
     };
   }
 
-  throw new KerberosRelationsError(
-    'Invalid tuple — expected a canonical string or a { resource, relation, subject } object',
-  );
+  throw tupleError('Invalid tuple — expected a canonical string or a { resource, relation, subject } object');
 }
 
 /**
@@ -184,14 +184,14 @@ class RelationSchema {
   static parseCaveat(name, def, options = {}) {
     if (def instanceof Conditions) return def;
     if (!def || typeof def !== 'object' || !Object.prototype.hasOwnProperty.call(def, 'match')) {
-      throw new KerberosRelationsError(`Caveat "${name}" must define a "match" condition`);
+      throw schemaError(`Caveat "${name}" must define a "match" condition`);
     }
 
     let shape = def;
     const match = def.match;
     if (match && typeof match === 'object' && Object.prototype.hasOwnProperty.call(match, '$expr')) {
       if (typeof options.codec?.deserialize !== 'function') {
-        throw new KerberosRelationsError(
+        throw schemaError(
           `Caveat "${name}" uses an { $expr } descriptor — provide a codec ` +
             "(e.g. createSafeExprCodec({ jsep, roots: ['P', 'ctx'] })) to compile it",
         );
@@ -199,7 +199,7 @@ class RelationSchema {
       try {
         shape = options.codec.deserialize(def);
       } catch (error) {
-        throw new KerberosRelationsError(`Failed to compile caveat "${name}": ${error.message}`, { cause: error });
+        throw schemaError(`Failed to compile caveat "${name}": ${messageOf(error)}`, error);
       }
     }
 
@@ -225,7 +225,7 @@ class RelationSchema {
     this.#shape = RelationSchema.parseShape(shape, options);
     const root = this.#shape?.relationSchema;
     if (!root || typeof root !== 'object') {
-      throw new KerberosRelationsError('A relation schema must define a "relationSchema" object');
+      throw schemaError('A relation schema must define a "relationSchema" object');
     }
     this.#compileCaveats(root.caveats, options);
     this.#compileDefinitions(root.definitions);
@@ -307,7 +307,7 @@ class RelationSchema {
   #compileCaveats(caveats, options) {
     if (caveats === undefined || caveats === null) return;
     if (typeof caveats !== 'object' || Array.isArray(caveats)) {
-      throw new KerberosRelationsError('relationSchema.caveats must be an object of named caveats');
+      throw schemaError('relationSchema.caveats must be an object of named caveats');
     }
     for (const [name, def] of Object.entries(caveats)) {
       assertName('caveat', name);
@@ -317,11 +317,11 @@ class RelationSchema {
 
   #compileDefinitions(definitions) {
     if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) {
-      throw new KerberosRelationsError('relationSchema.definitions must be a non-empty object');
+      throw schemaError('relationSchema.definitions must be a non-empty object');
     }
     const entries = Object.entries(definitions);
     if (!entries.length) {
-      throw new KerberosRelationsError('relationSchema.definitions must declare at least one definition');
+      throw schemaError('relationSchema.definitions must declare at least one definition');
     }
 
     // Pass 1: register every definition with raw members so cross-definition
@@ -329,7 +329,7 @@ class RelationSchema {
     for (const [type, def] of entries) {
       assertName('definition', type);
       if (!def || typeof def !== 'object' || Array.isArray(def)) {
-        throw new KerberosRelationsError(`Definition "${type}" must be an object`);
+        throw schemaError(`Definition "${type}" must be an object`);
       }
       const relations = new Map(Object.entries(def.relations ?? {}));
       const permissions = new Map(Object.entries(def.permissions ?? {}));
@@ -337,9 +337,7 @@ class RelationSchema {
       for (const name of permissions.keys()) {
         assertName('permission', name);
         if (relations.has(name)) {
-          throw new KerberosRelationsError(
-            `Definition "${type}" declares "${name}" as both a relation and a permission`,
-          );
+          throw schemaError(`Definition "${type}" declares "${name}" as both a relation and a permission`);
         }
       }
       this.#definitions.set(type, { relations, permissions });
@@ -353,9 +351,7 @@ class RelationSchema {
     for (const [type, compiled] of this.#definitions) {
       for (const [name, refs] of compiled.relations) {
         if (!Array.isArray(refs) || !refs.length) {
-          throw new KerberosRelationsError(
-            `Relation "${type}#${name}" must declare a non-empty array of subject types`,
-          );
+          throw schemaError(`Relation "${type}#${name}" must declare a non-empty array of subject types`);
         }
         const normalizedRefs = [];
         const admission = new Set();
@@ -403,17 +399,17 @@ class RelationSchema {
       wildcard = raw.wildcard === true;
       caveat = raw.caveat ?? null;
     } else {
-      throw new KerberosRelationsError(`Relation "${where}" has an invalid subject type reference`);
+      throw schemaError(`Relation "${where}" has an invalid subject type reference`);
     }
 
     assertName('subject type', type);
     if (relation !== null) assertName('subject relation', relation);
     if (caveat !== null) assertName('caveat', caveat);
     if (wildcard && relation !== null) {
-      throw new KerberosRelationsError(`Relation "${where}" — a wildcard subject type cannot have a subject relation`);
+      throw schemaError(`Relation "${where}" — a wildcard subject type cannot have a subject relation`);
     }
     if (!this.#definitions.has(type)) {
-      throw new KerberosRelationsError(`Relation "${where}" references unknown definition "${type}"`);
+      throw schemaError(`Relation "${where}" references unknown definition "${type}"`);
     }
     if (relation !== null) {
       // Subject relations must reference RELATIONS, never permissions: the
@@ -425,13 +421,11 @@ class RelationSchema {
         const hint = target.permissions.has(relation)
           ? ' — subject relations must reference a relation, not a permission'
           : '';
-        throw new KerberosRelationsError(
-          `Relation "${where}" references unknown subject relation "${type}#${relation}"${hint}`,
-        );
+        throw schemaError(`Relation "${where}" references unknown subject relation "${type}#${relation}"${hint}`);
       }
     }
     if (caveat !== null && !this.#caveats.has(caveat)) {
-      throw new KerberosRelationsError(`Relation "${where}" references unknown caveat "${caveat}"`);
+      throw schemaError(`Relation "${where}" references unknown caveat "${caveat}"`);
     }
 
     return { type, relation, wildcard, caveat };
@@ -439,7 +433,7 @@ class RelationSchema {
 
   #compileChildren(type, permName, children, operator) {
     if (!Array.isArray(children) || !children.length) {
-      throw new KerberosRelationsError(`Permission "${type}#${permName}" — "${operator}" must be a non-empty array`);
+      throw schemaError(`Permission "${type}#${permName}" — "${operator}" must be a non-empty array`);
     }
     const compiledChildren = [];
     for (const child of children) compiledChildren.push(this.#compilePermissionExpr(type, permName, child));
@@ -454,16 +448,16 @@ class RelationSchema {
         // Direct self-reference can never terminate — it would only hit the
         // runtime depth guard. (Indirect cycles through other permissions are
         // still only caught at runtime, like in SpiceDB.)
-        throw new KerberosRelationsError(`Permission "${where}" directly references itself`);
+        throw schemaError(`Permission "${where}" directly references itself`);
       }
       if (!this.isCheckable(type, expr)) {
-        throw new KerberosRelationsError(`Permission "${where}" references unknown relation or permission "${expr}"`);
+        throw schemaError(`Permission "${where}" references unknown relation or permission "${expr}"`);
       }
       return { kind: 'ref', name: expr };
     }
 
     if (!expr || typeof expr !== 'object' || Array.isArray(expr)) {
-      throw new KerberosRelationsError(`Permission "${where}" has an invalid expression`);
+      throw schemaError(`Permission "${where}" has an invalid expression`);
     }
 
     // Own-property checks only: a prototype-injected operator key must not be
@@ -471,9 +465,7 @@ class RelationSchema {
     const has = (key) => Object.prototype.hasOwnProperty.call(expr, key);
     const operators = ['via', 'anyOf', 'allOf', 'exclude'].filter(has);
     if (operators.length !== 1) {
-      throw new KerberosRelationsError(
-        `Permission "${where}" must use exactly one of "via", "anyOf", "allOf" or "exclude"`,
-      );
+      throw schemaError(`Permission "${where}" must use exactly one of "via", "anyOf", "allOf" or "exclude"`);
     }
 
     if (has('anyOf')) return { kind: 'union', children: this.#compileChildren(type, permName, expr.anyOf, 'anyOf') };
@@ -483,7 +475,7 @@ class RelationSchema {
     if (has('exclude')) {
       const exclude = expr.exclude;
       if (!exclude || typeof exclude !== 'object' || !Object.prototype.hasOwnProperty.call(exclude, 'base')) {
-        throw new KerberosRelationsError(`Permission "${where}" — "exclude" must be a { base, subtract } object`);
+        throw schemaError(`Permission "${where}" — "exclude" must be a { base, subtract } object`);
       }
       return {
         kind: 'exclusion',
@@ -499,22 +491,20 @@ class RelationSchema {
     const via = expr.via;
     const target = expr.permission;
     if (typeof target !== 'string' || !target.length) {
-      throw new KerberosRelationsError(`Permission "${where}" — arrow requires a "permission" target name`);
+      throw schemaError(`Permission "${where}" — arrow requires a "permission" target name`);
     }
     const tupleset = this.#definitions.get(type).relations.get(via)?.refs;
     if (!tupleset) {
-      throw new KerberosRelationsError(
-        `Permission "${where}" — arrow "via" must reference a relation of "${type}" (got "${via}")`,
-      );
+      throw schemaError(`Permission "${where}" — arrow "via" must reference a relation of "${type}" (got "${via}")`);
     }
     for (const ref of tupleset) {
       if (ref.wildcard || ref.relation !== null) {
-        throw new KerberosRelationsError(
+        throw schemaError(
           `Permission "${where}" cannot arrow through "${via}" — tupleset relations must contain only direct object subject types (no wildcards or subject relations)`,
         );
       }
       if (!this.isCheckable(ref.type, target)) {
-        throw new KerberosRelationsError(
+        throw schemaError(
           `Permission "${where}" — arrow target "${target}" does not exist on "${ref.type}" (reached via "${via}")`,
         );
       }

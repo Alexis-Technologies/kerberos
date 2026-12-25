@@ -1,4 +1,16 @@
 const { parseVariablesShape } = require('./validation');
+const { KerberosPolicyError } = require('../errors.js');
+const { isKerberosError, messageOf } = require('../error-tools.js');
+
+const evaluate = (name, variable, req) => {
+  try {
+    return variable(req);
+  } catch (error) {
+    if (isKerberosError(error)) throw error;
+    const options = { code: 'ALX_ERR_CONDITION_FAILED', cause: error };
+    throw new KerberosPolicyError(`Variable "${name}" failed: ${messageOf(error)}`, options);
+  }
+};
 
 /**
  * Represents a set of lazily evaluated request variables.
@@ -39,7 +51,7 @@ class Variables {
     const result = {};
     for (const name in this.#shape) {
       if (!Object.prototype.hasOwnProperty.call(this.#shape, name)) continue;
-      const value = this.#shape[name](req);
+      const value = evaluate(name, this.#shape[name], req);
       // A variable literally named `__proto__` must become an own entry on `V`
       // rather than mutating the prototype of the request context. `defineProperty`
       // bypasses the `__proto__` setter and stores it as a plain data property.

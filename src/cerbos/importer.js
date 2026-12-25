@@ -13,7 +13,8 @@
  * A policy with `disabled: true` is skipped, matching Cerbos's own loader.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { KerberosConfigError } = require('../errors.js');
+const { KerberosImportError, SYNTAX } = require('./errors.js');
 const { parseYamlDocuments } = require('./yaml.js');
 const { celToExpr } = require('./translate.js');
 
@@ -37,12 +38,16 @@ const DROPPABLE = new Set(['schemas']);
 
 const EFFECTS = new Set(['EFFECT_ALLOW', 'EFFECT_DENY']);
 
-function fail(message) {
-  throw new KerberosImportError(message);
+function unsupported(what, where) {
+  throw new KerberosImportError(`${where}: ${what} is not supported by the importer`);
 }
 
-function unsupported(what, where) {
-  fail(`${where}: ${what} is not supported by the importer`);
+function invalidInput(message, cause) {
+  throw new KerberosImportError(message, { code: SYNTAX, cause });
+}
+
+function invalidOption(message) {
+  throw new KerberosConfigError(message);
 }
 
 /** Translates one CEL string, prefixing translation errors with the location. */
@@ -51,8 +56,8 @@ function toExpr(source, where) {
   try {
     return { $expr: celToExpr(source) };
   } catch (error) {
-    if (error instanceof KerberosImportError) fail(`${where}: ${error.message}`);
-    throw error;
+    if (!(error instanceof KerberosImportError)) throw error;
+    throw new KerberosImportError(`${where}: ${error.message}`, { code: error.code, cause: error });
   }
 }
 
@@ -336,13 +341,13 @@ function parseInput(input, where) {
       try {
         return [JSON.parse(input)];
       } catch (error) {
-        fail(`${where}: invalid JSON — ${error.message}`);
+        invalidInput(`${where}: invalid JSON — ${error.message}`, error);
       }
     }
     return parseYamlDocuments(input);
   }
   if (input && typeof input === 'object' && !Array.isArray(input)) return [input];
-  return fail(`${where}: expected a YAML/JSON string or a parsed document object`);
+  return invalidInput(`${where}: expected a YAML/JSON string or a parsed document object`);
 }
 
 /**
@@ -359,11 +364,13 @@ function parseInput(input, where) {
  *   `deserializePolicy(doc, codec)` before passing to the Kerberos constructor.
  */
 function importCerbosPolicies(input, options = {}) {
-  if (options === null || typeof options !== 'object') fail('options must be an object');
+  if (options === null || typeof options !== 'object') invalidOption('options must be an object');
   const dropList = options.drop ?? [];
-  if (!Array.isArray(dropList)) fail('options.drop must be an array');
+  if (!Array.isArray(dropList)) invalidOption('options.drop must be an array');
   for (const entry of dropList) {
-    if (!DROPPABLE.has(entry)) fail(`options.drop: \`${entry}\` is not a droppable feature (droppable: schemas)`);
+    if (!DROPPABLE.has(entry)) {
+      invalidOption(`options.drop: \`${entry}\` is not a droppable feature (droppable: schemas)`);
+    }
   }
   const drop = new Set(dropList);
 

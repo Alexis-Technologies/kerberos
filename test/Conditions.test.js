@@ -121,10 +121,13 @@ describe('Conditions', () => {
   });
 
   it('should throw an error with an invalid schema if zod is provided', () => {
-    assert.throws(() => {
-      // oxlint-disable-next-line no-new
-      new Conditions({ invalidKey: 'invalidValue' }, { z });
-    });
+    assert.throws(
+      () => {
+        // oxlint-disable-next-line no-new
+        new Conditions({ invalidKey: 'invalidValue' }, { z });
+      },
+      { code: 'ALX_ERR_INVALID_POLICY' },
+    );
   });
 
   it('should not match an empty strategy object when validation is disabled', () => {

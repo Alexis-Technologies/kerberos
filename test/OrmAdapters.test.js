@@ -27,7 +27,6 @@ const {
   deserializePolicy,
   expandRelationOperands,
   toCerbosQueryPlan,
-  KerberosValidationError,
   PlanKind,
 } = require('../index.js');
 
@@ -92,8 +91,14 @@ describe('toCerbosQueryPlan', () => {
   });
 
   it('rejects malformed input', () => {
-    assert.throws(() => toCerbosQueryPlan(null), KerberosValidationError);
-    assert.throws(() => toCerbosQueryPlan({ kind: 'KIND_CONDITIONAL' }), KerberosValidationError);
+    assert.throws(() => toCerbosQueryPlan(null), {
+      code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE',
+      name: 'KerberosValidationError',
+    });
+    assert.throws(() => toCerbosQueryPlan({ kind: 'KIND_CONDITIONAL' }), {
+      code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE',
+      name: 'KerberosValidationError',
+    });
   });
 });
 
@@ -160,7 +165,10 @@ describe('@cerbos/orm-prisma accepts Kerberos plans', { skip: ormSkip }, () => {
     const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });
 
     // Unexpanded: the converter refuses, pointing at expandRelationOperands.
-    assert.throws(() => toCerbosQueryPlan(plan), /expandRelationOperands/);
+    assert.throws(() => toCerbosQueryPlan(plan), {
+      code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE',
+      message: /expandRelationOperands/,
+    });
 
     const expanded = await expandRelationOperands(plan, async () => ['d1', 'd2']);
     const result = queryPlanToPrisma({ queryPlan: toCerbosQueryPlan(expanded), mapper });
@@ -190,7 +198,7 @@ describe('@cerbos/orm-prisma accepts Kerberos plans', { skip: ormSkip }, () => {
       [],
     );
     const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });
-    assert.throws(() => toCerbosQueryPlan(plan), /post-filter/);
+    assert.throws(() => toCerbosQueryPlan(plan), { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE', message: /post-filter/ });
   });
 });
 

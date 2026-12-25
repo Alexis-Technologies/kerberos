@@ -110,7 +110,7 @@ describe('resource kinds are matched the way Cerbos sanitizes them', () => {
             },
           },
         ]);
-      assert.throws(build, /Duplicate resource policy "a_b\.default\./);
+      assert.throws(build, { code: 'ALX_ERR_DUPLICATE_POLICY', message: /Duplicate resource policy "a_b\.default\./ });
     });
   });
 

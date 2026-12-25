@@ -208,6 +208,7 @@ hookedEngine.on('decisions', () => {});
 hookedEngine.on('decision', 'nope');
 
 const hookError = new KerberosHookError('x');
+expectType<'ALX_ERR_HOOK_FAILED' | 'ALX_ERR_HOOK_TIMEOUT'>(hookError.code);
 expectType<'KerberosHookError'>(hookError.name);
 expectType<'beforeRequest' | 'afterRequest' | 'beforeResource' | 'afterResource' | 'onError' | null>(hookError.hook);
 expectType<boolean>(hookError.timedOut);

@@ -26,7 +26,7 @@ const fsp = require('node:fs/promises');
 const { createRequire } = require('node:module');
 
 const { Kerberos, createSafeExprCodec, Effect } = require('../index.js');
-const { promises: loader, KerberosLoaderError } = require('../loader.js');
+const { promises: loader } = require('../loader.js');
 const { parseYamlDocuments } = require('../src/cerbos/yaml.js');
 const { KerberosImportError } = require('../src/cerbos/errors.js');
 
@@ -115,20 +115,22 @@ function resolveCodec() {
   return jsep ? createSafeExprCodec({ jsep }) : null;
 }
 
+/** Whether any document still carries a `{ $expr }` descriptor, which no engine evaluates uncompiled. */
+function usesExpressions(value) {
+  if (!value || typeof value !== 'object') return false;
+  if (Object.hasOwn(value, '$expr')) return true;
+  for (const key of Object.keys(value)) if (usesExpressions(value[key])) return true;
+  return false;
+}
+
 async function loadPolicies(dir, { schemas: schemasMode }) {
   const codec = resolveCodec();
-  let loaded;
-  try {
-    loaded = await loader.loadPolicyDirectory(dir, { codec: codec ?? undefined });
-  } catch (error) {
-    if (!codec && /\$expr/.test(String(error?.message))) {
-      fail(
-        `${error.message}\n` +
-          'These policies use { $expr } conditions, which need jsep. Install the documented setup:\n' +
-          '  npm i jsep @jsep-plugin/object @jsep-plugin/ternary @jsep-plugin/new',
-      );
-    }
-    throw error;
+  const loaded = await loader.loadPolicyDirectory(dir, { codec: codec ?? undefined });
+  if (!codec && usesExpressions([loaded.policies, loaded.derivedRoles])) {
+    fail(
+      `${dir}: these policies use { $expr } conditions, which need jsep. Install the documented setup:\n` +
+        '  npm i jsep @jsep-plugin/object @jsep-plugin/ternary @jsep-plugin/new',
+    );
   }
   if (loaded.policies.length + loaded.derivedRoles.length === 0) {
     fail(`${dir}: no policy documents found`);
@@ -343,9 +345,9 @@ async function main() {
 }
 
 main().catch((error) => {
-  if (error instanceof KerberosLoaderError || error instanceof KerberosImportError) {
-    fail(error.message);
-  }
+  // An error with a code is an answer about the input; anything else is a bug
+  // of the CLI and keeps its stack.
+  if (typeof error?.code === 'string' && error.code.startsWith('ALX_ERR_')) fail(`${error.code}: ${error.message}`);
   process.stderr.write(`kerberos: ${error?.stack ?? error}\n`);
   process.exit(EXIT_USAGE);
 });

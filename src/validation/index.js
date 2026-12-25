@@ -1,4 +1,11 @@
 const { registerAjvKeywords } = require('./ajv.js');
+const { KerberosConfigError, KerberosValidationError } = require('../errors.js');
+const { ajvIssues, describeIssues, toValidationError } = require('../error-tools.js');
+
+const refuse = (ajvErrors) => {
+  const issues = ajvIssues(ajvErrors);
+  return new KerberosValidationError(describeIssues(issues), { details: issues });
+};
 
 /**
  * Detects whether a value looks like a plain object schema rather than a parser.
@@ -22,7 +29,11 @@ function toValidationAdapter(validator) {
   if (typeof validator.parse === 'function') {
     return {
       parse(value) {
-        return validator.parse(value);
+        try {
+          return validator.parse(value);
+        } catch (error) {
+          throw toValidationError(error);
+        }
       },
     };
   }
@@ -31,7 +42,7 @@ function toValidationAdapter(validator) {
     return {
       parse(value) {
         const result = validator.validate(value);
-        if (result === false) throw new Error(validator.message ?? 'Validation failed');
+        if (result === false) throw new KerberosValidationError(validator.message ?? 'Validation failed');
         return result === true || result === undefined ? value : result;
       },
     };
@@ -41,10 +52,7 @@ function toValidationAdapter(validator) {
     return {
       parse(value) {
         const result = validator(value);
-        if (result === false) {
-          const errors = validator.errors ? ` ${JSON.stringify(validator.errors)}` : '';
-          throw new Error(`Validation failed.${errors}`.trim());
-        }
+        if (result === false) throw refuse(validator.errors);
         return result === true || result === undefined ? value : result;
       },
     };
@@ -61,16 +69,14 @@ function toValidationAdapter(validator) {
  * @returns {{ parse: (value: unknown) => unknown }}
  */
 function createAjvAdapter(ajv, schema) {
-  if (!ajv || typeof ajv.compile !== 'function') throw new TypeError('Ajv instance with compile() is required');
+  if (!ajv || typeof ajv.compile !== 'function') {
+    throw new KerberosConfigError('Ajv instance with compile() is required');
+  }
 
   const validate = ajv.compile(schema);
   return {
     parse(value) {
-      const isValid = validate(value);
-      if (!isValid) {
-        const errors = validate.errors ? ` ${JSON.stringify(validate.errors)}` : '';
-        throw new Error(`Validation failed.${errors}`.trim());
-      }
+      if (!validate(value)) throw refuse(validate.errors);
       return value;
     },
   };
@@ -110,13 +116,26 @@ function resolveValidationAdapter({ schema, z, ajv, typebox, buildZod, buildType
 /**
  * Parses a value with the best available validation backend, or returns it as-is.
  *
+ * A refusal is a `KerberosValidationError` unless the caller names the class
+ * of the document it parses (`ErrorClass`): a policy that fails its schema is
+ * a policy error, not a request error.
+ *
  * @param {unknown} value
  * @param {object} options
+ * @param {Function} [options.ErrorClass]
  * @returns {unknown}
  */
 function parseWithValidation(value, options) {
   const adapter = resolveValidationAdapter(options);
-  return adapter ? adapter.parse(value) : value;
+  if (!adapter) return value;
+  const { ErrorClass } = options;
+  if (!ErrorClass) return adapter.parse(value);
+  try {
+    return adapter.parse(value);
+  } catch (error) {
+    const refusal = toValidationError(error);
+    throw new ErrorClass(refusal.message, { cause: refusal.cause ?? refusal, details: refusal.details });
+  }
 }
 
 module.exports = {

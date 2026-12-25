@@ -1,4 +1,5 @@
 const { parseWithValidation } = require('../../validation');
+const { KerberosPolicyError } = require('../../errors.js');
 const { ResourcePolicyJsonSchemas, ResourcePolicyTypeBoxSchemas, ResourcePolicyZodSchemas } = require('../schemas');
 
 /**
@@ -11,6 +12,7 @@ const { ResourcePolicyJsonSchemas, ResourcePolicyTypeBoxSchemas, ResourcePolicyZ
 function parseResourcePolicyShape(shape, options = {}) {
   return parseWithValidation(shape, {
     ...options,
+    ErrorClass: KerberosPolicyError,
     buildJson: () => ResourcePolicyJsonSchemas.buildShape(),
     buildTypeBox: (t) => ResourcePolicyTypeBoxSchemas.buildShape(t),
     buildZod: (z) => ResourcePolicyZodSchemas.buildShape(z),

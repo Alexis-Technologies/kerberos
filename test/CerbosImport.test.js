@@ -260,10 +260,10 @@ resourcePolicy:
     });
     const dropped = importCerbosPolicies(withSchemas, { drop: ['schemas'] });
     assert.equal('schemas' in dropped.policies[0].resourcePolicy, false);
-    assert.throws(
-      () => importCerbosPolicies(withSchemas.replace('ref: cerbos:///doc.json', 'mystery: 1')),
-      /unrecognized key/,
-    );
+    assert.throws(() => importCerbosPolicies(withSchemas.replace('ref: cerbos:///doc.json', 'mystery: 1')), {
+      code: 'ALX_ERR_IMPORT_UNSUPPORTED',
+      message: /unrecognized key/,
+    });
   });
 });
 
@@ -335,12 +335,15 @@ describe('importCerbosPolicies — refuses to guess', () => {
   for (const [label, text, pattern] of rejected) {
     it(`rejects ${label}`, () => {
       const doc = text.startsWith('apiVersion') ? text : `apiVersion: api.cerbos.dev/v1\n${text}`;
-      assert.throws(() => importCerbosPolicies(doc), pattern);
+      assert.throws(() => importCerbosPolicies(doc), { code: 'ALX_ERR_IMPORT_UNSUPPORTED', message: pattern });
     });
   }
 
   it('rejects unknown drop entries', () => {
-    assert.throws(() => importCerbosPolicies({}, { drop: ['scopePermissions'] }), /not a droppable feature/);
+    assert.throws(() => importCerbosPolicies({}, { drop: ['scopePermissions'] }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      message: /not a droppable feature/,
+    });
   });
 
   it('throws KerberosImportError instances', () => {
@@ -359,7 +362,7 @@ describe('importCerbosPolicies — refuses to guess', () => {
         importCerbosPolicies(
           `resourcePolicy:\n  version: default\n  resource: doc\n  rules:\n    - actions: ['view']\n      effect: EFFECT_ALLOW\n      roles: ['USER']\n      condition:\n        match:\n          expr: globals.x == 1`,
         ),
-      /document\.resourcePolicy\.rules\[0\].*globals/,
+      { code: 'ALX_ERR_IMPORT_UNSUPPORTED', message: /document\.resourcePolicy\.rules\[0\].*globals/ },
     );
   });
 });

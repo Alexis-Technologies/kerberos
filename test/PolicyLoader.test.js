@@ -10,7 +10,6 @@ jsep.addUnaryOp('typeof');
 
 const { Kerberos, Effect, createSafeExprCodec } = require('../index.js');
 const {
-  KerberosLoaderError,
   loadPolicyFile,
   loadPolicyDirectory,
   createPolicyBundle,
@@ -92,7 +91,10 @@ describe('loadPolicyDirectory', () => {
   });
 
   it('cerbos: false treats apiVersion documents as unrecognized', () => {
-    assert.throws(() => loadPolicyDirectory(REPO, { cerbos: false }), KerberosLoaderError);
+    assert.throws(() => loadPolicyDirectory(REPO, { cerbos: false }), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      name: 'KerberosLoaderError',
+    });
   });
 
   it('recursive: false skips nested directories', () => {
@@ -101,7 +103,10 @@ describe('loadPolicyDirectory', () => {
   });
 
   it('throws on a missing directory', () => {
-    assert.throws(() => loadPolicyDirectory(path.join(REPO, 'nope')), KerberosLoaderError);
+    assert.throws(() => loadPolicyDirectory(path.join(REPO, 'nope')), {
+      code: 'ALX_ERR_LOADER_READ',
+      name: 'KerberosLoaderError',
+    });
   });
 });
 
@@ -145,14 +150,17 @@ describe('loadPolicyFile', () => {
     const dir = tempDir();
     const file = path.join(dir, 'bad.yaml');
     fs.writeFileSync(file, 'apiVersion: api.cerbos.dev/v1\nmystery: 1\n');
-    assert.throws(() => loadPolicyFile(file), /bad\.yaml.*Cerbos import failed/);
+    assert.throws(() => loadPolicyFile(file), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      message: /bad\.yaml.*Cerbos import failed/,
+    });
   });
 
   it('rejects unrecognized documents', () => {
     const dir = tempDir();
     const file = path.join(dir, 'odd.json');
     fs.writeFileSync(file, JSON.stringify({ something: 'else' }));
-    assert.throws(() => loadPolicyFile(file), /unrecognized document/);
+    assert.throws(() => loadPolicyFile(file), { code: 'ALX_ERR_LOADER_FORMAT', message: /unrecognized document/ });
   });
 });
 
@@ -205,7 +213,10 @@ describe('policy bundles', () => {
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     raw.policies.push({ rolePolicy: { role: 'SNEAKY', version: 'default', rules: [] } });
     fs.writeFileSync(file, JSON.stringify(raw));
-    assert.throws(() => loadPolicyBundle(file), /integrity check failed/);
+    assert.throws(() => loadPolicyBundle(file), {
+      code: 'ALX_ERR_BUNDLE_INTEGRITY',
+      message: /integrity check failed/,
+    });
     // verify: false opts out explicitly (and sees the tampered content).
     assert.equal(loadPolicyBundle(file, { verify: false }).policies.length, 4);
   });
@@ -213,7 +224,10 @@ describe('policy bundles', () => {
   it('rejects non-bundle JSON', () => {
     const file = path.join(tempDir(), 'not-bundle.json');
     fs.writeFileSync(file, JSON.stringify({ policies: [] }));
-    assert.throws(() => loadPolicyBundle(file), /not a Kerberos policy bundle/);
+    assert.throws(() => loadPolicyBundle(file), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      message: /not a Kerberos policy bundle/,
+    });
   });
 
   it('accepts an already-parsed bundle object', () => {
@@ -223,7 +237,7 @@ describe('policy bundles', () => {
 
   it('refuses to bundle deserialized (live) policies', () => {
     const live = loadPolicyDirectory(REPO, { codec });
-    assert.throws(() => createPolicyBundle(live), /SERIALIZED/);
+    assert.throws(() => createPolicyBundle(live), { code: 'ALX_ERR_LOADER_FORMAT', message: /SERIALIZED/ });
   });
 });
 
@@ -292,16 +306,28 @@ describe('promises API (async driver)', () => {
   });
 
   it('rejects (not throws) with typed errors on failures', async () => {
-    await assert.rejects(promises.loadPolicyDirectory(path.join(REPO, 'nope')), KerberosLoaderError);
-    await assert.rejects(promises.loadPolicyDirectory(REPO, { cerbos: false }), KerberosLoaderError);
-    await assert.rejects(promises.loadPolicyBundle(path.join(REPO, 'document.json')), /not a Kerberos policy bundle/);
+    await assert.rejects(promises.loadPolicyDirectory(path.join(REPO, 'nope')), {
+      code: 'ALX_ERR_LOADER_READ',
+      name: 'KerberosLoaderError',
+    });
+    await assert.rejects(promises.loadPolicyDirectory(REPO, { cerbos: false }), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      name: 'KerberosLoaderError',
+    });
+    await assert.rejects(promises.loadPolicyBundle(path.join(REPO, 'document.json')), {
+      code: 'ALX_ERR_LOADER_FORMAT',
+      message: /not a Kerberos policy bundle/,
+    });
 
     const file = path.join(tempDir(), 'tampered.json');
     await promises.writePolicyBundle(file, loadPolicyDirectory(REPO));
     const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
     raw.policies.push({ rolePolicy: { role: 'SNEAKY', version: 'default', rules: [] } });
     fs.writeFileSync(file, JSON.stringify(raw));
-    await assert.rejects(promises.loadPolicyBundle(file), /integrity check failed/);
+    await assert.rejects(promises.loadPolicyBundle(file), {
+      code: 'ALX_ERR_BUNDLE_INTEGRITY',
+      message: /integrity check failed/,
+    });
   });
 
   it('reports the offending file on parse errors', async () => {
@@ -326,14 +352,17 @@ describe('browser stub', () => {
       'writePolicyBundle',
       'loadPolicyBundle',
     ]) {
-      assert.throws(() => browserLoader[name](), /not available in browsers/);
+      assert.throws(() => browserLoader[name](), { code: 'ALX_ERR_LOADER_READ', message: /not available in browsers/ });
     }
   });
 
   it('the promises namespace rejects in browsers', async () => {
     const browserLoader = require('../src/loader/browser.js');
     for (const name of ['loadPolicyFile', 'loadPolicyDirectory', 'writePolicyBundle', 'loadPolicyBundle']) {
-      await assert.rejects(browserLoader.promises[name](), /not available in browsers/);
+      await assert.rejects(browserLoader.promises[name](), {
+        code: 'ALX_ERR_LOADER_READ',
+        message: /not available in browsers/,
+      });
     }
   });
 });

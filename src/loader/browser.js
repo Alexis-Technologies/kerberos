@@ -16,6 +16,7 @@ function unavailable(name) {
     throw new KerberosLoaderError(
       `${name} is not available in browsers — the /loader subpath needs a filesystem. ` +
         'Fetch a policy bundle over the network instead and deserialize its documents directly.',
+      { code: 'ALX_ERR_LOADER_READ' },
     );
   };
 }

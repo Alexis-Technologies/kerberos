@@ -41,4 +41,5 @@ expectType<Promise<LoadedPolicyBundle>>(promises.loadPolicyBundle('./bundle.json
 
 const error = new KerberosLoaderError('boom');
 expectType<'KerberosLoaderError'>(error.name);
+expectType<'ALX_ERR_LOADER_READ' | 'ALX_ERR_LOADER_FORMAT' | 'ALX_ERR_BUNDLE_INTEGRITY'>(error.code);
 expectType<string | undefined>(error.file);

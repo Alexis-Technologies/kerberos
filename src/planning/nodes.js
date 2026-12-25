@@ -25,6 +25,8 @@
  * )} PlanNode
  */
 
+const { KerberosValidationError } = require('../errors.js');
+
 /**
  * Builds a prototype-less dispatch table (same rationale as the codec's
  * interpreter tables: lookups can never resolve to inherited members and the
@@ -163,7 +165,9 @@ const OPERAND_BUILDERS = createDispatch({
  */
 function toOperand(node) {
   const build = OPERAND_BUILDERS[node.t];
-  if (!build) throw new TypeError(`Unknown plan node: ${node.t}`);
+  if (!build) {
+    throw new KerberosValidationError(`Unknown plan node: ${node.t}`, { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE' });
+  }
   return build(node);
 }
 

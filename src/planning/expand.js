@@ -12,6 +12,7 @@
  * folds the branch to FALSE, which can collapse the whole plan.
  */
 
+const { KerberosConfigError } = require('../errors.js');
 const {
   andNode,
   constNode,
@@ -85,7 +86,9 @@ async function expandNode(node, expandOne) {
  */
 async function expandRelationOperands(planResponse, lookup) {
   if (typeof lookup !== 'function') {
-    throw new TypeError('expandRelationOperands requires a lookup({ name, relation }) function');
+    throw new KerberosConfigError('expandRelationOperands requires a lookup({ name, relation }) function', {
+      code: 'ALX_ERR_INVALID_ARGUMENT',
+    });
   }
   const { filter } = planResponse;
   if (!filter?.condition) return planResponse;

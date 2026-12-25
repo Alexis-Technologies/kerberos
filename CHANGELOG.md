@@ -5,6 +5,31 @@ All notable changes to **`@alexify/kerberos`** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
+  why the call failed, so callers no longer match message text. The codes are a
+  union in the types (`KerberosErrorCode`) and a table in the documentation.
+  Error constructors take `(message, { code, cause, details })`; `details` holds
+  the issues a validation backend found.
+- **`KerberosConfigError` and `KerberosPolicyError`.** The first is thrown for
+  wrong options, event names and helper arguments and extends `TypeError`. The
+  second is thrown for malformed or duplicate policies, which used to be a bare
+  `Error` or the error of the validation library.
+
+### Changed (breaking)
+
+- **What user code throws is wrapped.** An exception of a condition or variable
+  is the `cause` of a `KerberosPolicyError` (`ALX_ERR_CONDITION_FAILED`), and a
+  failure of a custom `relations` resolver the `cause` of a
+  `KerberosRelationsError` (`ALX_ERR_RELATION_LOOKUP`).
+- **`loadPolicyFile` and `loadPolicyDirectory` throw `KerberosLoaderError`** when
+  a file cannot be read. The filesystem error moved to `cause`.
+- **Wrong options of the resolver, the loader, the importer and the codec throw
+  `KerberosConfigError`** like those of the engine.
+
 ## [4.3.0] - 2026-09-30
 
 A performance release. The work comes from the scaling measurements of the

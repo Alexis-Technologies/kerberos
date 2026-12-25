@@ -185,7 +185,7 @@ describe('lazy derived-role evaluation in the engine', () => {
   it('rejects a condition-backed definition without parentRoles even without a validation backend', () => {
     assert.throws(
       () => new DerivedRoles({ name: 'bad', definitions: [{ name: 'X', condition: { match: () => true } }] }),
-      /requires either "relation" or both "parentRoles" and "condition"/,
+      { code: 'ALX_ERR_INVALID_POLICY', message: /requires either "relation" or both "parentRoles" and "condition"/ },
     );
   });
 });

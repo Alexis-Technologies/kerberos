@@ -25,7 +25,8 @@ const {
   finishRun,
   withErrorFields,
 } = require('../lifecycle.js');
-const { KerberosCodecError, KerberosHookError, KerberosRelationsError } = require('../errors.js');
+const { KerberosCodecError, KerberosConfigError, KerberosHookError, KerberosRelationsError } = require('../errors.js');
+const { messageOf, toValidationError } = require('../error-tools.js');
 const { resolveValidationAdapter } = require('../validation');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
@@ -46,6 +47,10 @@ const DEFAULT_MAX_DEPTH = 50;
 const DEFAULT_MAX_RESULTS = 1000;
 
 const SUBJECT_WILDCARD_ID = '*';
+
+const tupleError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_TUPLE' });
+const argumentError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
+const depthError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_DEPTH' });
 
 const CACHE_KIND_RELATION = 'relation';
 
@@ -83,35 +88,33 @@ function parseDocumentEntry(raw) {
     let caveat = null;
     if (raw.caveat !== undefined && raw.caveat !== null) {
       if (typeof raw.caveat !== 'object' || typeof raw.caveat.name !== 'string') {
-        throw new KerberosRelationsError('Invalid relation document caveat — expected { name, context? }');
+        throw tupleError('Invalid relation document caveat — expected { name, context? }');
       }
       caveat = { name: raw.caveat.name, context: raw.caveat.context ?? null };
     }
     return { subject: parseSubjectRef(raw.subject), caveat };
   }
-  throw new KerberosRelationsError(
-    'Invalid relation document entry — expected a subject string or { subject, caveat? }',
-  );
+  throw tupleError('Invalid relation document entry — expected a subject string or { subject, caveat? }');
 }
 
 // 'document:readme#viewer' | { resource: 'document:readme', relation, caveat? }
 function parseReverseEntry(raw) {
   if (typeof raw === 'string') {
     const hash = raw.indexOf('#');
-    if (hash === -1) throw new KerberosRelationsError(`Invalid reverse entry "${raw}" — expected "type:id#relation"`);
+    if (hash === -1) throw tupleError(`Invalid reverse entry "${raw}" — expected "type:id#relation"`);
     return { resource: parseObjectRef(raw.slice(0, hash), 'resource'), relation: raw.slice(hash + 1), caveat: null };
   }
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     let caveat = null;
     if (raw.caveat !== undefined && raw.caveat !== null) {
       if (typeof raw.caveat !== 'object' || typeof raw.caveat.name !== 'string') {
-        throw new KerberosRelationsError('Invalid reverse entry caveat — expected { name, context? }');
+        throw tupleError('Invalid reverse entry caveat — expected { name, context? }');
       }
       caveat = { name: raw.caveat.name, context: raw.caveat.context ?? null };
     }
     return { resource: parseObjectRef(raw.resource, 'resource'), relation: raw.relation, caveat };
   }
-  throw new KerberosRelationsError('Invalid reverse entry — expected "type:id#relation" or { resource, relation }');
+  throw tupleError('Invalid reverse entry — expected "type:id#relation" or { resource, relation }');
 }
 
 const {
@@ -309,24 +312,26 @@ class RelationResolver {
 
     if (maxConcurrency !== undefined && maxConcurrency !== null) {
       if (typeof maxConcurrency !== 'number' || Number.isNaN(maxConcurrency) || maxConcurrency < 1) {
-        throw new KerberosRelationsError('Invalid maxConcurrency option — expected a number >= 1');
+        throw new KerberosConfigError('Invalid maxConcurrency option — expected a number >= 1');
       }
     }
 
     if (onTruncated !== undefined && onTruncated !== null && onTruncated !== 'ignore' && onTruncated !== 'throw') {
-      throw new KerberosRelationsError(`Invalid onTruncated option "${onTruncated}" — expected 'ignore' or 'throw'`);
+      throw new KerberosConfigError(`Invalid onTruncated option "${onTruncated}" — expected 'ignore' or 'throw'`);
     }
 
     // Same contract (and TypeError, like the engine) as the `hooks` option.
     if (hooksTimeoutMs !== undefined && hooksTimeoutMs !== null) {
       if (typeof hooksTimeoutMs !== 'number' || !Number.isFinite(hooksTimeoutMs) || hooksTimeoutMs < 0) {
-        throw new TypeError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
+        throw new KerberosConfigError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
       }
       this.#hooksTimeoutMs = hooksTimeoutMs;
     }
     if (maxListeners !== undefined && maxListeners !== null) {
       if (typeof maxListeners !== 'number' || !Number.isInteger(maxListeners) || maxListeners < 0) {
-        throw new TypeError('Invalid maxListeners option — expected a non-negative integer (0 disables the warning)');
+        throw new KerberosConfigError(
+          'Invalid maxListeners option — expected a non-negative integer (0 disables the warning)',
+        );
       }
     }
 
@@ -410,7 +415,7 @@ class RelationResolver {
     });
 
     if (tuples !== undefined && tuples !== null) {
-      if (!Array.isArray(tuples)) throw new KerberosRelationsError('"tuples" must be an array of relationship tuples');
+      if (!Array.isArray(tuples)) throw new KerberosConfigError('"tuples" must be an array of relationship tuples');
       for (const raw of tuples) this.#indexStaticTuple(raw);
     }
 
@@ -589,7 +594,7 @@ class RelationResolver {
       'RelationsCheck',
       'check',
       async (otel, run) => {
-        if (!args || typeof args !== 'object') throw new KerberosRelationsError('check requires an arguments object');
+        if (!args || typeof args !== 'object') throw argumentError('check requires an arguments object');
         const validated = this.#parseArgs(this.#checkArgsValidator, 'Invalid check arguments', args);
         const parsed = await this.#beginRun(run, validated, this.#checkArgsValidator, 'Invalid check arguments');
 
@@ -634,12 +639,12 @@ class RelationResolver {
       'RelationsList',
       'list',
       async (otel, run) => {
-        if (!args || typeof args !== 'object') throw new KerberosRelationsError('list requires an arguments object');
+        if (!args || typeof args !== 'object') throw argumentError('list requires an arguments object');
         const validated = this.#parseArgs(this.#listArgsValidator, 'Invalid list arguments', args);
         const parsed = await this.#beginRun(run, validated, this.#listArgsValidator, 'Invalid list arguments');
         const names = parsed.relations;
         if (!Array.isArray(names) || !names.length) {
-          throw new KerberosRelationsError('list requires a non-empty "relations" array');
+          throw argumentError('list requires a non-empty "relations" array');
         }
 
         const resource = this.#normalizeResource(parsed.resource);
@@ -683,7 +688,7 @@ class RelationResolver {
       'lookupSubjects',
       async (otel, run) => {
         if (!args || typeof args !== 'object') {
-          throw new KerberosRelationsError('lookupSubjects requires an arguments object');
+          throw argumentError('lookupSubjects requires an arguments object');
         }
         const validated = this.#parseArgs(this.#lookupSubjectsArgsValidator, 'Invalid lookupSubjects arguments', args);
         const parsed = await this.#beginRun(
@@ -753,7 +758,7 @@ class RelationResolver {
       'lookupResources',
       async (otel, run) => {
         if (!args || typeof args !== 'object') {
-          throw new KerberosRelationsError('lookupResources requires an arguments object');
+          throw argumentError('lookupResources requires an arguments object');
         }
         const validated = this.#parseArgs(
           this.#lookupResourcesArgsValidator,
@@ -777,6 +782,7 @@ class RelationResolver {
         if (this.#reader.enabled && !this.#reverseIndex) {
           throw new KerberosRelationsError(
             'lookupResources over cache-backed tuples requires reverseIndex: true and backend-maintained "rel:rev:<subject>" reverse documents',
+            { code: 'ALX_ERR_REVERSE_INDEX' },
           );
         }
 
@@ -960,7 +966,12 @@ class RelationResolver {
     try {
       return validator.parse(args);
     } catch (error) {
-      throw new KerberosRelationsError(`${label}: ${error.message}`, { cause: error });
+      const refusal = toValidationError(error);
+      throw new KerberosRelationsError(`${label}: ${refusal.message}`, {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        cause: refusal.cause ?? refusal,
+        details: refusal.details,
+      });
     }
   }
 
@@ -970,7 +981,7 @@ class RelationResolver {
   #checkedObjectRef(ref, label) {
     if (!this.#validKinds.has(ref.type)) {
       if (RESERVED_REF_CHARS.test(ref.type)) {
-        throw new KerberosRelationsError(
+        throw argumentError(
           `Invalid ${label} kind "${ref.type}" — kinds must not contain whitespace, ":", "#", "@", "*" or "|"`,
         );
       }
@@ -978,7 +989,7 @@ class RelationResolver {
     }
     const id = ref.id;
     if (id.indexOf(':') !== -1 || id.indexOf('#') !== -1) {
-      throw new KerberosRelationsError(`Invalid ${label} id "${id}" — ids must not contain ":" or "#"`);
+      throw argumentError(`Invalid ${label} id "${id}" — ids must not contain ":" or "#"`);
     }
     return ref;
   }
@@ -996,7 +1007,7 @@ class RelationResolver {
         return this.#checkedObjectRef({ type: input.type, id: input.id }, 'resource');
       }
     }
-    throw new KerberosRelationsError('A resource is required — pass a "type:id" string or a { kind, id } object');
+    throw argumentError('A resource is required — pass a "type:id" string or a { kind, id } object');
   }
 
   #normalizeSubject(args) {
@@ -1009,17 +1020,17 @@ class RelationResolver {
         // ambiguous, and a literal '*' id would silently match wildcard
         // tuples — reject instead of guessing.
         if (id === SUBJECT_WILDCARD_ID || id.indexOf(':') !== -1 || id.indexOf('#') !== -1) {
-          throw new KerberosRelationsError(`Invalid principal id "${id}" — ids must not be "*" or contain ":" / "#"`);
+          throw argumentError(`Invalid principal id "${id}" — ids must not be "*" or contain ":" / "#"`);
         }
         return { type: this.#subjectType, id, relation: null };
       }
     }
-    throw new KerberosRelationsError('A subject is required — pass a "subject" string or a "principal" object');
+    throw argumentError('A subject is required — pass a "subject" string or a "principal" object');
   }
 
   #assertCheckable(resourceType, name, label) {
     if (!this.#schema.isCheckable(resourceType, name)) {
-      throw new KerberosRelationsError(`${label}: "${name}" is not a relation or permission of "${resourceType}"`);
+      throw argumentError(`${label}: "${name}" is not a relation or permission of "${resourceType}"`);
     }
   }
 
@@ -1033,6 +1044,7 @@ class RelationResolver {
     throw new KerberosRelationsError(
       `${label}: result truncated to maxResults=${this.#limits.maxResults} (found ${totalCount}); ` +
         'raise maxResults or handle truncation explicitly',
+      { code: 'ALX_ERR_RELATION_TRUNCATED' },
     );
   }
 
@@ -1137,12 +1149,10 @@ class RelationResolver {
     const tuple = parseTuple(raw);
     const admission = this.#schema.getRelationAdmission(tuple.resource.type, tuple.relation);
     if (!admission) {
-      throw new KerberosRelationsError(
-        `Invalid tuple — "${tuple.relation}" is not a relation of "${tuple.resource.type}"`,
-      );
+      throw tupleError(`Invalid tuple — "${tuple.relation}" is not a relation of "${tuple.resource.type}"`);
     }
     if (!admission.has(subjectAdmissionKey(tuple.subject, tuple.caveat))) {
-      throw new KerberosRelationsError(
+      throw tupleError(
         `Invalid tuple — subject "${subjectToString(tuple.subject)}"${tuple.caveat ? ` with caveat "${tuple.caveat.name}"` : ''} is not allowed on "${tuple.resource.type}#${tuple.relation}"`,
       );
     }
@@ -1202,7 +1212,7 @@ class RelationResolver {
     try {
       const doc = typeof value === 'string' ? JSON.parse(value) : value;
       if (!Array.isArray(doc)) {
-        throw new KerberosRelationsError('relation document must be a JSON array of subject entries');
+        throw tupleError('relation document must be a JSON array of subject entries');
       }
       const admission = this.#schema.getRelationAdmission(type, relation);
       const entries = [];
@@ -1298,7 +1308,7 @@ class RelationResolver {
     try {
       const doc = typeof value === 'string' ? JSON.parse(value) : value;
       if (!Array.isArray(doc)) {
-        throw new KerberosRelationsError('reverse document must be a JSON array of entries');
+        throw tupleError('reverse document must be a JSON array of entries');
       }
       const entries = staticEntries.length ? [] : null;
       const parsed = [];
@@ -1373,7 +1383,8 @@ class RelationResolver {
         { event: 'Relations.caveatError', caveat: caveat.name, errorMessage: error.message },
         `Kerberos.js relations: caveat "${caveat.name}" threw during evaluation`,
       );
-      throw new KerberosRelationsError(`Caveat "${caveat.name}" threw during evaluation: ${error.message}`, {
+      throw new KerberosRelationsError(`Caveat "${caveat.name}" threw during evaluation: ${messageOf(error)}`, {
+        code: 'ALX_ERR_CAVEAT_FAILED',
         cause: error,
       });
     }
@@ -1435,7 +1446,7 @@ class RelationResolver {
   // about to wait for this subproblem.
   async #checkInternal(resource, name, subject, session, depth, frame) {
     if (depth <= 0) {
-      throw new KerberosRelationsError(
+      throw depthError(
         `Relation check exceeded the maximum depth of ${this.#limits.maxDepth} — the relationship graph is recursive or too deep`,
       );
     }
@@ -1595,7 +1606,7 @@ class RelationResolver {
 
   async #lookupResourcesInternal(subject, type, name, session, depth) {
     if (depth <= 0) {
-      throw new KerberosRelationsError(
+      throw depthError(
         `Relation lookup exceeded the maximum depth of ${this.#limits.maxDepth} — the relationship graph is recursive or too deep`,
       );
     }
@@ -1758,7 +1769,7 @@ class RelationResolver {
 
   async #collectSubjectsInternal(resource, name, session, depth) {
     if (depth <= 0) {
-      throw new KerberosRelationsError(
+      throw depthError(
         `Relation lookup exceeded the maximum depth of ${this.#limits.maxDepth} — the relationship graph is recursive or too deep`,
       );
     }
@@ -1786,10 +1797,10 @@ class RelationResolver {
 function resolveName(args, label) {
   const relation = args.relation ?? args.permission;
   if (typeof relation !== 'string' || !relation.length) {
-    throw new KerberosRelationsError(`${label} requires a "relation" or "permission" name`);
+    throw argumentError(`${label} requires a "relation" or "permission" name`);
   }
   if (args.relation != null && args.permission != null && args.relation !== args.permission) {
-    throw new KerberosRelationsError(`${label} received both "relation" and "permission" with different values`);
+    throw argumentError(`${label} received both "relation" and "permission" with different values`);
   }
   return relation;
 }

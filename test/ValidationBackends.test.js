@@ -37,19 +37,25 @@ describe('Validation backends', () => {
   it('should validate Constants with Ajv JSON Schema support', () => {
     const ajv = createAjv();
 
-    assert.throws(() => {
-      // oxlint-disable-next-line no-new
-      new Constants(42, { ajv });
-    });
+    assert.throws(
+      () => {
+        // oxlint-disable-next-line no-new
+        new Constants(42, { ajv });
+      },
+      { code: 'ALX_ERR_INVALID_POLICY' },
+    );
   });
 
   it('should validate Conditions with TypeBox and Ajv support', () => {
     const ajv = createAjv();
 
-    assert.throws(() => {
-      // oxlint-disable-next-line no-new
-      new Conditions({ match: 42 }, { ajv, typebox: Type });
-    });
+    assert.throws(
+      () => {
+        // oxlint-disable-next-line no-new
+        new Conditions({ match: 42 }, { ajv, typebox: Type });
+      },
+      { code: 'ALX_ERR_INVALID_POLICY' },
+    );
   });
 
   it('should expose JSON Schema builders that work with Ajv adapters', () => {
@@ -66,11 +72,14 @@ describe('Validation backends', () => {
       });
     });
 
-    assert.throws(() => {
-      validator.parse({
-        principal: principalsPolicy.sally,
-      });
-    });
+    assert.throws(
+      () => {
+        validator.parse({
+          principal: principalsPolicy.sally,
+        });
+      },
+      { code: 'ALX_ERR_VALIDATION' },
+    );
   });
 
   it('should build Kerberos argument schemas for JSON Schema and TypeBox', () => {

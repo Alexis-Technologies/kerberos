@@ -597,16 +597,22 @@ kerberos.on('decision', ({ callId, resource, actions }) => metrics.record(callId
 
 ### Errors
 
-All error classes are exported from the main entry. Evaluation-phase errors follow the [`onError`](#options) option; `KerberosValidationError` always throws.
+Evaluation-phase errors follow the [`onError`](#options) option; `KerberosValidationError` always throws.
 
-| Class | Thrown when |
-| ----- | ----------- |
-| `KerberosValidationError` | Malformed method arguments or request shapes (always propagates — a programming error, not a deny). |
-| `KerberosCacheError` | A transient `cache.get` failure persists after the [`cacheRetry`](#options) attempts. |
-| `KerberosCodecError` | A cached policy/tuple document is corrupt or fails to deserialize (for policies it is logged and counts as a miss; for ReBAC tuple documents it throws — see [Dynamic tuples](#dynamic-tuples-cache-backed)). |
-| `KerberosExprError` | A `{ $expr }` string uses a construct outside the [safe allowlist](#allowed-safe-builtins), exceeds codec limits, or fails to parse. |
-| `KerberosRelationsError` | The built-in ReBAC resolver hits `maxDepth`, a throwing caveat, or invalid relation data. |
-| `KerberosHookError` | A lifecycle hook threw, exceeded `hooksTimeoutMs` (`timedOut: true`) or returned an invalid replacement — `hook` names it, `cause` is the original error. Follows `onError` in the engine, always propagates from the resolver; see [Hooks & events](#error-contract). |
+| Class | Thrown for | Exported from |
+| ----- | ---------- | ------------- |
+| `KerberosConfigError` | A wrong option, event name, listener or helper argument. Extends `TypeError`. | main entry |
+| `KerberosPolicyError` | A policy or derived-roles document the engine refuses, or a condition of one that threw. | main entry |
+| `KerberosValidationError` | Malformed method arguments (always propagates — a programming error, not a deny). | main entry |
+| `KerberosCacheError` | A `cache.get` failure that persists after the [`cacheRetry`](#options) attempts. | main entry |
+| `KerberosCodecError` | A cached policy or tuple document that is corrupt or fails to deserialize (see [Dynamic tuples](#dynamic-tuples-cache-backed)). | main entry |
+| `KerberosExprError` | A `{ $expr }` string outside the [safe allowlist](#allowed-safe-builtins), over a codec limit or not parseable. | main entry |
+| `KerberosRelationsError` | An invalid relation schema or tuple, a guard hit while resolving, or a resolver that did not answer. | main entry |
+| `KerberosHookError` | A lifecycle hook that threw, exceeded `hooksTimeoutMs` (`timedOut: true`) or returned an invalid replacement. `hook` names it. Follows `onError` in the engine, always propagates from the resolver; see [Hooks & events](#error-contract). | main entry |
+| `KerberosImportError` | A Cerbos document the importer cannot translate. `line` is set for YAML. | `/cerbos` |
+| `KerberosLoaderError` | A policy file or bundle that cannot be read or trusted. `file` names it. | `/loader` |
+
+Every error carries a `code` that starts with `ALX_ERR_`. Branch on `error.code`, never on the message: codes are part of the API. `cause` is what failed underneath, so a missing policy file is `error.cause.code === 'ENOENT'`, and `details` holds the issues a validation backend found. [All codes](https://kerberosjs.vercel.app/api/errors#codes).
 
 ### Exports
 
@@ -620,7 +626,7 @@ All error classes are exported from the main entry. Evaluation-phase errors foll
 | `PlanKind` | `{ AlwaysAllowed, AlwaysDenied, Conditional }` — [query plan](#query-plans-planresources) filter kinds. |
 | `expandRelationOperands` | Materializes ReBAC `relation` operands of a [query plan](#query-plans-planresources) into id filters. |
 | `toCerbosQueryPlan` | Converts a plan to the `@cerbos/core` SDK shape for the [official Cerbos ORM adapters](#using-the-official-cerbos-orm-adapters). |
-| `KerberosValidationError`, `KerberosCacheError`, `KerberosCodecError`, `KerberosExprError`, `KerberosRelationsError`, `KerberosHookError` | Typed [error classes](#errors). |
+| `KerberosConfigError`, `KerberosPolicyError`, `KerberosValidationError`, `KerberosCacheError`, `KerberosCodecError`, `KerberosExprError`, `KerberosRelationsError`, `KerberosHookError` | Typed [error classes](#errors). |
 | `registerAjvKeywords`, `createAjvAdapter` | [Validation](#schema-validation) helpers. |
 | `resolveValidationAdapter`, `toValidationAdapter`, `parseWithValidation` | Backend dispatch used by every DSL module — pick an adapter (explicit → Zod → TypeBox+Ajv → JSON Schema+Ajv → passthrough) and parse with it. |
 | `createCacheReader` | Wraps any `get(key)` store as the engine's read-only [policy fallback layer](#caching--storing-policies). |
@@ -2203,7 +2209,7 @@ kerberos
   .on('cache:error', ({ key, errorName }) => alerts.notify(`policy cache read failed: ${key} (${errorName})`));
 ```
 
-`on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `TypeError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
+`on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `KerberosConfigError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
 
 | Event | Payload | When |
 | ----- | ------- | ---- |

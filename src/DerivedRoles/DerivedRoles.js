@@ -2,6 +2,7 @@ const { parseDerivedRolesShape } = require('./validation');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
 const { Conditions } = require('../Conditions');
+const { KerberosPolicyError } = require('../errors.js');
 const { compileMatcher } = require('../matching.js');
 const { parseConstants, parseVariables } = require('../policyParsers.js');
 
@@ -61,12 +62,14 @@ class DerivedRoles {
         // parentRoles become optional gates). Enforced here so the invariant
         // holds even without a validation backend.
         if (!def.condition && !def.relation) {
-          throw new Error(`Derived role definition "${def.name}" must declare a "condition" or a "relation"`);
+          throw new KerberosPolicyError(
+            `Derived role definition "${def.name}" must declare a "condition" or a "relation"`,
+          );
         }
         // Same rule as every validation backend: a condition-backed
         // definition is gated on its parent roles, so they are required.
         if (!def.relation && !(Array.isArray(def.parentRoles) && def.parentRoles.length)) {
-          throw new Error(
+          throw new KerberosPolicyError(
             `Derived role definition "${def.name}" requires either "relation" or both "parentRoles" and "condition"`,
           );
         }

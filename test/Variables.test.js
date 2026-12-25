@@ -71,9 +71,12 @@ describe('Variables', () => {
   });
 
   it('should throw an error with an invalid schema if zod is provided', () => {
-    assert.throws(() => {
-      // oxlint-disable-next-line no-new
-      new Variables({ invalidKey: 'invalidValue' }, { z });
-    });
+    assert.throws(
+      () => {
+        // oxlint-disable-next-line no-new
+        new Variables({ invalidKey: 'invalidValue' }, { z });
+      },
+      { code: 'ALX_ERR_INVALID_POLICY' },
+    );
   });
 });

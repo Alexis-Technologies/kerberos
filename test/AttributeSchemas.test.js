@@ -3,7 +3,7 @@ const { strict: assert } = require('node:assert');
 const Ajv = require('ajv');
 const { z } = require('zod');
 
-const { Kerberos, Effect, KerberosValidationError } = require('../index.js');
+const { Kerberos, Effect } = require('../index.js');
 
 // Attribute schema enforcement — Cerbos `schemas` parity: policies declare
 // principalSchema/resourceSchema refs, the engine's `schemas` option maps the
@@ -329,10 +329,10 @@ describe('attribute schemas — definition kinds and configuration errors', () =
   });
 
   it('a JSON Schema definition without ajv throws at construction', () => {
-    assert.throws(
-      () => new Kerberos([], [], { schemas: { definitions: { 'x.json': { type: 'object' } } } }),
-      KerberosValidationError,
-    );
+    assert.throws(() => new Kerberos([], [], { schemas: { definitions: { 'x.json': { type: 'object' } } } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 
   it('a policy referencing an undefined schema throws (always, regardless of onError)', async () => {
@@ -350,14 +350,17 @@ describe('attribute schemas — definition kinds and configuration errors', () =
       [],
       { onError: 'deny', schemas: { definitions: {} } },
     );
-    await assert.rejects(
-      engine.isAllowed({ principal: goodPrincipal, resource: goodResource, action: 'view' }),
-      KerberosValidationError,
-    );
+    await assert.rejects(engine.isAllowed({ principal: goodPrincipal, resource: goodResource, action: 'view' }), {
+      code: 'ALX_ERR_SCHEMA_NOT_FOUND',
+      name: 'KerberosValidationError',
+    });
   });
 
   it('rejects invalid enforcement levels', () => {
-    assert.throws(() => new Kerberos([], [], { schemas: { enforcement: 'maybe', definitions: {} } }), TypeError);
+    assert.throws(() => new Kerberos([], [], { schemas: { enforcement: 'maybe', definitions: {} } }), {
+      code: 'ALX_ERR_INVALID_OPTION',
+      name: 'KerberosConfigError',
+    });
   });
 
   it('rejects malformed schemas blocks in policies', () => {
@@ -377,7 +380,7 @@ describe('attribute schemas — definition kinds and configuration errors', () =
           [],
           { z },
         ),
-      /ref/,
+      { code: 'ALX_ERR_INVALID_POLICY', message: /ref/ },
     );
   });
 });

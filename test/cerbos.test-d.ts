@@ -30,4 +30,5 @@ expectError(importCerbosPolicies('text', { drop: ['scopePermissions'] }));
 
 const error = new KerberosImportError('boom');
 expectType<'KerberosImportError'>(error.name);
+expectType<'ALX_ERR_IMPORT_SYNTAX' | 'ALX_ERR_IMPORT_UNSUPPORTED'>(error.code);
 expectType<number | undefined>(error.line);

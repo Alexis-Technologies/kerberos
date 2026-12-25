@@ -1,4 +1,5 @@
 const { parseWithValidation } = require('../../validation');
+const { KerberosPolicyError } = require('../../errors.js');
 const { ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = require('../schemas');
 
 /**
@@ -11,6 +12,7 @@ const { ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = r
 function parseConstantsShape(shape, options = {}) {
   return parseWithValidation(shape, {
     ...options,
+    ErrorClass: KerberosPolicyError,
     buildJson: () => ConstantsJsonSchemas.buildShape(),
     buildTypeBox: (t) => ConstantsTypeBoxSchemas.buildShape(t),
     buildZod: (z) => ConstantsZodSchemas.buildShape(z),

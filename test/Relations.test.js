@@ -107,21 +107,25 @@ describe('RelationSchema', () => {
               doc: { relations: { view: ['user'] }, permissions: { view: 'view' } },
             }),
           ),
-        (error) => error instanceof KerberosRelationsError && /both a relation and a permission/.test(error.message),
+        {
+          code: 'ALX_ERR_RELATION_SCHEMA',
+          name: 'KerberosRelationsError',
+          message: /both a relation and a permission/,
+        },
       );
     });
 
     it('throws on a subject type referencing an unknown definition', () => {
-      assert.throws(
-        () => new RelationSchema(withDefinitions({ doc: { relations: { viewer: ['ghost'] } } })),
-        /unknown definition "ghost"/,
-      );
+      assert.throws(() => new RelationSchema(withDefinitions({ doc: { relations: { viewer: ['ghost'] } } })), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /unknown definition "ghost"/,
+      });
     });
 
     it('throws on an unknown subject relation', () => {
       assert.throws(
         () => new RelationSchema(withDefinitions({ user: {}, doc: { relations: { viewer: ['user#member'] } } })),
-        /unknown subject relation "user#member"/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /unknown subject relation "user#member"/ },
       );
     });
 
@@ -131,15 +135,15 @@ describe('RelationSchema', () => {
           new RelationSchema(
             withDefinitions({ user: {}, doc: { relations: { viewer: [{ type: 'user', caveat: 'ghost' }] } } }),
           ),
-        /unknown caveat "ghost"/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /unknown caveat "ghost"/ },
       );
     });
 
     it('throws on a permission referencing an unknown name', () => {
-      assert.throws(
-        () => new RelationSchema(withDefinitions({ user: {}, doc: { permissions: { view: 'ghost' } } })),
-        /unknown relation or permission "ghost"/,
-      );
+      assert.throws(() => new RelationSchema(withDefinitions({ user: {}, doc: { permissions: { view: 'ghost' } } })), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /unknown relation or permission "ghost"/,
+      });
     });
 
     it('throws on an arrow via a permission instead of a relation', () => {
@@ -158,7 +162,7 @@ describe('RelationSchema', () => {
               },
             }),
           ),
-        /arrow "via" must reference a relation/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /arrow "via" must reference a relation/ },
       );
     });
 
@@ -175,7 +179,7 @@ describe('RelationSchema', () => {
               },
             }),
           ),
-        /no wildcards or subject relations/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /no wildcards or subject relations/ },
       );
     });
 
@@ -192,7 +196,7 @@ describe('RelationSchema', () => {
               },
             }),
           ),
-        /no wildcards or subject relations/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /no wildcards or subject relations/ },
       );
     });
 
@@ -209,7 +213,7 @@ describe('RelationSchema', () => {
               },
             }),
           ),
-        /arrow target "view" does not exist on "folder"/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /arrow target "view" does not exist on "folder"/ },
       );
     });
 
@@ -222,38 +226,50 @@ describe('RelationSchema', () => {
               doc: { relations: { a: ['user'], b: ['user'] }, permissions: { p: { anyOf: ['a'], allOf: ['b'] } } },
             }),
           ),
-        /exactly one of "via", "anyOf", "allOf" or "exclude"/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /exactly one of "via", "anyOf", "allOf" or "exclude"/ },
       );
     });
 
     it('throws on an empty operator array', () => {
       assert.throws(
         () => new RelationSchema(withDefinitions({ user: {}, doc: { permissions: { p: { anyOf: [] } } } })),
-        /"anyOf" must be a non-empty array/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /"anyOf" must be a non-empty array/ },
       );
     });
 
     it('throws on reserved characters in names', () => {
-      assert.throws(() => new RelationSchema(withDefinitions({ 'doc:x': {} })), /Invalid definition name/);
+      assert.throws(() => new RelationSchema(withDefinitions({ 'doc:x': {} })), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /Invalid definition name/,
+      });
       assert.throws(
         () => new RelationSchema(withDefinitions({ user: {}, doc: { relations: { 'vie#w': ['user'] } } })),
-        /Invalid relation name/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /Invalid relation name/ },
       );
     });
 
     it('throws on an empty definitions object', () => {
-      assert.throws(() => new RelationSchema(withDefinitions({})), /at least one definition/);
-      assert.throws(() => new RelationSchema({ relationSchema: {} }), /definitions must be a non-empty object/);
-      assert.throws(() => new RelationSchema({}), /must define a "relationSchema" object/);
+      assert.throws(() => new RelationSchema(withDefinitions({})), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /at least one definition/,
+      });
+      assert.throws(() => new RelationSchema({ relationSchema: {} }), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /definitions must be a non-empty object/,
+      });
+      assert.throws(() => new RelationSchema({}), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /must define a "relationSchema" object/,
+      });
     });
   });
 
   describe('caveats', () => {
     it('throws when a caveat has no match', () => {
-      assert.throws(
-        () => new RelationSchema({ relationSchema: { caveats: { c: {} }, definitions: { user: {} } } }),
-        /Caveat "c" must define a "match" condition/,
-      );
+      assert.throws(() => new RelationSchema({ relationSchema: { caveats: { c: {} }, definitions: { user: {} } } }), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /Caveat "c" must define a "match" condition/,
+      });
     });
 
     it('throws when an { $expr } caveat is used without a codec', () => {
@@ -265,7 +281,7 @@ describe('RelationSchema', () => {
               definitions: { user: {} },
             },
           }),
-        /provide a codec/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /provide a codec/ },
       );
     });
 
@@ -301,7 +317,7 @@ describe('RelationSchema', () => {
             },
             { codec },
           ),
-        (error) => error instanceof KerberosRelationsError && /Failed to compile caveat "bad"/.test(error.message),
+        { code: 'ALX_ERR_RELATION_SCHEMA', name: 'KerberosRelationsError', message: /Failed to compile caveat "bad"/ },
       );
     });
   });
@@ -309,18 +325,33 @@ describe('RelationSchema', () => {
   describe('reference parsing', () => {
     it('parses object refs', () => {
       assert.deepEqual(parseObjectRef('document:readme'), { type: 'document', id: 'readme' });
-      assert.throws(() => parseObjectRef('document'), /expected "type:id"/);
-      assert.throws(() => parseObjectRef(':x'), /expected "type:id"/);
-      assert.throws(() => parseObjectRef('document:'), /expected "type:id"/);
-      assert.throws(() => parseObjectRef(42), /expected a "type:id" string/);
+      assert.throws(() => parseObjectRef('document'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /expected "type:id"/,
+      });
+      assert.throws(() => parseObjectRef(':x'), { code: 'ALX_ERR_RELATION_TUPLE', message: /expected "type:id"/ });
+      assert.throws(() => parseObjectRef('document:'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /expected "type:id"/,
+      });
+      assert.throws(() => parseObjectRef(42), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /expected a "type:id" string/,
+      });
     });
 
     it('parses subject refs including wildcards and usersets', () => {
       assert.deepEqual(parseSubjectRef('user:emilia'), { type: 'user', id: 'emilia', relation: null });
       assert.deepEqual(parseSubjectRef('user:*'), { type: 'user', id: '*', relation: null });
       assert.deepEqual(parseSubjectRef('group:eng#member'), { type: 'group', id: 'eng', relation: 'member' });
-      assert.throws(() => parseSubjectRef('group:eng#'), /empty subject relation/);
-      assert.throws(() => parseSubjectRef('user:*#member'), /wildcard subject cannot have a relation/);
+      assert.throws(() => parseSubjectRef('group:eng#'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /empty subject relation/,
+      });
+      assert.throws(() => parseSubjectRef('user:*#member'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /wildcard subject cannot have a relation/,
+      });
     });
 
     it('parses canonical tuple strings', () => {
@@ -343,8 +374,14 @@ describe('RelationSchema', () => {
         relation: null,
       });
 
-      assert.throws(() => parseTuple('document:readme#viewer'), /Invalid tuple/);
-      assert.throws(() => parseTuple('document:readme@user:emilia'), /Invalid tuple/);
+      assert.throws(() => parseTuple('document:readme#viewer'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /Invalid tuple/,
+      });
+      assert.throws(() => parseTuple('document:readme@user:emilia'), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /Invalid tuple/,
+      });
     });
 
     it('parses object tuples with caveats', () => {
@@ -365,9 +402,9 @@ describe('RelationSchema', () => {
 
       assert.throws(
         () => parseTuple({ resource: 'document:readme', relation: 'editor', subject: 'user:bob', caveat: 'x' }),
-        /Invalid tuple caveat/,
+        { code: 'ALX_ERR_RELATION_TUPLE', message: /Invalid tuple caveat/ },
       );
-      assert.throws(() => parseTuple(null), /Invalid tuple/);
+      assert.throws(() => parseTuple(null), { code: 'ALX_ERR_RELATION_TUPLE', message: /Invalid tuple/ });
     });
   });
 
@@ -379,7 +416,9 @@ describe('RelationSchema', () => {
 
     it('rejects a malformed schema with Zod', () => {
       const { z } = require('zod');
-      assert.throws(() => new RelationSchema({ relationSchema: { definitions: 'nope' } }, { z }));
+      assert.throws(() => new RelationSchema({ relationSchema: { definitions: 'nope' } }, { z }), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+      });
     });
 
     it('accepts the example schema with JSON Schema + Ajv', () => {
@@ -559,20 +598,20 @@ describe('RelationResolver', () => {
     it('throws for unknown permissions and unknown resource types', async () => {
       await assert.rejects(
         () => relations.check({ resource: 'document:readme', permission: 'ghost', subject: 'user:olga' }),
-        (error) => error instanceof KerberosRelationsError && /not a relation or permission/.test(error.message),
+        { code: 'ALX_ERR_INVALID_ARGUMENT', name: 'KerberosRelationsError', message: /not a relation or permission/ },
       );
-      await assert.rejects(
-        () => relations.check({ resource: 'widget:w1', permission: 'view', subject: 'user:olga' }),
-        /not a relation or permission of "widget"/,
-      );
-      await assert.rejects(
-        () => relations.check({ resource: 'document:readme', subject: 'user:olga' }),
-        /requires a "relation" or "permission"/,
-      );
-      await assert.rejects(
-        () => relations.check({ resource: 'document:readme', permission: 'view' }),
-        /A subject is required/,
-      );
+      await assert.rejects(() => relations.check({ resource: 'widget:w1', permission: 'view', subject: 'user:olga' }), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        message: /not a relation or permission of "widget"/,
+      });
+      await assert.rejects(() => relations.check({ resource: 'document:readme', subject: 'user:olga' }), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        message: /requires a "relation" or "permission"/,
+      });
+      await assert.rejects(() => relations.check({ resource: 'document:readme', permission: 'view' }), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        message: /A subject is required/,
+      });
     });
   });
 
@@ -637,10 +676,11 @@ describe('RelationResolver', () => {
         tuples: [{ resource: 'doc:d1', relation: 'viewer', subject: 'user:u1', caveat: { name: 'boom' } }],
       });
 
-      await assert.rejects(
-        () => throwing.check({ resource: 'doc:d1', relation: 'viewer', subject: 'user:u1' }),
-        (error) => error instanceof KerberosRelationsError && /Caveat "boom" threw/.test(error.message),
-      );
+      await assert.rejects(() => throwing.check({ resource: 'doc:d1', relation: 'viewer', subject: 'user:u1' }), {
+        code: 'ALX_ERR_CAVEAT_FAILED',
+        name: 'KerberosRelationsError',
+        message: /Caveat "boom" threw/,
+      });
     });
   });
 
@@ -652,43 +692,47 @@ describe('RelationResolver', () => {
         maxDepth: 5,
       });
 
-      await assert.rejects(
-        () => relations.check({ resource: 'group:a', relation: 'member', subject: 'user:ghost' }),
-        (error) => error instanceof KerberosRelationsError && /maximum depth of 5/.test(error.message),
-      );
+      await assert.rejects(() => relations.check({ resource: 'group:a', relation: 'member', subject: 'user:ghost' }), {
+        code: 'ALX_ERR_RELATION_DEPTH',
+        name: 'KerberosRelationsError',
+        message: /maximum depth of 5/,
+      });
     });
   });
 
   describe('static tuple validation', () => {
     it('rejects tuples on unknown relations', () => {
-      assert.throws(
-        () => buildResolver({ tuples: ['document:d#ghost@user:u'] }),
-        /"ghost" is not a relation of "document"/,
-      );
+      assert.throws(() => buildResolver({ tuples: ['document:d#ghost@user:u'] }), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /"ghost" is not a relation of "document"/,
+      });
     });
 
     it('rejects subjects the schema does not admit', () => {
       // owner admits only plain users.
-      assert.throws(
-        () => buildResolver({ tuples: ['document:d#owner@group:eng#member'] }),
-        /not allowed on "document#owner"/,
-      );
-      assert.throws(
-        () => buildResolver({ tuples: ['document:d#viewer@folder:f'] }),
-        /not allowed on "document#viewer"/,
-      );
+      assert.throws(() => buildResolver({ tuples: ['document:d#owner@group:eng#member'] }), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /not allowed on "document#owner"/,
+      });
+      assert.throws(() => buildResolver({ tuples: ['document:d#viewer@folder:f'] }), {
+        code: 'ALX_ERR_RELATION_TUPLE',
+        message: /not allowed on "document#viewer"/,
+      });
       // A caveat is only admitted where the schema declares it.
       assert.throws(
         () =>
           buildResolver({
             tuples: [{ resource: 'document:d', relation: 'owner', subject: 'user:u', caveat: { name: 'valid_ip' } }],
           }),
-        /not allowed on "document#owner"/,
+        { code: 'ALX_ERR_RELATION_TUPLE', message: /not allowed on "document#owner"/ },
       );
     });
 
     it('rejects a non-array tuples option', () => {
-      assert.throws(() => buildResolver({ tuples: 'document:d#owner@user:u' }), /"tuples" must be an array/);
+      assert.throws(() => buildResolver({ tuples: 'document:d#owner@user:u' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        message: /"tuples" must be an array/,
+      });
     });
   });
 
@@ -764,7 +808,6 @@ describe('RelationResolver', () => {
       // "Corrupt = empty" would silently widen access in exclusion subtract
       // positions; a data error is never read as an answer. Absence (miss)
       // still resolves as empty.
-      const { KerberosCodecError } = require('../src/index.js');
       const errors = [];
       const cache = buildCache({
         'rel:document:bad:viewer': { nope: true },
@@ -777,18 +820,17 @@ describe('RelationResolver', () => {
 
       await assert.rejects(
         () => relations.check({ resource: 'document:bad', permission: 'view', subject: 'user:carl' }),
-        (error) => error instanceof KerberosCodecError && /Corrupt relation document/.test(error.message),
+        { code: 'ALX_ERR_CORRUPT_DOCUMENT', name: 'KerberosCodecError', message: /Corrupt relation document/ },
       );
       // One unparseable entry poisons the whole document deterministically.
       await assert.rejects(
         () => relations.check({ resource: 'document:partial', permission: 'view', subject: 'user:ok' }),
-        (error) => error instanceof KerberosCodecError,
+        { code: 'ALX_ERR_CORRUPT_DOCUMENT', name: 'KerberosCodecError' },
       );
       assert.equal(errors.filter((entry) => entry.event === 'Relations.corruptDocument').length, 2);
     });
 
     it('propagates transient cache failures as KerberosCacheError', async () => {
-      const { KerberosCacheError } = require('../src/index.js');
       const relations = buildResolver({
         cache: {
           async get() {
@@ -800,7 +842,7 @@ describe('RelationResolver', () => {
 
       await assert.rejects(
         () => relations.check({ resource: 'document:cached', permission: 'view', subject: 'user:carl' }),
-        (error) => error instanceof KerberosCacheError,
+        { code: 'ALX_ERR_CACHE_READ', name: 'KerberosCacheError' },
       );
     });
 
@@ -808,7 +850,6 @@ describe('RelationResolver', () => {
       // A rejected singleflight promise must not stay poisoned in a shared
       // memo: the README invites callers to reuse one memo across calls, and a
       // single transient backend blip would otherwise re-throw forever.
-      const { KerberosCacheError } = require('../src/index.js');
       let failures = 1;
       const cache = {
         async get(key) {
@@ -824,7 +865,7 @@ describe('RelationResolver', () => {
 
       await assert.rejects(
         () => relations.check({ resource: 'document:flaky', permission: 'view', subject: 'user:carl' }, { memo }),
-        (error) => error instanceof KerberosCacheError,
+        { code: 'ALX_ERR_CACHE_READ', name: 'KerberosCacheError' },
       );
       // Same shared memo after the backend recovered: the read retries and succeeds.
       assert.equal(
@@ -889,13 +930,13 @@ describe('RelationResolver', () => {
     });
 
     it('validates list arguments', async () => {
-      await assert.rejects(
-        () => relations.list({ resource: 'document:readme', subject: 'user:olga' }),
-        /non-empty "relations" array/,
-      );
+      await assert.rejects(() => relations.list({ resource: 'document:readme', subject: 'user:olga' }), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        message: /non-empty "relations" array/,
+      });
       await assert.rejects(
         () => relations.list({ resource: 'document:readme', subject: 'user:olga', relations: ['ghost'] }),
-        /not a relation or permission/,
+        { code: 'ALX_ERR_INVALID_ARGUMENT', message: /not a relation or permission/ },
       );
     });
   });
@@ -1040,12 +1081,13 @@ describe('RelationResolver', () => {
       const strict = buildResolver({ maxResults: 1, onTruncated: 'throw' });
       await assert.rejects(
         () => strict.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
-        (error) => error instanceof KerberosRelationsError && /truncated to maxResults=1/.test(error.message),
+        { code: 'ALX_ERR_RELATION_TRUNCATED', name: 'KerberosRelationsError', message: /truncated to maxResults=1/ },
       );
-      await assert.rejects(
-        () => strict.lookupSubjects({ resource: 'document:readme', permission: 'view' }),
-        (error) => error instanceof KerberosRelationsError && /lookupSubjects: result truncated/.test(error.message),
-      );
+      await assert.rejects(() => strict.lookupSubjects({ resource: 'document:readme', permission: 'view' }), {
+        code: 'ALX_ERR_RELATION_TRUNCATED',
+        name: 'KerberosRelationsError',
+        message: /lookupSubjects: result truncated/,
+      });
       // Under the cap the strict mode returns results normally.
       assert.deepEqual(
         await buildResolver({ onTruncated: 'throw' }).lookupResources({
@@ -1056,7 +1098,10 @@ describe('RelationResolver', () => {
         ['document:orphan', 'document:readme'],
       );
       // Invalid option values are rejected at construction.
-      assert.throws(() => buildResolver({ onTruncated: 'maybe' }), KerberosRelationsError);
+      assert.throws(() => buildResolver({ onTruncated: 'maybe' }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
 
     it('maxConcurrency bounds candidate verification without changing results', async () => {
@@ -1066,14 +1111,17 @@ describe('RelationResolver', () => {
         await limited.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
         await unbounded.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
       );
-      assert.throws(() => buildResolver({ maxConcurrency: 0 }), KerberosRelationsError);
+      assert.throws(() => buildResolver({ maxConcurrency: 0 }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        name: 'KerberosConfigError',
+      });
     });
 
     it('requires the reverse-index contract when a cache is configured', async () => {
       const cached = buildResolver({ cache: { async get() {} } });
       await assert.rejects(
         () => cached.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
-        (error) => error instanceof KerberosRelationsError && /reverseIndex: true/.test(error.message),
+        { code: 'ALX_ERR_REVERSE_INDEX', name: 'KerberosRelationsError', message: /reverseIndex: true/ },
       );
     });
 
@@ -1106,7 +1154,7 @@ describe('RelationResolver', () => {
     it('rejects unknown permissions', async () => {
       await assert.rejects(
         () => relations.lookupResources({ subject: 'user:sara', permission: 'ghost', resourceType: 'document' }),
-        /not a relation or permission/,
+        { code: 'ALX_ERR_INVALID_ARGUMENT', message: /not a relation or permission/ },
       );
     });
   });
@@ -1116,10 +1164,11 @@ describe('RelationResolver', () => {
       const { z } = require('zod');
       const relations = buildResolver({ z });
 
-      await assert.rejects(
-        () => relations.check({ resource: 42, permission: 'view', subject: 'user:olga' }),
-        (error) => error instanceof KerberosRelationsError && /Invalid check arguments/.test(error.message),
-      );
+      await assert.rejects(() => relations.check({ resource: 42, permission: 'view', subject: 'user:olga' }), {
+        code: 'ALX_ERR_INVALID_ARGUMENT',
+        name: 'KerberosRelationsError',
+        message: /Invalid check arguments/,
+      });
     });
   });
 });
@@ -1313,10 +1362,10 @@ describe('Kerberos relations integration', () => {
       };
 
       const throwing = new Kerberos([documentPolicy], [relationDerivedRoles], { relations: failing });
-      await assert.rejects(
-        () => throwing.isAllowed({ principal: olga, action: 'view', resource: readme }),
-        /relations backend down/,
-      );
+      await assert.rejects(() => throwing.isAllowed({ principal: olga, action: 'view', resource: readme }), {
+        code: 'ALX_ERR_RELATION_LOOKUP',
+        message: /relations backend down/,
+      });
 
       const denying = new Kerberos([documentPolicy], [relationDerivedRoles], {
         relations: failing,
@@ -1348,7 +1397,10 @@ describe('Kerberos relations integration', () => {
     });
 
     it('rejects a relations option without a check method', () => {
-      assert.throws(() => new Kerberos([], [], { relations: {} }), /Invalid relations option/);
+      assert.throws(() => new Kerberos([], [], { relations: {} }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        message: /Invalid relations option/,
+      });
     });
 
     it('keeps classic engines working when derived roles mix condition- and relation-backed definitions', async () => {
@@ -1688,7 +1740,6 @@ describe('RelationResolver telemetry', () => {
 
 describe('RelationResolver parallel error propagation', () => {
   const { RelationResolver } = require('../src/Relations/index.js');
-  const { KerberosCacheError } = require('../src/index.js');
 
   it('surfaces the first failure from a settled verification wave', async () => {
     // Exclusion forces candidate verification; the editor document read fails
@@ -1710,7 +1761,7 @@ describe('RelationResolver parallel error propagation', () => {
 
     await assert.rejects(
       () => relations.lookupResources({ subject: 'user:eve', permission: 'read_only', resourceType: 'document' }),
-      (error) => error instanceof KerberosCacheError,
+      { code: 'ALX_ERR_CACHE_READ', name: 'KerberosCacheError' },
     );
   });
 
@@ -1732,7 +1783,6 @@ describe('RelationResolver parallel error propagation', () => {
 
 describe('RelationResolver code-review regressions', () => {
   const { RelationResolver } = require('../src/Relations/index.js');
-  const { KerberosCodecError } = require('../src/index.js');
 
   describe('decision-memo scoping (R1)', () => {
     it('never replays a caveated decision for a different principal on a shared memo', async () => {
@@ -1877,6 +1927,7 @@ describe('RelationResolver code-review regressions', () => {
             },
           }),
         (error) =>
+          error.code === 'ALX_ERR_RELATION_SCHEMA' &&
           error instanceof KerberosRelationsError &&
           /subject relations must reference a relation, not a permission/.test(error.message),
       );
@@ -1885,16 +1936,16 @@ describe('RelationResolver code-review regressions', () => {
 
   describe('"|" is a reserved name character (R4)', () => {
     it('rejects names containing the admission-key delimiter', () => {
-      assert.throws(
-        () => new RelationSchema({ relationSchema: { definitions: { 'a|b': {} } } }),
-        /Invalid definition name/,
-      );
+      assert.throws(() => new RelationSchema({ relationSchema: { definitions: { 'a|b': {} } } }), {
+        code: 'ALX_ERR_RELATION_SCHEMA',
+        message: /Invalid definition name/,
+      });
       assert.throws(
         () =>
           new RelationSchema({
             relationSchema: { definitions: { user: {}, doc: { relations: { 'b|c': ['user'] } } } },
           }),
-        /Invalid relation name/,
+        { code: 'ALX_ERR_RELATION_SCHEMA', message: /Invalid relation name/ },
       );
     });
   });
@@ -1916,7 +1967,7 @@ describe('RelationResolver code-review regressions', () => {
       // empty would grant her read_only (viewer − editor). It must throw.
       await assert.rejects(
         () => relations.check({ resource: 'document:d1', permission: 'read_only', subject: 'user:eve' }),
-        (error) => error instanceof KerberosCodecError,
+        { code: 'ALX_ERR_CORRUPT_DOCUMENT', name: 'KerberosCodecError' },
       );
     });
 
@@ -1946,10 +1997,11 @@ describe('RelationResolver code-review regressions', () => {
         ],
       });
 
-      await assert.rejects(
-        () => relations.check({ resource: 'doc:d1', permission: 'can_read', subject: 'user:eve' }),
-        (error) => error instanceof KerberosRelationsError && /threw during evaluation/.test(error.message),
-      );
+      await assert.rejects(() => relations.check({ resource: 'doc:d1', permission: 'can_read', subject: 'user:eve' }), {
+        code: 'ALX_ERR_CAVEAT_FAILED',
+        name: 'KerberosRelationsError',
+        message: /threw during evaluation/,
+      });
     });
 
     it('rejects on corrupt reverse documents instead of narrowing the reverse index', async () => {
@@ -1966,7 +2018,7 @@ describe('RelationResolver code-review regressions', () => {
 
       await assert.rejects(
         () => relations.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
-        (error) => error instanceof KerberosCodecError && /Corrupt reverse document/.test(error.message),
+        { code: 'ALX_ERR_CORRUPT_DOCUMENT', name: 'KerberosCodecError', message: /Corrupt reverse document/ },
       );
     });
   });
@@ -1996,10 +2048,11 @@ describe('RelationResolver contract hardening', () => {
     const { z } = require('zod');
     const relations = new RelationResolver({ schema: buildSchemaShape(), tuples: buildStaticTuples(), z });
 
-    await assert.rejects(
-      () => relations.list({ resource: 'document:readme', subject: 'user:olga', relations: [42] }),
-      (error) => error instanceof KerberosRelationsError && /Invalid list arguments/.test(error.message),
-    );
+    await assert.rejects(() => relations.list({ resource: 'document:readme', subject: 'user:olga', relations: [42] }), {
+      code: 'ALX_ERR_INVALID_ARGUMENT',
+      name: 'KerberosRelationsError',
+      message: /Invalid list arguments/,
+    });
   });
 
   it('records argument errors on the telemetry span (M2)', async () => {
@@ -2030,7 +2083,9 @@ describe('RelationResolver contract hardening', () => {
       },
     });
 
-    await assert.rejects(() => relations.check({ resource: 'document:readme', subject: 'user:olga' }));
+    await assert.rejects(() => relations.check({ resource: 'document:readme', subject: 'user:olga' }), {
+      code: 'ALX_ERR_INVALID_ARGUMENT',
+    });
     assert.equal(spans.length, 1);
     assert.equal(spans[0].status?.code, 2);
     assert.equal(spans[0].exceptions.length, 1);
@@ -2041,11 +2096,11 @@ describe('RelationResolver contract hardening', () => {
 
     await assert.rejects(
       () => relations.check({ resource: { kind: 'document', id: 'a#b' }, relation: 'view', subject: 'user:olga' }),
-      /ids must not contain ":" or "#"/,
+      { code: 'ALX_ERR_INVALID_ARGUMENT', message: /ids must not contain ":" or "#"/ },
     );
     await assert.rejects(
       () => relations.check({ resource: { kind: 'doc:ument', id: 'a' }, relation: 'view', subject: 'user:olga' }),
-      /kinds must not contain/,
+      { code: 'ALX_ERR_INVALID_ARGUMENT', message: /kinds must not contain/ },
     );
     await assert.rejects(
       () =>
@@ -2054,7 +2109,7 @@ describe('RelationResolver contract hardening', () => {
           relation: 'view',
           principal: { id: '*', roles: ['USER'] },
         }),
-      /Invalid principal id/,
+      { code: 'ALX_ERR_INVALID_ARGUMENT', message: /Invalid principal id/ },
     );
   });
 
@@ -2069,7 +2124,7 @@ describe('RelationResolver contract hardening', () => {
             },
           },
         }),
-      /directly references itself/,
+      { code: 'ALX_ERR_RELATION_SCHEMA', message: /directly references itself/ },
     );
   });
 
