@@ -25,6 +25,7 @@ const entryPoints = [
   ['tests.js', 'tests.d.ts', () => require('../../tests.js')],
   ['cerbos.js', 'cerbos.d.ts', () => require('../../cerbos.js')],
   ['loader.js', 'loader.d.ts', () => require('../../loader.js')],
+  ['schemas.js', 'schemas.d.ts', () => require('../../schemas.js')],
 ];
 
 describe('runtime ↔ d.ts export parity', () => {

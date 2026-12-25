@@ -90,7 +90,9 @@ const assertOutputShape = (output, where) => {
 };
 
 module.exports = {
+  MAX_SCOPE_LENGTH,
   SCOPE_EXPECTED,
+  SCOPE_PATTERN,
   assertConditionShape,
   assertConstantsShape,
   assertOutputShape,

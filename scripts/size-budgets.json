@@ -3,5 +3,6 @@
   "./tests": 48300,
   "./relations": 25200,
   "./cerbos": 12400,
+  "./schemas": 6200,
   "./loader": 600
 }

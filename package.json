@@ -32,6 +32,10 @@
       "types": "./cerbos.d.ts",
       "default": "./cerbos.js"
     },
+    "./schemas": {
+      "types": "./schemas.d.ts",
+      "default": "./schemas.js"
+    },
     "./loader": {
       "types": "./loader.d.ts",
       "browser": "./src/loader/browser.js",
@@ -48,7 +52,7 @@
     "test:coverage": "c8 --all --include 'src/**' --check-coverage --lines 95 --statements 95 --branches 90 --functions 95 --reporter text --reporter lcov node --test tests/unit/*.test.js",
     "test:runtime": "node --test tests/runtime/*.test.js",
     "test:types": "tsd",
-    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts && tsc -p tests/consumer",
+    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts schemas.d.ts && tsc -p tests/consumer",
     "test:conformance": "node --test conformance/*.test.js",
     "bench": "node bench/bench.js",
     "bench:coldstart": "node bench/coldstart.js",
@@ -166,6 +170,8 @@
     "cerbos.d.ts",
     "loader.js",
     "loader.d.ts",
+    "schemas.js",
+    "schemas.d.ts",
     "bin/",
     "src/",
     "!**/CLAUDE.md",
