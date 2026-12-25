@@ -5,11 +5,11 @@
 
 const errors = require('./errors.js');
 
-const OWN_ERRORS = Object.values(errors);
+const OWN_ERRORS = Object.keys(errors);
 
 /** Whether the package itself threw this error, so it already has a code and needs no wrapping. */
 const isKerberosError = (error) => {
-  for (let i = 0; i < OWN_ERRORS.length; i++) if (error instanceof OWN_ERRORS[i]) return true;
+  for (const name of OWN_ERRORS) if (error instanceof errors[name]) return true;
   return false;
 };
 

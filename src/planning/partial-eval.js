@@ -52,13 +52,9 @@ const OPAQUE = Object.freeze({ k: 'opaque' });
 
 const ignore = () => {};
 
-function constPV(value) {
-  return { k: 'const', v: value };
-}
+const constPV = (value) => ({ k: 'const', v: value });
 
-function residualPV(operand) {
-  return { k: 'residual', operand };
-}
+const residualPV = (operand) => ({ k: 'residual', operand });
 
 /**
  * A folded constant may only enter a WIRE operand if it survives JSON
@@ -70,7 +66,7 @@ function residualPV(operand) {
  * folds are unaffected: the guard only runs where a constant joins a residual
  * expression.
  */
-function isWireSafeValue(value, seen = null) {
+const isWireSafeValue = (value, seen = null) => {
   if (value === null) return true;
   const type = typeof value;
   if (type === 'string' || type === 'boolean') return true;
@@ -81,18 +77,16 @@ function isWireSafeValue(value, seen = null) {
   visited.add(value);
   for (const item of value) if (!isWireSafeValue(item, visited)) return false;
   return true;
-}
+};
 
 // PlanValue → wire operand with the guard applied: null means "cannot
 // residualize soundly".
-function safeOperand(planValue) {
+const safeOperand = (planValue) => {
   if (planValue.k !== 'const') return planValue.operand;
   return isWireSafeValue(planValue.v) ? { value: planValue.v } : null;
-}
+};
 
-function describeFn(fn) {
-  return fn.name ? `[function ${fn.name}]` : '[function]';
-}
+const describeFn = (fn) => (fn.name ? `[function ${fn.name}]` : '[function]');
 
 // Sentinel thrown by the throwing-R proxy when a plain JS-function variable
 // touches an unknown resource field; any throw downgrades the variable to
@@ -105,7 +99,7 @@ class UnknownFieldAccess extends Error {}
  * plain JS-function variables (the runtime evaluates every variable eagerly
  * per check, so plan-time execution adds no new side-effect surface).
  */
-function createThrowingResource(knownR) {
+const createThrowingResource = (knownR) => {
   const attr = new Proxy(knownR.attr, {
     get(target, key) {
       if (typeof key === 'symbol' || Object.prototype.hasOwnProperty.call(target, key)) return target[key];
@@ -119,20 +113,17 @@ function createThrowingResource(knownR) {
       throw new UnknownFieldAccess();
     },
   });
-}
+};
 
 /**
  * Creates a per-policy expression planner.
  *
- * @param {object} options
  * @param {Record<string, unknown>} options.principal - fully-known P
- * @param {{ kind: string, scope?: string, policyVersion?: string, attr?: Record<string, unknown> }} options.resource
  * @param {string[]} options.actions - requested actions (visible to JS-fn variables, like at runtime)
  * @param {{ get: () => Record<string, unknown> } | undefined} [options.constants] - Constants instance
  * @param {{ shape: Record<string, Function> } | undefined} [options.variables] - Variables instance
- * @returns {{ planCondition: (conditions: { shape: { match: unknown } } | undefined) => import('./nodes.js').PlanNode }}
  */
-function createExprPlanner({ principal, resource, actions, constants, variables }) {
+const createExprPlanner = ({ principal, resource, actions, constants, variables }) => {
   const C = { ...constants?.get() };
   const knownAttr = resource.attr && typeof resource.attr === 'object' ? resource.attr : {};
   const knownR = { kind: resource.kind, attr: knownAttr };
@@ -154,19 +145,16 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
   // Relational mode of the codec that compiled the $expr currently being
   // planned — folding must use the SAME comparison semantics the runtime
   // would, or a plan could allow what a check denies (and vice versa).
-  let currentRelational;
+  let currentRelational = 'strict';
 
-  function evalConst(node) {
-    return evalExprAst(node, ctx, { relational: currentRelational });
-  }
+  const evalConst = (node) => evalExprAst(node, ctx, { relational: currentRelational });
 
-  function variablePlan(name) {
+  const variablePlan = (name) => {
     if (variablePlans.has(name)) return variablePlans.get(name);
     const fn = variableShapes[name];
-    let plan;
-    if (typeof fn !== 'function') {
-      plan = constPV(undefined); // undeclared variable: V.<name> is undefined at runtime too
-    } else if (fn[EXPR_META]) {
+    // An undeclared variable is undefined at runtime too.
+    let plan = constPV(undefined);
+    if (typeof fn === 'function' && fn[EXPR_META]) {
       const outerSrc = currentSrc;
       const outerRelational = currentRelational;
       const wasPlanning = planningVariable;
@@ -180,7 +168,7 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
         currentSrc = outerSrc;
         currentRelational = outerRelational;
       }
-    } else {
+    } else if (typeof fn === 'function') {
       // Plain JS function: run it against the known context; touching an
       // unknown field (or any other throw) downgrades to opaque.
       const R = createThrowingResource(knownR);
@@ -197,10 +185,10 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     if (plan.k === 'const') ctx.V[name] = plan.v;
     variablePlans.set(name, plan);
     return plan;
-  }
+  };
 
   /** Peels a member chain into its base node and ordered segment list. */
-  function peelChain(node) {
+  const peelChain = (node) => {
     const segments = [];
     let current = node;
     while (current.type === 'MemberExpression') {
@@ -208,17 +196,15 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       current = current.object;
     }
     return { base: current, segments };
-  }
+  };
 
   /**
    * Resolves computed segments to const keys where possible. One pass also
    * answers "is any segment residual" so callers never re-scan the list.
    * Returns null when a segment makes the whole member unplannable (blocked
    * key, opaque or non-scalar computed key).
-   *
-   * @returns {{ segments: Array<{ key?: string, residual?: object }>, hasResidual: boolean } | null}
    */
-  function resolveSegments(rawSegments) {
+  const resolveSegments = (rawSegments) => {
     const segments = [];
     let hasResidual = false;
     for (const segment of rawSegments) {
@@ -240,10 +226,10 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       }
     }
     return { segments, hasResidual };
-  }
+  };
 
   /** Appends the remaining segments to an operand as `index` operations. */
-  function indexChain(operand, segments, from) {
+  const indexChain = (operand, segments, from) => {
     let current = operand;
     for (let i = from; i < segments.length; i++) {
       const segment = segments[i];
@@ -251,9 +237,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       current = { expression: { operator: 'index', operands: [current, keyOperand] } };
     }
     return residualPV(current);
-  }
+  };
 
-  function planResourceMember(node, resolved) {
+  const planResourceMember = (node, resolved) => {
     const { segments, hasResidual } = resolved;
     if (!segments.length || segments[0].key === undefined) return OPAQUE;
     const head = segments[0].key;
@@ -279,9 +265,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     let path = `request.resource.attr.${segments[1].key}`;
     for (let i = 2; i < splitIndex; i++) path += `.${segments[i].key}`;
     return indexChain({ variable: path }, segments, splitIndex);
-  }
+  };
 
-  function planVariableMember(node, resolved) {
+  const planVariableMember = (node, resolved) => {
     const { segments, hasResidual } = resolved;
     if (!segments.length || segments[0].key === undefined) return OPAQUE;
     if (planningVariable) return OPAQUE; // runtime variables never see V
@@ -292,11 +278,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       return hasResidual ? OPAQUE : constPV(evalConst(node));
     }
     return indexChain(plan.operand, segments, 1);
-  }
+  };
 
-  function planKnownRootMember(node, resolved) {
-    return resolved.hasResidual ? OPAQUE : constPV(evalConst(node));
-  }
+  const planKnownRootMember = (node, resolved) => (resolved.hasResidual ? OPAQUE : constPV(evalConst(node)));
 
   // O(1) member-base dispatch; unknown roots (bare custom roots, whole-R
   // usage) fall through to opaque in planMember.
@@ -309,7 +293,7 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     Date: planKnownRootMember,
   });
 
-  function planMember(node) {
+  const planMember = (node) => {
     const { base, segments } = peelChain(node);
     if (base.type !== 'Identifier') return OPAQUE;
     const planner = memberPlanners[base.name];
@@ -317,7 +301,7 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     const resolved = resolveSegments(segments);
     if (!resolved) return OPAQUE;
     return planner(node, resolved);
-  }
+  };
 
   // Value-position short-circuits keep the interpreter's laziness: the right
   // branch is only planned once the left side is a known constant.
@@ -327,7 +311,7 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     '??': (node, left) => (left.v === null || left.v === undefined ? planValue(node.right) : left),
   });
 
-  function planBinary(node) {
+  const planBinary = (node) => {
     const shortCircuit = shortCircuitPlanners[node.operator];
     if (shortCircuit) {
       const left = planValue(node.left);
@@ -343,9 +327,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     const rightOperand = safeOperand(right);
     if (!leftOperand || !rightOperand) return OPAQUE;
     return residualPV({ expression: { operator, operands: [leftOperand, rightOperand] } });
-  }
+  };
 
-  function planCall(node) {
+  const planCall = (node) => {
     const { callee } = node;
     // One pass over the arguments: plan + const/opaque flags together.
     const argPlans = new Array(node.arguments.length);
@@ -377,9 +361,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     const listOperand = safeOperand(receiver);
     if (!itemOperand || !listOperand) return OPAQUE;
     return residualPV({ expression: { operator: 'in', operands: [itemOperand, listOperand] } });
-  }
+  };
 
-  function planArray(node) {
+  const planArray = (node) => {
     // One pass: element plans + const/opaque flags together. The wire guard
     // applies only on the residual path — a fully-const array still folds
     // (its own use sites re-check wire safety).
@@ -399,10 +383,10 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       operands[i] = operand;
     }
     return residualPV({ expression: { operator: 'list', operands } });
-  }
+  };
 
   // ObjectExpression / NewExpression: fold when fully known, otherwise opaque.
-  function planObjectOrNew(node) {
+  const planObjectOrNew = (node) => {
     const parts = node.type === 'ObjectExpression' ? node.properties : node.arguments;
     for (const part of parts) {
       const valueNode = node.type === 'ObjectExpression' ? (part.shorthand ? part.key : part.value) : part;
@@ -410,9 +394,9 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       if (node.type === 'ObjectExpression' && part.computed && planValue(part.key).k !== 'const') return OPAQUE;
     }
     return constPV(evalConst(node));
-  }
+  };
 
-  function planUnary(node) {
+  const planUnary = (node) => {
     if (node.operator === '!') {
       const inner = planBool(node.argument);
       const negated = notNode(inner);
@@ -421,13 +405,13 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       return residualPV(toOperand(negated));
     }
     return planValue(node.argument).k === 'const' ? constPV(evalConst(node)) : OPAQUE;
-  }
+  };
 
-  function planConditionalValue(node) {
+  const planConditionalValue = (node) => {
     const test = planValue(node.test);
     if (test.k !== 'const') return OPAQUE;
     return planValue(test.v ? node.consequent : node.alternate);
-  }
+  };
 
   const identifierPlanners = createDispatch({
     P: () => constPV(principal),
@@ -454,18 +438,13 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     NewExpression: planObjectOrNew,
   });
 
-  /**
-   * Value-level partial evaluation: PlanValue for any expression node.
-   *
-   * @param {Record<string, unknown>} node
-   * @returns {{ k: 'const', v: unknown } | { k: 'residual', operand: object } | { k: 'opaque' }}
-   */
-  function planValue(node) {
+  /** Value-level partial evaluation: PlanValue for any expression node. */
+  const planValue = (node) => {
     const planner = valuePlanners[node.type];
     return planner ? planner(node) : OPAQUE;
-  }
+  };
 
-  function valueToBool(planned) {
+  const valueToBool = (planned) => {
     if (planned.k === 'const') return constNode(Boolean(planned.v));
     if (planned.k === 'opaque') return opaqueNode(currentSrc, 'unsupported-expression');
     const { operand } = planned;
@@ -475,7 +454,7 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       return exprNode({ expression: { operator: 'eq', operands: [operand, { value: true }] } });
     }
     return opaqueNode(currentSrc, 'unsupported-expression');
-  }
+  };
 
   // Boolean-position dispatch: logical operators become plan nodes directly
   // (preserving laziness), everything else goes through the value layer.
@@ -502,18 +481,13 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     },
   });
 
-  /**
-   * Boolean-level partial evaluation: PlanNode for a condition expression.
-   *
-   * @param {Record<string, unknown>} node
-   * @returns {import('./nodes.js').PlanNode}
-   */
-  function planBool(node) {
+  /** Boolean-level partial evaluation: PlanNode for a condition expression. */
+  const planBool = (node) => {
     const planner = boolPlanners[node.type];
     return planner ? planner(node) : valueToBool(planValue(node));
-  }
+  };
 
-  function planLeaf(fn) {
+  const planLeaf = (fn) => {
     const meta = fn[EXPR_META];
     if (!meta) return opaqueNode(describeFn(fn), 'js-function');
     const outerSrc = currentSrc;
@@ -531,13 +505,13 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       currentSrc = outerSrc;
       currentRelational = outerRelational;
     }
-  }
+  };
 
-  function planMatchList(conds) {
+  const planMatchList = (conds) => {
     const nodes = new Array(conds.length);
     for (let i = 0; i < conds.length; i++) nodes[i] = planMatch(conds[i]);
     return nodes;
-  }
+  };
 
   // Strategy table mirroring Conditions' #strategies; the empty/non-array
   // fail-closed guard runs before dispatch (shared by all three).
@@ -555,11 +529,8 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
    * Plans a Conditions match tree. Exact parity with Conditions.isFulfilled:
    * empty/invalid strategy payloads fail closed to FALSE, unknown keys are
    * ignored, multiple strategies on one object must all pass (AND).
-   *
-   * @param {unknown} match
-   * @returns {import('./nodes.js').PlanNode}
    */
-  function planMatch(match) {
+  const planMatch = (match) => {
     if (typeof match === 'function') return planLeaf(match);
     if (typeof match !== 'object' || match === null) return constNode(false);
     const parts = [];
@@ -572,14 +543,14 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     }
     if (!parts.length) return constNode(false);
     return andNode(parts);
-  }
+  };
 
-  function planCondition(conditions) {
+  const planCondition = (conditions) => {
     if (!conditions) return constNode(true); // unconditional rule
     return planMatch(conditions.shape.match);
-  }
+  };
 
   return { planCondition };
-}
+};
 
 module.exports = { createExprPlanner };

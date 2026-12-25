@@ -1,17 +1,18 @@
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../../schemas');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../../schemas/index.js');
 
-/**
- * Zod schema builders for principal mocks.
- */
+/** A record of mocks is keyed by name, so its entries need none. */
+const withoutName = (required) => {
+  const keys = [];
+  for (const key of required) if (key !== 'name') keys.push(key);
+  return keys;
+};
+
 class PrincipalMockZodSchemas extends ZodSchemas {
   static buildShape(z) {
     return z.object({ ...ZodSchemas.buildRequestPrincipal(z).shape, name: z.string() });
   }
 }
 
-/**
- * Plain JSON Schema builders for principal mocks.
- */
 class PrincipalMockJsonSchemas extends JsonSchemas {
   static buildShape() {
     return JsonSchemas.buildObjectShape(
@@ -24,9 +25,6 @@ class PrincipalMockJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for principal mocks.
- */
 class PrincipalMockTypeBoxSchemas extends TypeBoxSchemas {
   static buildShape(t) {
     return t.Object({
@@ -36,9 +34,6 @@ class PrincipalMockTypeBoxSchemas extends TypeBoxSchemas {
   }
 }
 
-/**
- * Zod schema builders for principals mocks.
- */
 class PrincipalsMockZodSchemas extends PrincipalMockZodSchemas {
   static buildShape(z, PrincipalMock) {
     const principalShape = PrincipalMockZodSchemas.buildShape(z);
@@ -49,9 +44,6 @@ class PrincipalsMockZodSchemas extends PrincipalMockZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for principals mocks.
- */
 class PrincipalsMockJsonSchemas extends PrincipalMockJsonSchemas {
   static buildShape(PrincipalMock) {
     return {
@@ -59,7 +51,7 @@ class PrincipalsMockJsonSchemas extends PrincipalMockJsonSchemas {
         JsonSchemas.buildNonEmptyArrayShape(JsonSchemas.buildInstanceOfShape(PrincipalMock)),
         JsonSchemas.buildRecordShape({
           ...PrincipalMockJsonSchemas.buildShape(),
-          required: PrincipalMockJsonSchemas.buildShape().required.filter((key) => key !== 'name'),
+          required: withoutName(PrincipalMockJsonSchemas.buildShape().required),
           properties: {
             ...PrincipalMockJsonSchemas.buildShape().properties,
           },
@@ -69,9 +61,6 @@ class PrincipalsMockJsonSchemas extends PrincipalMockJsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for principals mocks.
- */
 class PrincipalsMockTypeBoxSchemas extends PrincipalMockTypeBoxSchemas {
   static buildShape(t, PrincipalMock) {
     return t.Union([
@@ -90,18 +79,12 @@ class PrincipalsMockTypeBoxSchemas extends PrincipalMockTypeBoxSchemas {
   }
 }
 
-/**
- * Zod schema builders for resource mocks.
- */
 class ResourceMockZodSchemas extends ZodSchemas {
   static buildShape(z) {
     return z.object({ ...ZodSchemas.buildRequestResource(z).shape, name: z.string() });
   }
 }
 
-/**
- * Plain JSON Schema builders for resource mocks.
- */
 class ResourceMockJsonSchemas extends JsonSchemas {
   static buildShape() {
     return JsonSchemas.buildObjectShape(
@@ -114,9 +97,6 @@ class ResourceMockJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for resource mocks.
- */
 class ResourceMockTypeBoxSchemas extends TypeBoxSchemas {
   static buildShape(t) {
     return t.Object({
@@ -126,9 +106,6 @@ class ResourceMockTypeBoxSchemas extends TypeBoxSchemas {
   }
 }
 
-/**
- * Zod schema builders for resources mocks.
- */
 class ResourcesMockZodSchemas extends ResourceMockZodSchemas {
   static buildShape(z, ResourceMock) {
     const resourceShape = ResourceMockZodSchemas.buildShape(z);
@@ -139,9 +116,6 @@ class ResourcesMockZodSchemas extends ResourceMockZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for resources mocks.
- */
 class ResourcesMockJsonSchemas extends ResourceMockJsonSchemas {
   static buildShape(ResourceMock) {
     return {
@@ -149,7 +123,7 @@ class ResourcesMockJsonSchemas extends ResourceMockJsonSchemas {
         JsonSchemas.buildNonEmptyArrayShape(JsonSchemas.buildInstanceOfShape(ResourceMock)),
         JsonSchemas.buildRecordShape({
           ...ResourceMockJsonSchemas.buildShape(),
-          required: ResourceMockJsonSchemas.buildShape().required.filter((key) => key !== 'name'),
+          required: withoutName(ResourceMockJsonSchemas.buildShape().required),
           properties: {
             ...ResourceMockJsonSchemas.buildShape().properties,
           },
@@ -159,9 +133,6 @@ class ResourcesMockJsonSchemas extends ResourceMockJsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for resources mocks.
- */
 class ResourcesMockTypeBoxSchemas extends ResourceMockTypeBoxSchemas {
   static buildShape(t, ResourceMock) {
     return t.Union([

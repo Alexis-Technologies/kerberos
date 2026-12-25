@@ -1565,6 +1565,11 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
   static parseCheckResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
   /** Validates `planResources` arguments with the configured backend. */
   static parsePlanResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
+  /**
+   * Whether the principal may perform one action on one resource. Rejects with
+   * the error of a failed evaluation, or resolves to `false` with
+   * `onError: 'deny'`; malformed arguments always reject.
+   */
   isAllowed<K extends ResourceKindOf<S>>(args: IsAllowedArgs<S, K>): Promise<boolean>;
   /** Subscribes to a lifecycle event (see {@link KerberosEvents}). Chainable; unknown event names are type errors (and a `TypeError` at runtime). */
   on<E extends keyof KerberosEvents>(event: E, listener: KerberosEvents[E]): this;
@@ -1572,12 +1577,22 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
   off<E extends keyof KerberosEvents>(event: E, listener: KerberosEvents[E]): this;
   removeAllListeners(event?: keyof KerberosEvents): this;
   listenerCount(event: keyof KerberosEvents): number;
+  /**
+   * Evaluates several resources and actions for one principal.
+   * `results[i]` answers `resources[i]`. A resource whose evaluation fails is
+   * denied on its own and does not fail the others.
+   */
   checkResources(args: CheckResourcesArgs<S>, effectAsBoolean: true): Promise<CheckResourcesResponse<S, boolean>>;
   checkResources(args: CheckResourcesArgs<S>, effectAsBoolean?: false): Promise<CheckResourcesResponse<S, Effect>>;
   checkResources(
     args: CheckResourcesArgs<S>,
     effectAsBoolean?: boolean,
   ): Promise<CheckResourcesResponse<S, Effect | boolean>>;
+  /**
+   * The condition a resource must meet for the principal to perform the
+   * action, as a filter for a database query. With several actions, all of them
+   * must be allowed.
+   */
   planResources<K extends ResourceKindOf<S>>(args: PlanResourcesArgs<S, K>): Promise<PlanResourcesResponse<S>>;
 }
 export class KerberosZodSchemas {

@@ -1,28 +1,18 @@
 const { PrincipalMock } = require('./principal-mock.js');
-const { PrincipalsMockZodSchemas } = require('./schemas');
-const { parsePrincipalsMockShape } = require('./validation');
+const { PrincipalsMockZodSchemas } = require('./schemas/index.js');
+const { parsePrincipalsMockShape } = require('./validation/index.js');
 
 /**
  * Collection of named principal fixtures used in tests.
  */
 class PrincipalsMock {
-  /**
-   * Parses principals mocks with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses principals mocks with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parsePrincipalsMockShape(shape, PrincipalMock, options);
   }
 
   #principals = new Map();
 
-  /**
-   * @param {unknown} principals
-   * @param {object} [options]
-   */
   constructor(principals, options = {}) {
     const parsedPrincipals = PrincipalsMock.parseShape(principals, options);
     if (Array.isArray(parsedPrincipals)) {

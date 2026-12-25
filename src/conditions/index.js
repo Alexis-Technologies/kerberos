@@ -1,4 +1,4 @@
 module.exports = {
   ...require('./conditions.js'),
-  ...require('./schemas'),
+  ...require('./schemas/index.js'),
 };

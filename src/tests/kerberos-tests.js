@@ -1,7 +1,7 @@
 const { Kerberos } = require('../kerberos.js');
 const { KerberosTest } = require('./kerberos-test.js');
-const { parseKerberosTestsPolicies } = require('./validation');
-const { ResourcesMock, PrincipalsMock } = require('./mocks');
+const { parseKerberosTestsPolicies } = require('./validation/index.js');
+const { ResourcesMock, PrincipalsMock } = require('./mocks/index.js');
 const { KerberosConfigError } = require('../errors.js');
 
 const invalidArgument = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
@@ -10,13 +10,7 @@ const invalidArgument = (message) => new KerberosConfigError(message, { code: 'A
  * Runner for grouped KerberosTest policies.
  */
 class KerberosTests {
-  /**
-   * Parses tests policy definitions with the configured validation backend.
-   *
-   * @param {unknown} policies
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses tests policy definitions with the configured validation backend. */
   static parsePolicies(policies, options = {}) {
     return parseKerberosTestsPolicies(policies, KerberosTest, options);
   }
@@ -41,11 +35,6 @@ class KerberosTests {
 
   #policyGroups = [];
 
-  /**
-   * @param {Kerberos} kerberos
-   * @param {unknown[]} policies
-   * @param {object} [options]
-   */
   constructor(kerberos, policies, options = {}) {
     if (!kerberos || !(kerberos instanceof Kerberos)) throw invalidArgument('Kerberos instance is required');
     this.#kerberos = kerberos;
@@ -60,13 +49,7 @@ class KerberosTests {
     }
   }
 
-  /**
-   * Registers grouped tests in the provided test runtime.
-   *
-   * @param {{ effectAsBoolean?: boolean }} options
-   * @param {{ describe: Function, it: Function, assert: { ok: Function, strictEqual: Function } }} runtime
-   * @returns {void}
-   */
+  /** Registers grouped tests in the provided test runtime. */
   run({ effectAsBoolean = false }, { describe, it, assert }) {
     for (const { policy, tests, principals, resources } of this.#policyGroups) {
       describe(policy.name, () => {

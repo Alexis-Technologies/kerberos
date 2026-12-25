@@ -58,7 +58,7 @@ const readChoice = (options, name, choices) => {
   const value = options[name];
   if (isAbsent(value)) return choices[0];
   if (!choices.includes(value)) {
-    const expected = choices.map((choice) => `'${choice}'`).join(' or ');
+    const expected = `'${choices.join("' or '")}'`;
     throw new KerberosConfigError(`Invalid ${name} option "${String(value)}" — expected ${expected}`);
   }
   return value;

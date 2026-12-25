@@ -1,7 +1,7 @@
-const { parseDerivedRolesShape } = require('./validation');
+const { parseDerivedRolesShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
-const { Conditions } = require('../conditions');
+const { Conditions } = require('../conditions/index.js');
 const { compileMatcher } = require('../matching.js');
 const { assertDefinitions } = require('../policy-checks.js');
 const { parseConstants, parseVariables } = require('../policy-parsers.js');
@@ -10,13 +10,7 @@ const { parseConstants, parseVariables } = require('../policy-parsers.js');
  * Represents a derived roles definition set.
  */
 class DerivedRoles {
-  /**
-   * Parses a derived roles shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a derived roles shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseDerivedRolesShape(shape, options);
   }
@@ -48,10 +42,6 @@ class DerivedRoles {
 
   #hasRelationDefinitions = false;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(DerivedRoles.parseShape(shape, options));
     this.#names = assertDefinitions(this.#shape);
@@ -134,9 +124,6 @@ class DerivedRoles {
    * Resolves active condition-backed derived roles for a request.
    * Relation-backed definitions are skipped here — they require async
    * resolution and are surfaced via `getRelationCandidates` instead.
-   *
-   * @param {Record<string, unknown>} req
-   * @returns {Set<string>}
    */
   get(req) {
     return new Set(this.getActivated(req).keys());
@@ -150,9 +137,6 @@ class DerivedRoles {
    * derived role does not form a dimension of its own — it collapses into the
    * principal roles that activated it. The engine therefore needs to know which
    * roles each active derived role stands for, which a bare name cannot say.
-   *
-   * @param {Record<string, unknown>} req
-   * @returns {Map<string, string[]>}
    */
   getActivated(req) {
     const roles = new Map();
@@ -171,13 +155,6 @@ class DerivedRoles {
    * The engine only resolves the names a rule actually asks about, so a
    * definition no rule needs is never evaluated. `names` lists every
    * condition-backed name in definition order.
-   *
-   * @param {Record<string, unknown>} req
-   * @returns {{
-   *   names: readonly string[],
-   *   resolve(name: string): { parentRoles: string[] } | null,
-   *   peek(name: string): { parentRoles: string[] } | null | undefined,
-   * }}
    */
   createActivation(req) {
     const defsByName = this.#conditionDefsByName;
@@ -211,10 +188,8 @@ class DerivedRoles {
    * engine resolves the returned relations through the configured `relations`
    * resolver on its async phase.
    *
-   * @param {Record<string, unknown>} req
    * @param {ReadonlySet<string>} [names] - only consider definitions with these
    *   names (the engine passes the derived roles its rules reference)
-   * @returns {Array<{ name: string, relation: string }>}
    */
   getRelationCandidates(req, names) {
     const candidates = [];

@@ -101,11 +101,11 @@ const describeFailure = (error) => {
 
 /**
  * @param {string[]} argv - the arguments after the script name
- * @param {{ stdout: object, stderr: object, cwd: string, env: Record<string, string | undefined> }} io
  * @returns {Promise<number>} the exit code
  */
 const run = async (argv, io) => {
-  const [name, ...args] = argv;
+  const name = argv[0];
+  const args = argv.slice(1);
   try {
     if (name === undefined) return await print(USAGE, EXIT_USAGE)(args, io);
     if (!Object.prototype.hasOwnProperty.call(COMMANDS, name)) {

@@ -1,4 +1,4 @@
 module.exports = {
   ...require('./derived-roles.js'),
-  ...require('./schemas'),
+  ...require('./schemas/index.js'),
 };

@@ -1,9 +1,9 @@
-const { parseRolePolicyShape } = require('./validation');
+const { parseRolePolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('../matching.js');
 const { createKeyedSelector } = require('../rule-index.js');
 
-const { Effect } = require('../schemas');
+const { Effect } = require('../schemas/index.js');
 const { setOwn } = require('../own-property.js');
 const { assertRolePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policy-parsers.js');
@@ -124,9 +124,6 @@ class RolePolicy {
    * never mention (`allowed` is then simply empty). Rules match resource and
    * actions through Cerbos-style globs; a rule whose condition fails does not
    * allowlist (recorded in `conditionFailed` for decision tracing).
-   *
-   * @param {Record<string, unknown>} req
-   * @returns {{ srcBase: string, scope: string, allowed: Set<string>, conditionFailed: Set<string>, outputs: Map<string, unknown> }}
    */
   evaluateAllowlist(req) {
     const allowed = new Set();

@@ -1,4 +1,4 @@
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
 
 // Deny reasons recorded in meta.actions entries (see KerberosDecisionReason in
 // index.d.ts): 'policy-miss' entries carry NO matchedPolicy at all, which is
@@ -9,9 +9,6 @@ const DECISION_REASONS = ['policy-miss', 'rule-miss', 'condition-not-met', 'eval
 
 const POLICY_TRACE_SOURCES = ['principal', 'role', 'resource'];
 
-/**
- * Zod schema builders for response metadata.
- */
 class MetadataZodSchemas extends ZodSchemas {
   static buildActionMetadata(z) {
     return z.object({
@@ -62,9 +59,6 @@ class MetadataZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for response metadata.
- */
 class MetadataJsonSchemas extends JsonSchemas {
   static buildActionMetadata() {
     return JsonSchemas.buildObjectShape(
@@ -140,16 +134,19 @@ class MetadataJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for response metadata.
- */
+const literalsOf = (t, values) => {
+  const literals = [];
+  for (const value of values) literals.push(t.Literal(value));
+  return t.Union(literals);
+};
+
 class MetadataTypeBoxSchemas extends TypeBoxSchemas {
   static buildActionMetadata(t) {
     return t.Object({
       matchedPolicy: t.Optional(t.String()),
       matchedRule: t.Optional(t.String()),
       matchedScope: t.Optional(t.String()),
-      reason: t.Optional(t.Union(DECISION_REASONS.map((reason) => t.Literal(reason)))),
+      reason: t.Optional(literalsOf(t, DECISION_REASONS)),
       errorName: t.Optional(t.String()),
     });
   }
@@ -161,7 +158,7 @@ class MetadataTypeBoxSchemas extends TypeBoxSchemas {
   static buildResolutionTraceEntry(t) {
     return t.Union([
       t.Object({
-        source: t.Union(POLICY_TRACE_SOURCES.map((source) => t.Literal(source))),
+        source: literalsOf(t, POLICY_TRACE_SOURCES),
         id: t.String(),
         version: t.String(),
         scopesSearched: t.Array(t.String()),

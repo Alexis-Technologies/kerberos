@@ -37,7 +37,7 @@ const ENGINE_HOOKS = Object.freeze(['beforeRequest', 'afterRequest', 'beforeReso
 
 const RESOLVER_HOOKS = Object.freeze(['beforeRequest', 'afterRequest', 'onError']);
 
-function createDisabledHookRunner() {
+const createDisabledHookRunner = () => {
   return {
     enabled: false,
     hasResourceHooks: false,
@@ -48,19 +48,9 @@ function createDisabledHookRunner() {
     afterResourceFailed() {},
     onError() {},
   };
-}
+};
 
-/**
- * @param {Record<string, Function> | null | undefined} hooks
- * @param {{
- *   allowed?: readonly string[],
- *   onSwallowed?: (error: unknown, hookName: string) => void,
- *   timeoutMs?: number,
- *   now?: (() => number) | null,
- *   onTiming?: (hookName: string, durationMs: number) => void,
- * }} [options]
- */
-function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutMs = 0, now = null, onTiming } = {}) {
+const createHookRunner = (hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutMs = 0, now = null, onTiming } = {}) => {
   if (hooks === undefined || hooks === null) return createDisabledHookRunner();
   if (typeof hooks !== 'object' || Array.isArray(hooks)) {
     throw new KerberosConfigError('Invalid hooks option — expected an object of hook functions');
@@ -86,24 +76,24 @@ function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
   const timing = typeof now === 'function' && typeof onTiming === 'function' ? onTiming : null;
   const clock = timing ? now : null;
 
-  function wrap(error, name) {
+  const wrap = (error, name) => {
     // A timeout is already the typed error (built by makeTimeoutError below).
     if (error instanceof KerberosHookError && error.hook === name && error.timedOut) return error;
     return new KerberosHookError(`The ${name} hook failed: ${error?.message ?? String(error)}`, {
       hook: name,
       cause: error,
     });
-  }
+  };
 
-  function makeTimeoutError(name) {
+  const makeTimeoutError = (name) => {
     return () =>
       new KerberosHookError(`The ${name} hook timed out after ${timeoutMs}ms`, { hook: name, timedOut: true });
-  }
+  };
 
   // Invokes one hook: sync throws and rejections both surface as rejections,
   // the timeout (when configured) races the returned promise, and the
   // duration is reported when a clock was provided.
-  async function invoke(hook, name, args) {
+  const invoke = async (hook, name, args) => {
     const startedAt = clock ? clock() : 0;
     const deadline = new Deadline();
     try {
@@ -121,21 +111,21 @@ function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
         }
       }
     }
-  }
+  };
 
   // Throwing variant: the failure becomes a typed, named error for the caller.
-  async function run(hook, name, args) {
+  const run = async (hook, name, args) => {
     if (!hook) return undefined;
     try {
       return await invoke(hook, name, args);
     } catch (error) {
       throw wrap(error, name);
     }
-  }
+  };
 
   // Swallowing variant: the request already failed — report (the raw error;
   // a timeout is already the typed KerberosHookError), never mask.
-  async function runSwallowed(hook, name, args) {
+  const runSwallowed = async (hook, name, args) => {
     if (!hook) return;
     try {
       await invoke(hook, name, args);
@@ -146,7 +136,7 @@ function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
         // The swallow path is best-effort by definition.
       }
     }
-  }
+  };
 
   const {
     beforeRequest = null,
@@ -174,8 +164,8 @@ function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
     afterResourceFailed: (ctx, info, result) => runSwallowed(afterResource, 'afterResource', [ctx, info, result]),
     onError: (error, ctx) => runSwallowed(onError, 'onError', [error, ctx]),
   };
-}
+};
 
-function noop() {}
+const noop = () => {};
 
 module.exports = { ENGINE_HOOKS, RESOLVER_HOOKS, createHookRunner };

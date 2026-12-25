@@ -1,4 +1,4 @@
-const { parseConditionsShape } = require('./validation');
+const { parseConditionsShape } = require('./validation/index.js');
 const { EXPR_META, assertBooleanResult } = require('../caching/expr-value.js');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
@@ -40,13 +40,7 @@ const evaluate = (condition, req) => {
  * Evaluates condition trees used in policies, derived roles and outputs.
  */
 class Conditions {
-  /**
-   * Parses a condition shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a condition shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseConditionsShape(shape, options);
   }
@@ -71,10 +65,6 @@ class Conditions {
 
   #shape = null;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = Conditions.parseShape(shape, options);
   }
@@ -83,13 +73,7 @@ class Conditions {
     return this.#shape;
   }
 
-  /**
-   * Evaluates the current condition or a nested condition against the request.
-   *
-   * @param {Record<string, unknown>} req
-   * @param {unknown} [condition]
-   * @returns {boolean}
-   */
+  /** Evaluates the current condition or a nested condition against the request. */
   isFulfilled(req, condition = undefined) {
     const cond = condition === undefined ? this.#shape.match : condition;
     if (typeof cond === 'function') return evaluate(cond, req);

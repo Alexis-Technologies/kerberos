@@ -423,7 +423,7 @@ describe('RelationSchema', () => {
 
     it('should accept the example schema with JSON Schema + Ajv', () => {
       const Ajv = require('ajv');
-      const { registerAjvKeywords } = require('../../src/validation');
+      const { registerAjvKeywords } = require('../../src/validation/index.js');
       const ajv = new Ajv({ allowUnionTypes: true });
       registerAjvKeywords(ajv);
       assert.ok(new RelationSchema(buildSchemaShape(), { ajv }));
@@ -431,7 +431,7 @@ describe('RelationSchema', () => {
 
     it('should accept the example schema with TypeBox + Ajv', () => {
       const Ajv = require('ajv');
-      const { registerAjvKeywords } = require('../../src/validation');
+      const { registerAjvKeywords } = require('../../src/validation/index.js');
       const t = require('@sinclair/typebox').Type;
       const ajv = new Ajv({ allowUnionTypes: true });
       registerAjvKeywords(ajv);

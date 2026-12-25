@@ -7,9 +7,6 @@ const { KerberosCacheError } = require('./errors.js');
  * adds to its load. `isFailure` leaves out errors that say nothing about the
  * health of the backend; `onChange` hears `'open'`, `'half-open'` and
  * `'closed'`.
- *
- * @param {(key: string) => Promise<unknown>} fn
- * @param {{ threshold: number, resetMs: number, isFailure: (error: unknown) => boolean, now: () => number, onChange: (state: string) => void }} options
  */
 const createBreaker = (fn, options) => {
   const { threshold, resetMs, isFailure, now, onChange } = options;

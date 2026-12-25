@@ -6,9 +6,8 @@
  * rules of the requested actions reference. This view answers exactly those
  * questions on demand — each imported set evaluates a name's definitions the
  * first time it is asked, and never evaluates a definition nobody asks about.
- * It exposes the `has` / `get` / `keys` subset of the Map the walk used to
- * receive, so `ResourcePolicy.evaluateRules` and `ruleCoversRole` read it
- * unchanged.
+ * It has the `has` / `get` / `keys` of a Map, which is what
+ * `ResourcePolicy.evaluateRules` and `ruleCoversRole` read.
  *
  * `keys()` lists the names that were resolved AND are active, in the order
  * the eager Map would have held them (import order, definition order, then
@@ -27,10 +26,6 @@ class DerivedRoleView {
   // name → { parentRoles } | null, once resolved (allocated on first use).
   #resolved = null;
 
-  /**
-   * @param {ReadonlyArray<{ names: readonly string[], resolve(name: string): { parentRoles: string[] } | null }>} activations
-   * @param {ReadonlyMap<string, string[] | null> | null} [granted]
-   */
   constructor(activations, granted = null) {
     this.#activations = activations;
     this.#granted = granted;

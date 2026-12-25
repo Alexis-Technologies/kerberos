@@ -3,11 +3,21 @@ const {
   ConditionsJsonSchemas,
   ConditionsTypeBoxSchemas,
   ConditionsZodSchemas,
-} = require('../../conditions');
-const { Constants, ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = require('../../constants');
-const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs');
-const { ALL_ACTIONS, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
-const { Variables, VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = require('../../variables');
+} = require('../../conditions/index.js');
+const {
+  Constants,
+  ConstantsJsonSchemas,
+  ConstantsTypeBoxSchemas,
+  ConstantsZodSchemas,
+} = require('../../constants/index.js');
+const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs/index.js');
+const { ALL_ACTIONS, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
+const {
+  Variables,
+  VariablesJsonSchemas,
+  VariablesTypeBoxSchemas,
+  VariablesZodSchemas,
+} = require('../../variables/index.js');
 
 class RolePolicyZodSchemas extends ZodSchemas {
   static buildRuleShape(z) {

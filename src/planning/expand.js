@@ -46,7 +46,7 @@ const ask = async (lookup, node) => {
 // id lists.
 const isList = (value) => typeof value === 'object' && value !== null && typeof value[Symbol.iterator] === 'function';
 
-async function resolveRelationIds(lookup, node) {
+const resolveRelationIds = async (lookup, node) => {
   const resolved = await ask(lookup, node);
   // A lookup may return an `{ ids, truncated }` envelope to signal an
   // INCOMPLETE id list (e.g. a resolver that capped at maxResults). Baking a
@@ -60,13 +60,13 @@ async function resolveRelationIds(lookup, node) {
   // "Not a list" is not "no ids": under a DENY an empty list allows every row.
   if (!isList(ids)) throw lookupError(node, 'returned no list of ids — return an empty list when there are none');
   return { list: [...ids], truncated: false };
-}
+};
 
-async function expandLogical(node, expandOne) {
+const expandLogical = async (node, expandOne) => {
   const children = new Array(node.children.length);
   for (let i = 0; i < node.children.length; i++) children[i] = await expandNode(node.children[i], expandOne);
   return node.t === 'and' ? andNode(children) : orNode(children);
-}
+};
 
 // O(1) node-kind dispatch; kinds outside the table (expr/opaque/const) hold no
 // relation nodes and pass through untouched.
@@ -82,21 +82,28 @@ const NODE_EXPANDERS = createDispatch({
  * id-membership expression. Lookups run sequentially: plans hold few distinct
  * relations, and `expandOne` memoizes by `name|relation`.
  */
-async function expandNode(node, expandOne) {
+const expandNode = async (node, expandOne) => {
   const expander = NODE_EXPANDERS[node.t];
   return expander ? expander(node, expandOne) : node;
-}
+};
+
+const truncatedNode = ({ name, relation }) => opaqueNode(`relation(${name}|${relation})`, 'relation-lookup-truncated');
+
+const idsNode = (ids) => {
+  if (ids.length === 0) return constNode(false);
+  const operands = [{ variable: 'request.resource.id' }, { value: ids }];
+  return exprNode({ expression: { operator: 'in', operands } });
+};
 
 /**
  * Expands the `relation` operands of a planResources response.
  *
- * @param {{ filter: { kind: string, condition?: object }, meta?: { filterDebug?: string } }} planResponse
  * @param {(args: { name: string, relation: string }) => Promise<Iterable<string>> | Iterable<string>} lookup
  *   Resolves one relation-backed derived role to the ids of the resources the
  *   principal holds the relation on (array or Set; empty → no access).
  * @returns {Promise<object>} a new response object with a materialized filter
  */
-async function expandRelationOperands(planResponse, lookup) {
+const expandRelationOperands = async (planResponse, lookup) => {
   if (typeof lookup !== 'function') {
     throw new KerberosConfigError('expandRelationOperands requires a lookup({ name, relation }) function', {
       code: 'ALX_ERR_INVALID_ARGUMENT',
@@ -110,17 +117,7 @@ async function expandRelationOperands(planResponse, lookup) {
     const key = `${node.name}|${node.relation}`;
     if (!memo.has(key)) {
       const { list, truncated } = await resolveRelationIds(lookup, node);
-      let expanded;
-      if (truncated) {
-        expanded = opaqueNode(`relation(${node.name}|${node.relation})`, 'relation-lookup-truncated');
-      } else if (list.length) {
-        expanded = exprNode({
-          expression: { operator: 'in', operands: [{ variable: 'request.resource.id' }, { value: list }] },
-        });
-      } else {
-        expanded = constNode(false);
-      }
-      memo.set(key, expanded);
+      memo.set(key, truncated ? truncatedNode(node) : idsNode(list));
     }
     return memo.get(key);
   };
@@ -129,6 +126,6 @@ async function expandRelationOperands(planResponse, lookup) {
   const response = { ...planResponse, filter: toFilter(node) };
   if (planResponse.meta) response.meta = { ...planResponse.meta, filterDebug: toDebugString(node) };
   return response;
-}
+};
 
 module.exports = { expandRelationOperands };

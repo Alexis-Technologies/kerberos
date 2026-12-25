@@ -1,9 +1,6 @@
-const { ConstantsZodSchemas } = require('../../constants/schemas');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
+const { ConstantsZodSchemas } = require('../../constants/schemas/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
 
-/**
- * Zod schema builders for variables.
- */
 class VariablesZodSchemas extends ZodSchemas {
   static buildShape(z) {
     return z.record(
@@ -28,9 +25,6 @@ class VariablesZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for variables.
- */
 class VariablesJsonSchemas extends JsonSchemas {
   static buildShape() {
     return JsonSchemas.buildRecordShape(JsonSchemas.buildFunctionShape());
@@ -54,9 +48,6 @@ class VariablesJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for variables.
- */
 class VariablesTypeBoxSchemas extends TypeBoxSchemas {
   static buildShape(t) {
     return t.Record(t.String(), TypeBoxSchemas.buildFunctionShape(t));

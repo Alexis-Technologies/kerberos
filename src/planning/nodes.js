@@ -32,13 +32,8 @@ const { KerberosValidationError } = require('../errors.js');
  * interpreter tables: lookups can never resolve to inherited members and the
  * hot path stays O(1) instead of a switch scan). Shared by the planning
  * modules.
- *
- * @param {Record<string, unknown>} entries
- * @returns {Record<string, unknown>}
  */
-function createDispatch(entries) {
-  return Object.assign(Object.create(null), entries);
-}
+const createDispatch = (entries) => Object.assign(Object.create(null), entries);
 
 // Runtime enum (typed as `enum PlanKind` in index.d.ts, like `Effect`).
 const PlanKind = Object.freeze({
@@ -50,21 +45,13 @@ const PlanKind = Object.freeze({
 const TRUE = Object.freeze({ t: 'const', v: true });
 const FALSE = Object.freeze({ t: 'const', v: false });
 
-function constNode(value) {
-  return value ? TRUE : FALSE;
-}
+const constNode = (value) => (value ? TRUE : FALSE);
 
-function exprNode(operand) {
-  return { t: 'expr', e: operand };
-}
+const exprNode = (operand) => ({ t: 'expr', e: operand });
 
-function opaqueNode(src, reason) {
-  return { t: 'opaque', src, reason };
-}
+const opaqueNode = (src, reason) => ({ t: 'opaque', src, reason });
 
-function relationNode(name, relation) {
-  return { t: 'relation', name, relation };
-}
+const relationNode = (name, relation) => ({ t: 'relation', name, relation });
 
 // Two opaque nodes are never provably the same condition (two distinct JS
 // functions can render identical sources), so they are exempt from dedup.
@@ -75,31 +62,26 @@ function relationNode(name, relation) {
 // failing the whole plan.
 const dedupKeys = new WeakMap();
 
-function dedupKey(node) {
+const dedupKey = (node) => {
   if (node.t === 'opaque') return null;
   if (dedupKeys.has(node)) return dedupKeys.get(node);
-  let key;
+  let key = null;
   try {
     key = JSON.stringify(node);
   } catch {
-    key = null;
+    // Not representable in JSON: the node has no key.
   }
   dedupKeys.set(node, key);
   return key;
-}
+};
 
 /**
  * Shared normalization for `and`/`or`. `absorbing` is the constant that
  * decides the whole node (`false` for and, `true` for or); the opposite
  * constant is the identity and is dropped. Flattening, dedup and the
  * constant checks all happen in the same single pass over the children.
- *
- * @param {'and' | 'or'} kind
- * @param {PlanNode[]} children
- * @param {boolean} absorbing
- * @returns {PlanNode}
  */
-function logicalNode(kind, children, absorbing) {
+const logicalNode = (kind, children, absorbing) => {
   const flat = [];
   const seen = new Set();
   for (const child of children) {
@@ -120,27 +102,23 @@ function logicalNode(kind, children, absorbing) {
   if (!flat.length) return constNode(!absorbing);
   if (flat.length === 1) return flat[0];
   return { t: kind, children: flat };
-}
+};
 
-function andNode(children) {
-  return logicalNode('and', children, false);
-}
+const andNode = (children) => logicalNode('and', children, false);
 
-function orNode(children) {
-  return logicalNode('or', children, true);
-}
+const orNode = (children) => logicalNode('or', children, true);
 
-function notNode(child) {
+const notNode = (child) => {
   if (child.t === 'const') return constNode(!child.v);
   if (child.t === 'not') return child.child;
   return { t: 'not', child };
-}
+};
 
-function buildLogicalOperand(node) {
+const buildLogicalOperand = (node) => {
   const operands = new Array(node.children.length);
   for (let i = 0; i < node.children.length; i++) operands[i] = toOperand(node.children[i]);
   return { expression: { operator: node.t, operands } };
-}
+};
 
 // O(1) node-kind dispatch for serialization into Cerbos operands.
 const OPERAND_BUILDERS = createDispatch({
@@ -157,38 +135,28 @@ const OPERAND_BUILDERS = createDispatch({
   }),
 });
 
-/**
- * Serializes a plan node into a Cerbos condition operand.
- *
- * @param {PlanNode} node
- * @returns {PlanOperand}
- */
-function toOperand(node) {
+/** Serializes a plan node into a Cerbos condition operand. */
+const toOperand = (node) => {
   const build = OPERAND_BUILDERS[node.t];
   if (!build) {
     throw new KerberosValidationError(`Unknown plan node: ${node.t}`, { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE' });
   }
   return build(node);
-}
+};
 
-/**
- * Converts a normalized plan node into the response `filter`.
- *
- * @param {PlanNode} node
- * @returns {{ kind: string, condition?: PlanOperand }}
- */
-function toFilter(node) {
+/** Converts a normalized plan node into the response `filter`. */
+const toFilter = (node) => {
   if (node.t === 'const') {
     return { kind: node.v ? PlanKind.AlwaysAllowed : PlanKind.AlwaysDenied };
   }
   return { kind: PlanKind.Conditional, condition: toOperand(node) };
-}
+};
 
-function fromOperandList(operands) {
+const fromOperandList = (operands) => {
   const nodes = new Array(operands.length);
   for (let i = 0; i < operands.length; i++) nodes[i] = fromOperand(operands[i]);
   return nodes;
-}
+};
 
 // O(1) operator dispatch for reconstruction; operators outside this table are
 // opaque-to-us expression leaves kept verbatim.
@@ -212,11 +180,8 @@ const FROM_EXPRESSION_BUILDERS = createDispatch({
  * opaque-to-us leaf kept verbatim. Reconstruction runs through the normalizing
  * constructors, so replacing a subtree and re-running `fromOperand` restores
  * normal form — this is what `expandRelationOperands` relies on.
- *
- * @param {PlanOperand} operand
- * @returns {PlanNode}
  */
-function fromOperand(operand) {
+const fromOperand = (operand) => {
   const expression = operand && typeof operand === 'object' ? operand.expression : undefined;
   if (!expression || typeof expression !== 'object') {
     if (operand && typeof operand === 'object' && typeof operand.value === 'boolean') {
@@ -226,9 +191,9 @@ function fromOperand(operand) {
   }
   const build = FROM_EXPRESSION_BUILDERS[expression.operator];
   return build ? build(expression.operands) : exprNode(operand);
-}
+};
 
-function renderOperand(operand) {
+const renderOperand = (operand) => {
   if (operand && typeof operand === 'object') {
     if ('variable' in operand) return String(operand.variable);
     if ('value' in operand) return JSON.stringify(operand.value);
@@ -240,29 +205,23 @@ function renderOperand(operand) {
     }
   }
   return JSON.stringify(operand);
-}
+};
 
 /**
  * Human-readable s-expression rendering of a plan node (the `meta.filterDebug`
  * payload, mirroring Cerbos).
- *
- * @param {PlanNode} node
- * @returns {string}
  */
-function toDebugString(node) {
+const toDebugString = (node) => {
   if (node.t === 'const') return String(node.v);
   return renderOperand(toOperand(node));
-}
+};
 
 /**
  * Counts the observability-relevant leaves of a plan: `opaque` (translator
  * must post-filter) and `relation` (ReBAC dependency to expand). Cursor-based
  * walk, no recursion.
- *
- * @param {PlanNode} node
- * @returns {{ opaque: number, relation: number }}
  */
-function countLeaves(node) {
+const countLeaves = (node) => {
   const counts = { opaque: 0, relation: 0 };
   const queue = [node];
   for (let i = 0; i < queue.length; i++) {
@@ -273,7 +232,7 @@ function countLeaves(node) {
     else if (current.t === 'not') queue.push(current.child);
   }
   return counts;
-}
+};
 
 module.exports = {
   FALSE,

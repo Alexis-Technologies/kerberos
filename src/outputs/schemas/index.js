@@ -1,9 +1,6 @@
-const { ConditionsZodSchemas } = require('../../conditions/schemas');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
+const { ConditionsZodSchemas } = require('../../conditions/schemas/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
 
-/**
- * Zod schema builders for outputs.
- */
 class OutputsZodSchemas extends ZodSchemas {
   static buildShape(z) {
     return z.union([
@@ -31,9 +28,6 @@ class OutputsZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for outputs.
- */
 class OutputsJsonSchemas extends JsonSchemas {
   static buildShape() {
     return {
@@ -56,9 +50,6 @@ class OutputsJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for outputs.
- */
 class OutputsTypeBoxSchemas extends TypeBoxSchemas {
   static buildShape(t) {
     return t.Union([

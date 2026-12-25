@@ -21,15 +21,13 @@
  * falls through). Across buckets an ALLOW from any role wins (anti-lockout).
  * Nothing decided anywhere → default deny.
  *
- * This one walk subsumes what used to be three separate mechanisms (resource
- * conflict resolution, the role-policy filter, per-source scope lookup), and
- * is shared by `ResourcePolicy.check` (a single-scope, no-rows instance of
- * it), both engine drivers, and — symbolically — the query planner.
+ * This one walk is shared by `ResourcePolicy.check` (a single-scope, no-rows
+ * instance of it), both engine drivers, and — symbolically — the query planner.
  *
  * Pure and synchronous; the engine resolves policies/derived roles first.
  */
 
-const { Effect } = require('./schemas');
+const { Effect } = require('./schemas/index.js');
 const { matchesPattern } = require('./matching.js');
 const { setOwn } = require('./own-property.js');
 
@@ -42,9 +40,9 @@ const { setOwn } = require('./own-property.js');
  * `role === null` is the anonymous bucket of a principal with no roles: only
  * bare-`*` patterns reach it.
  */
-function ruleCoversRole(rule, role, derivedRoles) {
-  // Policy rules carry a precompiled matcher; a plain rule object (legacy
-  // call shape) falls back to matching pattern by pattern.
+const ruleCoversRole = (rule, role, derivedRoles) => {
+  // Policy rules carry a precompiled matcher; a plain rule object
+  // falls back to matching pattern by pattern.
   const matcher = rule.rolesMatcher;
   if (matcher) {
     if (role === null ? matcher.matchesAll : matcher.matches(role)) return true;
@@ -56,8 +54,8 @@ function ruleCoversRole(rule, role, derivedRoles) {
   if (Array.isArray(rule.derivedRoles) && derivedRoles) {
     for (const name of rule.derivedRoles) {
       if (!derivedRoles.has(name)) continue;
-      // A plain Set (legacy call shape) carries no parentRoles — treat the
-      // active role as reaching every bucket.
+      // A plain Set (`ResourcePolicy.check`) carries no parentRoles: the active
+      // role reaches every bucket.
       const parentRoles = derivedRoles.get?.(name);
       if (!Array.isArray(parentRoles) || parentRoles.length === 0) return true;
       for (const pattern of parentRoles) {
@@ -66,10 +64,9 @@ function ruleCoversRole(rule, role, derivedRoles) {
     }
   }
   return false;
-}
+};
 
 /**
- * @param {object} input
  * @param {Record<string, unknown>} input.req - narrowed to the undecided actions
  * @param {Array<{
  *   scope: string,
@@ -80,9 +77,8 @@ function ruleCoversRole(rule, role, derivedRoles) {
  *   role after the walk so `meta.effectiveDerivedRoles` is complete (tracing only)
  * @param {boolean} [input.collectDerivedRoles] - fill `meta.effectiveDerivedRoles`
  *   at all (the engine skips it for untraced requests, whose meta is discarded)
- * @returns {{ effects: Map, outputs: Map, meta: { actions: Record<string, object>, effectiveDerivedRoles: string[] }, hadSources: boolean }}
  */
-function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collectDerivedRoles = true }) {
+const evaluateDecisionLayer = ({ req, scopes, settleDerivedRoles = false, collectDerivedRoles = true }) => {
   const effects = new Map();
   const outputs = new Map();
   const actionsMeta = {};
@@ -137,7 +133,7 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
     if (verdict === undefined) {
       verdict = policy.evaluateAllowlist(req);
       rowVerdicts.set(policy, verdict);
-      for (const [src, output] of verdict.outputs) outputs.set(src, output);
+      for (const entry of verdict.outputs) outputs.set(entry[0], entry[1]);
     }
     return verdict;
   };
@@ -239,6 +235,6 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
     meta: { actions: actionsMeta, effectiveDerivedRoles: [...effectiveDerivedRoles] },
     hadSources,
   };
-}
+};
 
 module.exports = { evaluateDecisionLayer, ruleCoversRole };

@@ -10,8 +10,6 @@
  * Used when `crypto.randomUUID` is unavailable — e.g. insecure (plain-HTTP)
  * contexts or older WebViews. Call IDs are correlation identifiers, not
  * security tokens, so this fallback is acceptable.
- *
- * @returns {string}
  */
 const pseudoUuidV4 = () =>
   'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
@@ -20,18 +18,10 @@ const pseudoUuidV4 = () =>
     return v.toString(16);
   });
 
-/**
- * Generates a UUID v4 call identifier.
- *
- * @returns {string}
- */
+/** Generates a UUID v4 call identifier. */
 const generateCallId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : pseudoUuidV4());
 
-/**
- * Returns a high-resolution timestamp in milliseconds.
- *
- * @returns {number}
- */
+/** Returns a high-resolution timestamp in milliseconds. */
 const getNow = () => (globalThis.performance ? globalThis.performance.now() : Date.now());
 
 const SILENT_CHANNEL = Object.freeze({ hasSubscribers: false, publish() {} });

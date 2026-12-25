@@ -1,4 +1,4 @@
 module.exports = {
   ...require('./resource-policy.js'),
-  ...require('./schemas'),
+  ...require('./schemas/index.js'),
 };

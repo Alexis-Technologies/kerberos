@@ -1,27 +1,17 @@
-const { ResourceMockZodSchemas } = require('./schemas');
-const { parseResourceMockShape } = require('./validation');
+const { ResourceMockZodSchemas } = require('./schemas/index.js');
+const { parseResourceMockShape } = require('./validation/index.js');
 
 /**
  * Represents a named resource fixture used by the test helpers.
  */
 class ResourceMock {
-  /**
-   * Parses a resource mock shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a resource mock shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseResourceMockShape(shape, options);
   }
 
   #shape = null;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = ResourceMock.parseShape(shape, options);
   }

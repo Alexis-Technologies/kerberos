@@ -11,15 +11,14 @@ const { setOwn } = require('./own-property.js');
  * constructor-time duplicate/deny guards would otherwise be bypassable by
  * mutating `policy.shape` afterwards).
  *
- * @param {unknown} node
  * @returns {unknown} the same node, frozen
  */
-function deepFreeze(node) {
+const deepFreeze = (node) => {
   if (!node || typeof node !== 'object' || Object.isFrozen(node)) return node;
   Object.freeze(node);
   for (const key of Object.keys(node)) deepFreeze(node[key]);
   return node;
-}
+};
 
 /**
  * Deep-copies the plain-object/array spine of a parsed policy shape while
@@ -30,11 +29,8 @@ function deepFreeze(node) {
  *
  * An own `__proto__` key is copied as a plain data property (defineProperty
  * bypasses the setter) — same discipline as the codec's deepTransform.
- *
- * @param {unknown} value
- * @returns {unknown}
  */
-function cloneShapeTree(value) {
+const cloneShapeTree = (value) => {
   if (Array.isArray(value)) {
     const out = new Array(value.length);
     for (let i = 0; i < value.length; i++) out[i] = cloneShapeTree(value[i]);
@@ -52,6 +48,6 @@ function cloneShapeTree(value) {
     return out;
   }
   return value;
-}
+};
 
 module.exports = { cloneShapeTree, deepFreeze };

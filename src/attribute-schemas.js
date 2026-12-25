@@ -29,7 +29,13 @@ const { readRecord } = require('./options.js');
 
 const ENFORCEMENT_LEVELS = new Set(['none', 'warn', 'reject']);
 
-function normalizeErrors(raw, ref) {
+/** What a validator function returned for one failure, as `{ path, message }`. */
+const toFailure = (entry) => {
+  if (typeof entry !== 'object' || entry === null) return { path: '', message: String(entry) };
+  return { path: typeof entry.path === 'string' ? entry.path : '', message: String(entry.message ?? 'invalid') };
+};
+
+const normalizeErrors = (raw, ref) => {
   if (raw === undefined || raw === null || raw === true) return [];
   if (raw === false) return [{ path: '', message: `does not match schema "${ref}"` }];
   if (!Array.isArray(raw)) {
@@ -38,16 +44,12 @@ function normalizeErrors(raw, ref) {
       { code: 'ALX_ERR_INVALID_OPTION' },
     );
   }
-  return raw.map((entry) => {
-    if (typeof entry === 'string') return { path: '', message: entry };
-    if (entry && typeof entry === 'object') {
-      return { path: typeof entry.path === 'string' ? entry.path : '', message: String(entry.message ?? 'invalid') };
-    }
-    return { path: '', message: String(entry) };
-  });
-}
+  const failures = [];
+  for (let i = 0; i < raw.length; i++) failures.push(toFailure(raw[i]));
+  return failures;
+};
 
-function compileDefinition(ref, definition, ajv) {
+const compileDefinition = (ref, definition, ajv) => {
   // Zod-like: anything exposing safeParse (covers Zod 3/4 schemas).
   if (definition && typeof definition.safeParse === 'function') {
     return (value) => {
@@ -78,17 +80,15 @@ function compileDefinition(ref, definition, ajv) {
   throw new KerberosConfigError(
     `Attribute schema "${ref}": expected a JSON Schema object, a Zod-like schema or a validator function`,
   );
-}
+};
 
 /**
  * Builds the engine's attribute-schema registry from the `schemas` option.
  * Returns `null` when enforcement is off (no option, or `enforcement: 'none'`).
  *
- * @param {{ enforcement?: string, definitions?: Record<string, unknown> } | null | undefined} options
  * @param {unknown} ajv - the engine's ajv option (used to compile JSON Schema definitions)
- * @returns {{ enforcement: 'warn' | 'reject', resolve(ref: string): (value: unknown) => Array<{ path: string, message: string }> } | null}
  */
-function createAttributeSchemaRegistry(options, ajv) {
+const createAttributeSchemaRegistry = (options, ajv) => {
   if (options === undefined || options === null) return null;
   readRecord(options, ['enforcement', 'definitions'], 'schemas option');
   const enforcement = options.enforcement ?? 'reject';
@@ -105,9 +105,7 @@ function createAttributeSchemaRegistry(options, ajv) {
   }
 
   const validators = new Map();
-  for (const [ref, definition] of Object.entries(definitions)) {
-    validators.set(ref, compileDefinition(ref, definition, ajv));
-  }
+  for (const ref of Object.keys(definitions)) validators.set(ref, compileDefinition(ref, definitions[ref], ajv));
 
   return {
     enforcement,
@@ -125,19 +123,23 @@ function createAttributeSchemaRegistry(options, ajv) {
       return validator;
     },
   };
-}
+};
+
+/** Cerbos semantics: validation is skipped only when EVERY requested action matches the `ignoreWhen` globs. */
+const ignoresAll = ({ ignoreMatcher }, actions) => {
+  if (!ignoreMatcher) return false;
+  for (const action of actions) if (!ignoreMatcher.matches(action)) return false;
+  return true;
+};
 
 /**
  * Validates one request's principal/resource attributes against the schema
  * bindings of the most specific resource policy in the chain that declares
  * any. Pure and synchronous — validators were compiled at construction.
  *
- * @param {{ enforcement: string, resolve(ref: string): Function }} registry
  * @param {Array<{ policy: { attributeSchemas: object | null } }>} resourceChain - most specific scope first
- * @param {Record<string, unknown>} req
- * @returns {Array<{ path: string, message: string, source: string }>}
  */
-function validateRequestAttributes(registry, resourceChain, req) {
+const validateRequestAttributes = (registry, resourceChain, req) => {
   let bindings = null;
   for (const entry of resourceChain) {
     if (entry.policy.attributeSchemas) {
@@ -149,20 +151,16 @@ function validateRequestAttributes(registry, resourceChain, req) {
 
   const errors = [];
   const sources = [
-    ['principalSchema', 'SOURCE_PRINCIPAL', req.P.attr],
-    ['resourceSchema', 'SOURCE_RESOURCE', req.R.attr],
+    { binding: bindings.principalSchema, source: 'SOURCE_PRINCIPAL', attr: req.P.attr },
+    { binding: bindings.resourceSchema, source: 'SOURCE_RESOURCE', attr: req.R.attr },
   ];
-  for (const [key, source, attr] of sources) {
-    const binding = bindings[key];
-    if (!binding) continue;
-    // Cerbos semantics: validation is skipped only when EVERY action in the
-    // request matches the ignoreWhen globs.
-    if (binding.ignoreMatcher && req.actions.every((action) => binding.ignoreMatcher.matches(action))) continue;
+  for (const { binding, source, attr } of sources) {
+    if (!binding || ignoresAll(binding, req.actions)) continue;
     for (const { path, message } of registry.resolve(binding.ref)(attr ?? {})) {
       errors.push({ path, message, source });
     }
   }
   return errors;
-}
+};
 
 module.exports = { createAttributeSchemaRegistry, validateRequestAttributes };

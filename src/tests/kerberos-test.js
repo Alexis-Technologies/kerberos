@@ -1,6 +1,6 @@
 const { ResourceMock, ResourcesMock, PrincipalMock, PrincipalsMock } = require('./mocks/index.js');
 const { Kerberos } = require('../kerberos.js');
-const { parseKerberosTestShape } = require('./validation');
+const { parseKerberosTestShape } = require('./validation/index.js');
 const { KerberosConfigError } = require('../errors.js');
 
 const invalidArgument = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
@@ -9,13 +9,7 @@ const invalidArgument = (message) => new KerberosConfigError(message, { code: 'A
  * Declarative test case for running authorization expectations against Kerberos.
  */
 class KerberosTest {
-  /**
-   * Parses a KerberosTest shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a KerberosTest shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseKerberosTestShape(shape, options);
   }
@@ -28,11 +22,6 @@ class KerberosTest {
 
   #resources = [];
 
-  /**
-   * @param {unknown} shape
-   * @param {Kerberos} [kerberos]
-   * @param {object} [options]
-   */
   constructor(shape, kerberos, options = {}) {
     this.#shape = KerberosTest.parseShape(shape, options);
     if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
@@ -41,17 +30,7 @@ class KerberosTest {
     if (this.#shape.input.resources instanceof ResourcesMock) this.#resources.push(this.#shape.input.resources);
   }
 
-  /**
-   * Registers the generated test cases in the provided test runtime.
-   *
-   * @param {object} options
-   * @param {Kerberos} [options.kerberos]
-   * @param {PrincipalsMock[]} [options.principals]
-   * @param {ResourcesMock[]} [options.resources]
-   * @param {boolean} [options.effectAsBoolean=false]
-   * @param {{ describe: Function, it: Function, assert: { ok: Function, strictEqual: Function } }} runtime
-   * @returns {void}
-   */
+  /** Registers the generated test cases in the provided test runtime. */
   run({ kerberos, principals, resources, effectAsBoolean = false }, { describe, it, assert }) {
     describe(this.#shape.name, () => {
       if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
@@ -115,9 +94,9 @@ class KerberosTest {
         }
 
         const resourceData = principalData.resources.get(resourceName);
-        for (const [action, effect] of Object.entries(expectedItem.actions)) {
+        for (const action of Object.keys(expectedItem.actions)) {
           resourceData.actions.add(action);
-          resourceData.expectedActions[action] = effect;
+          resourceData.expectedActions[action] = expectedItem.actions[action];
         }
         // Optional Cerbos-style outputs assertion: when `outputs` is present in
         // an expected entry, the runner deep-compares the response outputs.
@@ -125,8 +104,8 @@ class KerberosTest {
       }
 
       // For each principal, call checkResources once with all resources
-      for (const [principalName, principalData] of expectedByPrincipal.entries()) {
-        const { principal, resources: principalResourcesMap } = principalData;
+      for (const principalName of expectedByPrincipal.keys()) {
+        const { principal, resources: principalResourcesMap } = expectedByPrincipal.get(principalName);
 
         it(`should match expected actions for principal "${principalName}"`, async () => {
           const resourcesToCheck = [];
@@ -151,7 +130,8 @@ class KerberosTest {
 
             const resourceName = resourceData.resource.name;
 
-            for (const [action, expectedEffect] of Object.entries(resourceData.expectedActions)) {
+            for (const action of Object.keys(resourceData.expectedActions)) {
+              const expectedEffect = resourceData.expectedActions[action];
               const effect = result.actions[action];
               assert.ok(
                 effect !== undefined,

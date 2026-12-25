@@ -203,7 +203,7 @@
     "no-useless-escape": "error",
     "no-useless-rename": "error",
     "no-useless-return": "error",
-    "no-void": "error",
+    "no-void": "off",
     "no-with": "error",
     "prefer-const": [
       "error",

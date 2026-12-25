@@ -31,6 +31,7 @@ const {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
   assertBackends,
+  isAbsent,
   readBoolean,
   readCacheRetry,
   readChoice,
@@ -40,7 +41,7 @@ const {
   readMaxListeners,
   readRecord,
 } = require('../options.js');
-const { resolveValidationAdapter } = require('../validation');
+const { resolveValidationAdapter } = require('../validation/index.js');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
 const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
@@ -49,9 +50,7 @@ const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
 // audit sink) and the correlation fields of every resolver event payload.
 const SINK_LABELS = Object.freeze({ logger: 'diagnostics logger', hooks: 'lifecycle hook', events: 'event listener' });
 
-function runFields(run) {
-  return { callId: run.callId, kind: run.kind };
-}
+const runFields = (run) => ({ callId: run.callId, kind: run.kind });
 
 // SpiceDB uses the same default: depth is the only recursion guard — a
 // visited-set is deliberately NOT used because it is semantically unsound in
@@ -102,24 +101,22 @@ const EMPTY_CONTEXT = Object.freeze({});
  * inherited members and stay O(1) (same pattern as the codec's
  * NODE_EVALUATORS strategy tables).
  */
-function createDispatch(entries) {
-  return Object.assign(Object.create(null), entries);
-}
+const createDispatch = (entries) => Object.assign(Object.create(null), entries);
 
-function subjectToString(subject) {
+const subjectToString = (subject) => {
   const base = `${subject.type}:${subject.id}`;
   return subject.relation === null ? base : `${base}#${subject.relation}`;
-}
+};
 
-function subjectAdmissionKey(subject, caveat) {
+const subjectAdmissionKey = (subject, caveat) => {
   const isWildcard = subject.relation === null && subject.id === SUBJECT_WILDCARD_ID;
   return buildAdmissionKey(subject.type, subject.relation, isWildcard, caveat ? caveat.name : null);
-}
+};
 
 const RESERVED_REF_CHARS = /[\s:#@*|]/;
 
 // 'user:emilia' | { subject, caveat? } → { subject, caveat }
-function parseDocumentEntry(raw) {
+const parseDocumentEntry = (raw) => {
   if (typeof raw === 'string') return { subject: parseSubjectRef(raw), caveat: null };
   if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
     let caveat = null;
@@ -132,10 +129,10 @@ function parseDocumentEntry(raw) {
     return { subject: parseSubjectRef(raw.subject), caveat };
   }
   throw tupleError('Invalid relation document entry — expected a subject string or { subject, caveat? }');
-}
+};
 
 // 'document:readme#viewer' | { resource: 'document:readme', relation, caveat? }
-function parseReverseEntry(raw) {
+const parseReverseEntry = (raw) => {
   if (typeof raw === 'string') {
     const hash = raw.indexOf('#');
     if (hash === -1) throw tupleError(`Invalid reverse entry "${raw}" — expected "type:id#relation"`);
@@ -152,7 +149,7 @@ function parseReverseEntry(raw) {
     return { resource: parseObjectRef(raw.resource, 'resource'), relation: raw.relation, caveat };
   }
   throw tupleError('Invalid reverse entry — expected "type:id#relation" or { resource, relation }');
-}
+};
 
 const {
   addConcrete,
@@ -182,8 +179,7 @@ const {
 // one memo (the resources of a checkResources batch, a lookupResources
 // verification wave) wait for each other's work instead of repeating it.
 //
-// Waiting on an unfinished subproblem is what used to rule this out: on
-// cyclic data a computation would wait for itself. `waitingOn` records the
+// On cyclic data a computation could end up waiting for itself. `waitingOn` records the
 // one record each computation is waiting for at any moment — its own child
 // subproblem, or another computation's in-flight record. Evaluating one
 // subproblem is sequential (union/intersection/exclusion/arrow and userset
@@ -191,8 +187,7 @@ const {
 // most one other and the wait-for graph is a set of chains. Before waiting
 // on a record, the chain from that record is followed: reaching the waiter
 // itself means the wait would close a cycle, and the subproblem is computed
-// directly instead — exactly the pre-sharing behaviour, which runs into the
-// depth guard. Every added edge is checked this way, so the graph never
+// directly instead, until the depth guard ends it. Every added edge is checked this way, so the graph never
 // becomes cyclic and a wait can never deadlock.
 class InFlightCheck {
   /** @type {Promise<boolean> | null} */
@@ -207,13 +202,13 @@ class InFlightCheck {
 // treat it as a cycle and compute directly rather than wait.
 const MAX_WAIT_CHAIN = 100_000;
 
-function waitWouldCycle(target, waiter) {
+const waitWouldCycle = (target, waiter) => {
   let steps = 0;
   for (let node = target; node !== null; node = node.waitingOn) {
     if (node === waiter || (steps += 1) > MAX_WAIT_CHAIN) return true;
   }
   return false;
-}
+};
 
 // Monotonic id per resolver instance — part of the decision-memo scope key so
 // one caller-provided memo Map can never leak decisions across two resolvers
@@ -319,9 +314,6 @@ class RelationResolver {
 
   #reachabilityCollectors;
 
-  /**
-   * @param {object} options
-   */
   constructor(options = {}) {
     readRecord(options, RESOLVER_OPTIONS, 'resolver options');
     assertBackends(options);
@@ -580,10 +572,6 @@ class RelationResolver {
    * Accepts both the engine-contract form (`{ principal, resource, relation }`
    * with objects) and the standalone form (`{ resource: 'type:id', permission,
    * subject: 'type:id', context? }`).
-   *
-   * @param {Record<string, unknown>} args
-   * @param {{ memo?: Map<string, unknown> | null }} [opts]
-   * @returns {Promise<boolean>}
    */
   async check(args, opts = {}) {
     // Validation runs INSIDE the instrumented scope so argument errors get an
@@ -627,10 +615,6 @@ class RelationResolver {
    * Resolves which of the requested relations/permissions the subject holds
    * on the resource. Sequential on purpose: the shared session memo lets
    * later names reuse the subproblems (and cache reads) of earlier ones.
-   *
-   * @param {Record<string, unknown>} args
-   * @param {{ memo?: Map<string, unknown> | null }} [opts]
-   * @returns {Promise<Set<string>>}
    */
   async list(args, opts = {}) {
     return this.#runInstrumented(
@@ -675,10 +659,6 @@ class RelationResolver {
    * terminal subjects (auto-recursive through groups). Wildcards come back as
    * `'type:*'` strings, or `{ subject: 'type:*', exclusions: [...] }` under
    * exclusions.
-   *
-   * @param {Record<string, unknown>} args
-   * @param {{ memo?: Map<string, unknown> | null }} [opts]
-   * @returns {Promise<Array<string | { subject: string, exclusions: string[] }>>}
    */
   async lookupSubjects(args, opts = {}) {
     return this.#runInstrumented(
@@ -705,7 +685,9 @@ class RelationResolver {
 
         const subjectTypeFilter = typeof parsed.subjectType === 'string' ? parsed.subjectType : null;
         const results = [];
-        for (const [type, ids] of collected.concrete) {
+        for (const entry of collected.concrete) {
+          const type = entry[0];
+          const ids = entry[1];
           if (subjectTypeFilter && type !== subjectTypeFilter) continue;
           const exclusions = collected.wildcards.get(type);
           for (const id of ids) {
@@ -715,7 +697,9 @@ class RelationResolver {
             results.push(`${type}:${id}`);
           }
         }
-        for (const [type, exclusions] of collected.wildcards) {
+        for (const entry of collected.wildcards) {
+          const type = entry[0];
+          const exclusions = entry[1];
           if (subjectTypeFilter && type !== subjectTypeFilter) continue;
           if (exclusions.size) {
             const excluded = [];
@@ -745,10 +729,6 @@ class RelationResolver {
    * "Which resources of `resourceType` can the subject access?" — reachability
    * entrypoints over the reverse index plus candidate verification for
    * intersection/exclusion/caveat paths (SpiceDB's LookupResources2 pattern).
-   *
-   * @param {Record<string, unknown>} args
-   * @param {{ memo?: Map<string, unknown> | null }} [opts]
-   * @returns {Promise<string[]>}
    */
   async lookupResources(args, opts = {}) {
     return this.#runInstrumented(
@@ -803,11 +783,9 @@ class RelationResolver {
     );
   }
 
-  // -------------------------------------------------------------------------
   // Telemetry plumbing — every call is guarded; a broken tracer/meter must
   // never affect resolution, and with telemetry disabled the public methods
   // run the handler directly (zero instrumentation overhead).
-  // -------------------------------------------------------------------------
 
   #runInstrumented(reqKind, kind, handler, callId = null) {
     // Nothing observing: run the handler directly — no span, no `run` record,
@@ -863,7 +841,7 @@ class RelationResolver {
     // number a `metrics.increment()` arrow returns, a boolean, null…) keeps the
     // request — expression-bodied arrows must stay safe to use as hooks.
     if (replacement === null || typeof replacement !== 'object' || Array.isArray(replacement)) return args;
-    let enriched;
+    let enriched = null;
     try {
       enriched = this.#parseArgs(validator, label, replacement);
     } catch (error) {
@@ -912,9 +890,7 @@ class RelationResolver {
     this.#reportSinkFailure(sinkError, sink);
   }
 
-  // ---------------------------------------------------------------------------
   // Events façade (see src/events.js) — chainable, no public `emit`.
-  // ---------------------------------------------------------------------------
 
   on(eventName, listener) {
     this.#events.on(eventName, listener);
@@ -961,9 +937,7 @@ class RelationResolver {
     }
   }
 
-  // -------------------------------------------------------------------------
   // Argument normalization
-  // -------------------------------------------------------------------------
 
   #parseArgs(validator, label, args) {
     if (!validator) return args;
@@ -1101,10 +1075,8 @@ class RelationResolver {
       memo.set(this.#sharedKey, shared);
     }
 
-    let decisionsKey;
-    if (principal === this.#lastPrincipal && context === this.#lastContext) {
-      decisionsKey = this.#lastDecisionsKey;
-    } else {
+    let decisionsKey = this.#lastDecisionsKey;
+    if (principal !== this.#lastPrincipal || context !== this.#lastContext) {
       decisionsKey = `${this.#sharedKey}:p${this.#identityToken(principal)}:c${this.#identityToken(context)}`;
       this.#lastPrincipal = principal;
       this.#lastContext = context;
@@ -1120,10 +1092,8 @@ class RelationResolver {
     return { shared, decisions, principal, context, callId, sharesWork: true };
   }
 
-  // -------------------------------------------------------------------------
   // Diagnostics (fail-open logging; early return avoids the timestamp/object
   // allocations entirely when no logger is configured)
-  // -------------------------------------------------------------------------
 
   #logDebug(entry, message) {
     if (!this.#log.enabled) return;
@@ -1145,9 +1115,7 @@ class RelationResolver {
     }
   }
 
-  // -------------------------------------------------------------------------
   // Tuple storage — static indexes + cache-backed documents
-  // -------------------------------------------------------------------------
 
   #indexStaticTuple(raw) {
     const tuple = parseTuple(raw);
@@ -1178,7 +1146,9 @@ class RelationResolver {
   #ensureReverseStaticIndex() {
     if (this.#reverseStaticIndex) return this.#reverseStaticIndex;
     const index = new Map();
-    for (const [forwardKey, entries] of this.#forwardIndex) {
+    for (const indexed of this.#forwardIndex) {
+      const forwardKey = indexed[0];
+      const entries = indexed[1];
       const typeEnd = forwardKey.indexOf(':');
       const relationStart = forwardKey.indexOf('#', typeEnd + 1);
       const resource = { type: forwardKey.slice(0, typeEnd), id: forwardKey.slice(typeEnd + 1, relationStart) };
@@ -1199,7 +1169,7 @@ class RelationResolver {
 
   async #readCachedEntries(type, id, relation, session) {
     const key = `rel:${type}:${id}:${relation}`;
-    let value;
+    let value = null;
     try {
       // A transient backend failure surfaces as KerberosCacheError (after the
       // reader's retry loop) and propagates to the caller.
@@ -1297,7 +1267,7 @@ class RelationResolver {
     // forward direction, static and cached entries are UNIONED — a subject can
     // legitimately appear in both static tuples and backend-maintained docs.
     const key = `rel:rev:${subjectKey}`;
-    let value;
+    let value = null;
     try {
       value = await this.#reader.get(key);
     } catch (error) {
@@ -1354,12 +1324,10 @@ class RelationResolver {
     return this.#memoizeShared(session, `rev|${subjectKey}`, () => this.#loadReverseEntries(subjectKey, session));
   }
 
-  // -------------------------------------------------------------------------
   // Caveats — conditions see `{ P, ctx }`, deliberately NOT the resource:
   // SpiceDB caveats only receive context, and keeping R out of scope is what
   // makes memoized subproblems safely shareable across a batch of resources.
   // Written (tuple) context takes precedence over check-time context.
-  // -------------------------------------------------------------------------
 
   #evaluateCaveat(caveat, session) {
     const condition = this.#schema.getCaveat(caveat.name);
@@ -1370,11 +1338,7 @@ class RelationResolver {
     // tuple context or the caller's context object.
     const written = caveat.context;
     const checkTime = session.context;
-    let ctx;
-    if (written && checkTime) ctx = { ...checkTime, ...written };
-    else if (written) ctx = { ...written };
-    else if (checkTime) ctx = { ...checkTime };
-    else ctx = EMPTY_CONTEXT;
+    const ctx = written || checkTime ? { ...checkTime, ...written } : EMPTY_CONTEXT;
 
     try {
       return condition.isFulfilled({ P: session.principal, ctx, context: ctx }) === true;
@@ -1394,9 +1358,7 @@ class RelationResolver {
     }
   }
 
-  // -------------------------------------------------------------------------
   // Check engine
-  // -------------------------------------------------------------------------
 
   // Single pass over the document: terminal matches (exact subjects,
   // including userset subjects, and type-wide wildcards) resolve immediately
@@ -1521,14 +1483,12 @@ class RelationResolver {
     return node ? this.#evalRewrite(node, resource, subject, session, depth, frame) : Promise.resolve(false);
   }
 
-  // -------------------------------------------------------------------------
   // Reachability analysis (structural, memoized per resolver; the memo entry
   // is seeded before the walk so recursive schemas converge) — which
   // relations ON the type can contribute candidates, which arrows jump to
   // other objects, and whether candidates must be re-verified with check()
   // (intersections, exclusions, `.all` arrows or caveated refs on the path —
   // SpiceDB's "optimized vs full entrypoints" distinction).
-  // -------------------------------------------------------------------------
 
   #collectReachabilityNode(type, node, analysis, visited) {
     const collector = this.#reachabilityCollectors[node.kind];
@@ -1562,9 +1522,7 @@ class RelationResolver {
     return analysis;
   }
 
-  // -------------------------------------------------------------------------
   // Reverse lookups
-  // -------------------------------------------------------------------------
 
   // The membership closure of a subject: every userset (`type:id#relation`)
   // the subject transitively belongs to via direct tuples, plus the type-wide
@@ -1732,9 +1690,7 @@ class RelationResolver {
     return ids;
   }
 
-  // -------------------------------------------------------------------------
   // lookupSubjects collection
-  // -------------------------------------------------------------------------
 
   async #collectRelationSubjects(resource, relation, session, depth) {
     const result = emptySubjectSet();
@@ -1786,35 +1742,37 @@ class RelationResolver {
     const memoKey = `subjects|${resource.type}:${resource.id}#${name}`;
     if (session.shared.has(memoKey)) return session.shared.get(memoKey);
 
-    let result;
-    if (this.#schema.getRelationSubjects(resource.type, name)) {
-      result = await this.#collectRelationSubjects(resource, name, session, depth);
-    } else {
-      const node = this.#schema.getPermissionNode(resource.type, name);
-      result = node ? await this.#collectRewriteSubjects(node, resource, session, depth) : emptySubjectSet();
-    }
-
+    const result = await this.#collectNamedSubjects(resource, name, session, depth);
     session.shared.set(memoKey, result);
     return result;
   }
+
+  async #collectNamedSubjects(resource, name, session, depth) {
+    if (this.#schema.getRelationSubjects(resource.type, name)) {
+      return this.#collectRelationSubjects(resource, name, session, depth);
+    }
+    const node = this.#schema.getPermissionNode(resource.type, name);
+    return node ? this.#collectRewriteSubjects(node, resource, session, depth) : emptySubjectSet();
+  }
 }
 
-function resolveName(args, label) {
+const resolveName = (args, label) => {
   const relation = args.relation ?? args.permission;
   if (typeof relation !== 'string' || !relation.length) {
     throw argumentError(`${label} requires a "relation" or "permission" name`);
   }
-  if (args.relation != null && args.permission != null && args.relation !== args.permission) {
+  if (!isAbsent(args.relation) && !isAbsent(args.permission) && args.relation !== args.permission) {
     throw argumentError(`${label} received both "relation" and "permission" with different values`);
   }
   return relation;
-}
+};
 
-function compareSubjectResults(left, right) {
+const compareSubjectResults = (left, right) => {
   const a = typeof left === 'string' ? left : left.subject;
   const b = typeof right === 'string' ? right : right.subject;
-  return a < b ? -1 : a > b ? 1 : 0;
-}
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+};
 
 module.exports = {
   RelationResolver,

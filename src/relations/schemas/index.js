@@ -3,13 +3,9 @@ const {
   ConditionsJsonSchemas,
   ConditionsTypeBoxSchemas,
   ConditionsZodSchemas,
-} = require('../../conditions');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
+} = require('../../conditions/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
 
-/**
- * Zod schema builders for the ReBAC relation schema, tuples and resolver
- * arguments.
- */
 class RelationsZodSchemas extends ZodSchemas {
   static buildSubjectRefShape(z) {
     // 'user' | 'user:*' | 'group#member' | { type, relation?, wildcard?, caveat? }
@@ -123,10 +119,6 @@ class RelationsZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for the ReBAC relation schema, tuples and
- * resolver arguments.
- */
 class RelationsJsonSchemas extends JsonSchemas {
   // Monotonic counter that keeps each generated permission-expression `$id`
   // unique so recursive `$ref`s never collide across embedded schemas.
@@ -295,10 +287,6 @@ class RelationsJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for the ReBAC relation schema, tuples and resolver
- * arguments.
- */
 class RelationsTypeBoxSchemas extends TypeBoxSchemas {
   static buildSubjectRefShape(t) {
     return t.Union([

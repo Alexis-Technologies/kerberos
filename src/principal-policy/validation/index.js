@@ -1,8 +1,12 @@
-const { parseWithValidation } = require('../../validation');
+const { parseWithValidation } = require('../../validation/index.js');
 const { KerberosPolicyError } = require('../../errors.js');
-const { PrincipalPolicyJsonSchemas, PrincipalPolicyTypeBoxSchemas, PrincipalPolicyZodSchemas } = require('../schemas');
+const {
+  PrincipalPolicyJsonSchemas,
+  PrincipalPolicyTypeBoxSchemas,
+  PrincipalPolicyZodSchemas,
+} = require('../schemas/index.js');
 
-function parsePrincipalPolicyShape(shape, options = {}) {
+const parsePrincipalPolicyShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     ErrorClass: KerberosPolicyError,
@@ -10,7 +14,7 @@ function parsePrincipalPolicyShape(shape, options = {}) {
     buildTypeBox: (t) => PrincipalPolicyTypeBoxSchemas.buildShape(t),
     buildZod: (z) => PrincipalPolicyZodSchemas.buildShape(z),
   });
-}
+};
 
 module.exports = {
   parsePrincipalPolicyShape,

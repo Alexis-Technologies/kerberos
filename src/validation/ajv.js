@@ -15,13 +15,8 @@ const TYPE_CHECKS = Object.assign(Object.create(null), {
   undefined: (value) => typeof value === 'undefined',
 });
 
-/**
- * Registers Kerberos-specific Ajv keywords needed to validate the policy DSL.
- *
- * @param {{ addKeyword?: (config: Record<string, unknown>) => unknown }} ajv
- * @returns {unknown}
- */
-function registerAjvKeywords(ajv) {
+/** Registers Kerberos-specific Ajv keywords needed to validate the policy DSL. */
+const registerAjvKeywords = (ajv) => {
   if (!ajv || typeof ajv.addKeyword !== 'function') {
     throw new KerberosConfigError('Ajv instance with addKeyword() is required');
   }
@@ -49,7 +44,7 @@ function registerAjvKeywords(ajv) {
   }
 
   return ajv;
-}
+};
 
 module.exports = {
   registerAjvKeywords,

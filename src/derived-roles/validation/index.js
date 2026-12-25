@@ -1,15 +1,9 @@
-const { parseWithValidation } = require('../../validation');
+const { parseWithValidation } = require('../../validation/index.js');
 const { KerberosPolicyError } = require('../../errors.js');
-const { DerivedRolesJsonSchemas, DerivedRolesTypeBoxSchemas, DerivedRolesZodSchemas } = require('../schemas');
+const { DerivedRolesJsonSchemas, DerivedRolesTypeBoxSchemas, DerivedRolesZodSchemas } = require('../schemas/index.js');
 
-/**
- * Parses derived roles input with the configured validation backend.
- *
- * @param {unknown} shape
- * @param {object} [options]
- * @returns {unknown}
- */
-function parseDerivedRolesShape(shape, options = {}) {
+/** Parses derived roles input with the configured validation backend. */
+const parseDerivedRolesShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     ErrorClass: KerberosPolicyError,
@@ -17,7 +11,7 @@ function parseDerivedRolesShape(shape, options = {}) {
     buildTypeBox: (t) => DerivedRolesTypeBoxSchemas.buildShape(t),
     buildZod: (z) => DerivedRolesZodSchemas.buildShape(z),
   });
-}
+};
 
 module.exports = {
   parseDerivedRolesShape,

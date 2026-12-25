@@ -1,4 +1,4 @@
-const { parseWithValidation } = require('../../../validation');
+const { parseWithValidation } = require('../../../validation/index.js');
 const {
   PrincipalMockJsonSchemas,
   PrincipalMockTypeBoxSchemas,
@@ -12,43 +12,43 @@ const {
   ResourcesMockJsonSchemas,
   ResourcesMockTypeBoxSchemas,
   ResourcesMockZodSchemas,
-} = require('../schemas');
+} = require('../schemas/index.js');
 
-function parsePrincipalMockShape(shape, options = {}) {
+const parsePrincipalMockShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     buildJson: () => PrincipalMockJsonSchemas.buildShape(),
     buildTypeBox: (t) => PrincipalMockTypeBoxSchemas.buildShape(t),
     buildZod: (z) => PrincipalMockZodSchemas.buildShape(z),
   });
-}
+};
 
-function parsePrincipalsMockShape(shape, PrincipalMock, options = {}) {
+const parsePrincipalsMockShape = (shape, PrincipalMock, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     buildJson: () => PrincipalsMockJsonSchemas.buildShape(PrincipalMock),
     buildTypeBox: (t) => PrincipalsMockTypeBoxSchemas.buildShape(t, PrincipalMock),
     buildZod: (z) => PrincipalsMockZodSchemas.buildShape(z, PrincipalMock),
   });
-}
+};
 
-function parseResourceMockShape(shape, options = {}) {
+const parseResourceMockShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     buildJson: () => ResourceMockJsonSchemas.buildShape(),
     buildTypeBox: (t) => ResourceMockTypeBoxSchemas.buildShape(t),
     buildZod: (z) => ResourceMockZodSchemas.buildShape(z),
   });
-}
+};
 
-function parseResourcesMockShape(shape, ResourceMock, options = {}) {
+const parseResourcesMockShape = (shape, ResourceMock, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     buildJson: () => ResourcesMockJsonSchemas.buildShape(ResourceMock),
     buildTypeBox: (t) => ResourcesMockTypeBoxSchemas.buildShape(t, ResourceMock),
     buildZod: (z) => ResourcesMockZodSchemas.buildShape(z, ResourceMock),
   });
-}
+};
 
 module.exports = {
   parsePrincipalMockShape,

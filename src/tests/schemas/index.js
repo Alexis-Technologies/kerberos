@@ -1,4 +1,4 @@
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas, Effect } = require('../../schemas');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas, Effect } = require('../../schemas/index.js');
 const {
   PrincipalMock,
   PrincipalsMock,
@@ -10,11 +10,8 @@ const {
   ResourcesMockJsonSchemas,
   ResourcesMockTypeBoxSchemas,
   ResourcesMockZodSchemas,
-} = require('../mocks');
+} = require('../mocks/index.js');
 
-/**
- * Zod schema builders for KerberosTest.
- */
 class KerberosTestZodSchemas extends ZodSchemas {
   static buildInputShape(z) {
     return z.object({
@@ -92,7 +89,7 @@ class KerberosTestJsonSchemas extends JsonSchemas {
           anyOf: [{ type: 'string' }, JsonSchemas.buildInstanceOfShape(ResourceMock)],
         },
         actions: JsonSchemas.buildRecordShape({
-          anyOf: [{ enum: Object.values(Effect) }, { type: 'boolean' }],
+          anyOf: [{ enum: [Effect.Allow, Effect.Deny] }, { type: 'boolean' }],
         }),
         outputs: { type: 'array' },
       },
@@ -145,9 +142,6 @@ class KerberosTestTypeBoxSchemas extends TypeBoxSchemas {
   }
 }
 
-/**
- * Zod schema builders for KerberosTests.
- */
 class KerberosTestsZodSchemas extends ZodSchemas {
   static buildTestsPolicyShape(z, KerberosTest) {
     return z.object({

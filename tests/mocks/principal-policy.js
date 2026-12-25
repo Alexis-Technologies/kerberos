@@ -1,4 +1,4 @@
-const { Effect } = require('../../src');
+const { Effect } = require('../../src/index.js');
 
 function buildSallyPrincipalPolicy({ version = 'default', scope } = {}) {
   return {

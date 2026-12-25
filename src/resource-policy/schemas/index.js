@@ -3,15 +3,22 @@ const {
   ConditionsJsonSchemas,
   ConditionsTypeBoxSchemas,
   ConditionsZodSchemas,
-} = require('../../conditions');
-const { Constants, ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = require('../../constants');
-const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs');
-const { ALL_ACTIONS, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
-const { Variables, VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = require('../../variables');
+} = require('../../conditions/index.js');
+const {
+  Constants,
+  ConstantsJsonSchemas,
+  ConstantsTypeBoxSchemas,
+  ConstantsZodSchemas,
+} = require('../../constants/index.js');
+const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs/index.js');
+const { ALL_ACTIONS, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
+const {
+  Variables,
+  VariablesJsonSchemas,
+  VariablesTypeBoxSchemas,
+  VariablesZodSchemas,
+} = require('../../variables/index.js');
 
-/**
- * Zod schema builders for resource policies.
- */
 class ResourcePolicyZodSchemas extends ZodSchemas {
   static buildRuleShape(z) {
     return z
@@ -80,9 +87,6 @@ class ResourcePolicyZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for resource policies.
- */
 class ResourcePolicyJsonSchemas extends JsonSchemas {
   static buildRuleShape() {
     return {
@@ -91,7 +95,7 @@ class ResourcePolicyJsonSchemas extends JsonSchemas {
           {
             name: { type: 'string' },
             actions: JsonSchemas.buildNonEmptyArrayShape({ type: 'string' }),
-            effect: { enum: Object.values(Effect) },
+            effect: { enum: [Effect.Allow, Effect.Deny] },
             roles: JsonSchemas.buildNonEmptyArrayShape({
               anyOf: [{ type: 'string' }, { const: ALL_ACTIONS }],
             }),
@@ -167,9 +171,6 @@ class ResourcePolicyJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for resource policies.
- */
 class ResourcePolicyTypeBoxSchemas extends TypeBoxSchemas {
   static buildRuleShape(t) {
     return t.Intersect([

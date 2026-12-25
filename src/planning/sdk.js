@@ -22,7 +22,7 @@ const { KerberosValidationError } = require('../errors.js');
 
 const notTranslatable = (message) => new KerberosValidationError(message, { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE' });
 
-function convertOperand(operand, path) {
+const convertOperand = (operand, path) => {
   if (operand && typeof operand === 'object') {
     if ('value' in operand) return { value: operand.value };
     if ('variable' in operand) return { name: operand.variable };
@@ -38,24 +38,20 @@ function convertOperand(operand, path) {
       if (typeof operator !== 'string' || !Array.isArray(operands)) {
         throw notTranslatable(`toCerbosQueryPlan: malformed expression operand at ${path}`);
       }
-      return {
-        operator,
-        operands: operands.map((child, i) => convertOperand(child, `${path}.operands[${i}]`)),
-      };
+      const converted = [];
+      for (let i = 0; i < operands.length; i++) converted.push(convertOperand(operands[i], `${path}.operands[${i}]`));
+      return { operator, operands: converted };
     }
   }
   throw notTranslatable(`toCerbosQueryPlan: unrecognized plan operand at ${path}`);
-}
+};
 
 /**
  * Converts a Kerberos `planResources` response (or its `filter`) into the
  * `@cerbos/core`-SDK-shaped `{ kind, condition? }` object the official Cerbos
  * ORM adapters accept.
- *
- * @param {{ filter?: { kind: string, condition?: unknown }, kind?: string, condition?: unknown }} planOrFilter
- * @returns {{ kind: string, condition?: unknown }}
  */
-function toCerbosQueryPlan(planOrFilter) {
+const toCerbosQueryPlan = (planOrFilter) => {
   const filter =
     planOrFilter && typeof planOrFilter === 'object' && planOrFilter.filter ? planOrFilter.filter : planOrFilter;
   if (!filter || typeof filter !== 'object' || typeof filter.kind !== 'string') {
@@ -66,6 +62,6 @@ function toCerbosQueryPlan(planOrFilter) {
     throw notTranslatable('toCerbosQueryPlan: a KIND_CONDITIONAL filter must carry a condition');
   }
   return { kind: filter.kind, condition: convertOperand(filter.condition, 'condition') };
-}
+};
 
 module.exports = { toCerbosQueryPlan };

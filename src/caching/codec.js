@@ -16,13 +16,8 @@ const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
 /**
  * Builds a prototype-less dispatch table so lookups can never resolve to
  * inherited members (e.g. `constructor`, `__proto__`) and stay O(1).
- *
- * @param {Record<string, unknown>} entries
- * @returns {Record<string, unknown>}
  */
-function createDispatch(entries) {
-  return Object.assign(Object.create(null), entries);
-}
+const createDispatch = (entries) => Object.assign(Object.create(null), entries);
 
 // Short-circuit operators must evaluate their right branch lazily, so they are
 // handled explicitly instead of through the eager binary dispatch table.
@@ -76,7 +71,7 @@ const UNARY_OPS = createDispatch({
 // JavaScript semantics.
 const COMPARABLE_TYPES = new Set(['number', 'string', 'boolean']);
 
-function assertComparable(operator, left, right) {
+const assertComparable = (operator, left, right) => {
   // A MISSING attribute is not a type confusion, and JavaScript already gives
   // it the outcome CEL's "no such key" error produces in Cerbos: the rule is
   // not satisfied, whichever way the comparison is written (`undefined < 3`
@@ -93,7 +88,7 @@ function assertComparable(operator, left, right) {
         '(relational operators require two numbers, two strings or two booleans)',
     );
   }
-}
+};
 
 const STRICT_BINARY_OPS = createDispatch({
   ...BINARY_OPS,
@@ -118,9 +113,7 @@ const STRICT_BINARY_OPS = createDispatch({
 const RELATIONAL_MODES = createDispatch({ strict: STRICT_BINARY_OPS, js: BINARY_OPS });
 const DEFAULT_RELATIONAL = 'strict';
 
-function resolveBinaryOps(relational) {
-  return RELATIONAL_MODES[relational ?? DEFAULT_RELATIONAL] ?? STRICT_BINARY_OPS;
-}
+const resolveBinaryOps = (relational) => RELATIONAL_MODES[relational ?? DEFAULT_RELATIONAL] ?? STRICT_BINARY_OPS;
 
 const ALLOWED_BINARY_OPS = new Set([...SHORT_CIRCUIT_OPS, ...Object.keys(BINARY_OPS)]);
 
@@ -248,17 +241,22 @@ const astCacheByJsep = new WeakMap();
 // impossible. The interpreter only ever reads nodes.
 const { deepFreeze } = require('../freeze.js');
 
+const parseSource = (expr, jsepInstance) => {
+  try {
+    return jsepInstance(expr);
+  } catch (error) {
+    throw syntaxError(`Failed to parse expression: ${messageOf(error)}`, error);
+  }
+};
+
 /**
  * Parses an expression once and caches the resulting AST keyed by both the
  * jsep instance and the expression string. The cache is bounded (FIFO
  * eviction) and expressions are rejected beyond the length/depth limits.
  *
- * @param {string} expr
  * @param {Function} jsepInstance  - a pre-configured jsep callable
- * @param {{ maxCachedExprs: number, maxExprLength: number, maxDepth: number }} [limits]
- * @returns {Record<string, unknown>}
  */
-function parseExpr(expr, jsepInstance, limits = DEFAULT_LIMITS) {
+const parseExpr = (expr, jsepInstance, limits = DEFAULT_LIMITS) => {
   if (typeof expr !== 'string') throw syntaxError('Expression must be a string');
   if (expr.length > limits.maxExprLength) {
     throw overLimit(`Expression exceeds the maximum length of ${limits.maxExprLength} characters`);
@@ -281,12 +279,7 @@ function parseExpr(expr, jsepInstance, limits = DEFAULT_LIMITS) {
     return cached;
   }
 
-  let ast;
-  try {
-    ast = jsepInstance(expr);
-  } catch (error) {
-    throw syntaxError(`Failed to parse expression: ${messageOf(error)}`, error);
-  }
+  const ast = parseSource(expr, jsepInstance);
   validateNode(ast, limits.maxDepth);
   deepFreeze(ast);
 
@@ -295,14 +288,12 @@ function parseExpr(expr, jsepInstance, limits = DEFAULT_LIMITS) {
   if (cache.size >= limits.maxCachedExprs) cache.delete(cache.keys().next().value);
   cache.set(expr, ast);
   return ast;
-}
+};
 
 /**
  * Structural fail-fast gate: ensures the AST only contains node types and
  * operators on the allowlist. Identifier names and member keys are enforced at
  * evaluation time (they depend on the runtime context), giving defense in depth.
- *
- * @param {Record<string, unknown>} node
  */
 // O(1) node-type dispatch for structural validation. Mirrors NODE_EVALUATORS so
 // every evaluable node type has a matching gate (defense in depth).
@@ -372,7 +363,7 @@ const NODE_VALIDATORS = createDispatch({
   },
 });
 
-function validateNode(node, maxDepth = DEFAULT_LIMITS.maxDepth, depth = 0) {
+const validateNode = (node, maxDepth = DEFAULT_LIMITS.maxDepth, depth = 0) => {
   if (!node || typeof node !== 'object') throw syntaxError('Invalid expression node');
   if (depth > maxDepth) {
     throw overLimit(`Expression exceeds the maximum nesting depth of ${maxDepth}`);
@@ -381,15 +372,15 @@ function validateNode(node, maxDepth = DEFAULT_LIMITS.maxDepth, depth = 0) {
   const validator = NODE_VALIDATORS[node.type];
   if (!validator) throw forbidden(`Unsupported expression node: ${node.type}`);
   validator(node, maxDepth, depth);
-}
+};
 
-function safeKey(key) {
+const safeKey = (key) => {
   const keyStr = typeof key === 'symbol' ? key.toString() : String(key);
   if (BLOCKED_KEYS.has(keyStr)) throw forbidden(`Access to "${keyStr}" is not allowed`);
   return keyStr;
-}
+};
 
-function evalMember(node, ctx, config) {
+const evalMember = (node, ctx, config) => {
   const object = evalNode(node.object, ctx, config);
   const rawKey = node.computed ? evalNode(node.property, ctx, config) : node.property.name;
   const keyStr = safeKey(rawKey);
@@ -399,9 +390,9 @@ function evalMember(node, ctx, config) {
   }
 
   return object[rawKey];
-}
+};
 
-function evalBinary(node, ctx, config) {
+const evalBinary = (node, ctx, config) => {
   const { operator } = node;
 
   if (operator === '&&') {
@@ -423,35 +414,32 @@ function evalBinary(node, ctx, config) {
   const left = evalNode(node.left, ctx, config);
   const right = evalNode(node.right, ctx, config);
   return handler(left, right);
-}
+};
 
-function evalUnary(node, ctx, config) {
+const evalUnary = (node, ctx, config) => {
   const handler = UNARY_OPS[node.operator];
   if (!handler) throw forbidden(`Unary operator "${node.operator}" is not allowed`);
   return handler(evalNode(node.argument, ctx, config));
-}
+};
 
-function evalObject(node, ctx, config) {
+const evalObject = (node, ctx, config) => {
   const result = {};
   for (const property of node.properties) {
-    const rawKey = property.computed
-      ? evalNode(property.key, ctx, config)
-      : property.key.type === 'Identifier'
-        ? property.key.name
-        : evalNode(property.key, ctx, config);
+    const isName = !property.computed && property.key.type === 'Identifier';
+    const rawKey = isName ? property.key.name : evalNode(property.key, ctx, config);
     const keyStr = safeKey(rawKey);
     result[keyStr] = evalNode(property.shorthand ? property.key : property.value, ctx, config);
   }
   return result;
-}
+};
 
-function evalArguments(nodeArguments, ctx, config) {
+const evalArguments = (nodeArguments, ctx, config) => {
   const args = new Array(nodeArguments.length);
   for (let i = 0; i < nodeArguments.length; i++) args[i] = evalNode(nodeArguments[i], ctx, config);
   return args;
-}
+};
 
-function evalCall(node, ctx, config) {
+const evalCall = (node, ctx, config) => {
   const { callee } = node;
   if (!callee) throw forbidden('Only whitelisted function or method calls are allowed');
   const args = evalArguments(node.arguments ?? [], ctx, config);
@@ -507,9 +495,9 @@ function evalCall(node, ctx, config) {
   const fn = receiver[methodStr];
   if (typeof fn !== 'function') throw wrongType(`"${methodStr}" is not a callable method`);
   return fn.apply(receiver, args);
-}
+};
 
-function evalNew(node, ctx, config) {
+const evalNew = (node, ctx, config) => {
   if (!node.callee || node.callee.type !== 'Identifier') {
     throw forbidden('Only whitelisted constructors are allowed (Date)');
   }
@@ -526,32 +514,32 @@ function evalNew(node, ctx, config) {
 
   const args = evalArguments(node.arguments, ctx, config);
   return new Constructor(...args);
-}
+};
 
-function evalIdentifier(node, ctx, config) {
+const evalIdentifier = (node, ctx, config) => {
   if (Object.prototype.hasOwnProperty.call(ALLOWED_GLOBALS, node.name)) return ALLOWED_GLOBALS[node.name];
-  if (config.roots.has(node.name)) return ctx == null ? undefined : ctx[node.name];
+  if (config.roots.has(node.name)) return ctx?.[node.name];
   throw forbidden(
     `Unknown identifier "${node.name}" (allowed roots: ${[...config.roots].join(', ')}, Math, Date, ${Object.keys(GLOBAL_FUNCTIONS).join(', ')})`,
   );
-}
+};
 
-function evalArray(node, ctx, config) {
+const evalArray = (node, ctx, config) => {
   const { elements } = node;
   const result = new Array(elements.length);
   for (let i = 0; i < elements.length; i++) result[i] = evalNode(elements[i], ctx, config);
   return result;
-}
+};
 
-function evalConditional(node, ctx, config) {
+const evalConditional = (node, ctx, config) => {
   return evalNode(node.test, ctx, config)
     ? evalNode(node.consequent, ctx, config)
     : evalNode(node.alternate, ctx, config);
-}
+};
 
-function throwCompound() {
+const throwCompound = () => {
   throw forbidden('Compound expressions are not allowed');
-}
+};
 
 // O(1) node-type dispatch used by the interpreter hot path. A prototype-less
 // table guarantees an unknown/poisoned `node.type` resolves to `undefined`.
@@ -569,32 +557,34 @@ const NODE_EVALUATORS = createDispatch({
   Compound: throwCompound,
 });
 
-function evalNode(node, ctx, config) {
+const evalNode = (node, ctx, config) => {
   const evaluator = NODE_EVALUATORS[node.type];
   if (!evaluator) throw forbidden(`Unsupported expression node: ${node.type}`);
   return evaluator(node, ctx, config);
-}
+};
 
-function hasExprDescriptorKey(value) {
+const hasExprDescriptorKey = (value) => {
   return (
     Boolean(value) &&
     typeof value === 'object' &&
     !Array.isArray(value) &&
     Object.prototype.hasOwnProperty.call(value, '$expr')
   );
-}
+};
 
-function isExprDescriptor(value) {
-  return hasExprDescriptorKey(value) && typeof value.$expr === 'string';
-}
+const isExprDescriptor = (value) => hasExprDescriptorKey(value) && typeof value.$expr === 'string';
 
-function deepTransform(value, handlers) {
+const deepTransform = (value, handlers) => {
   if (hasExprDescriptorKey(value)) {
     if (typeof value.$expr !== 'string') throw syntaxError('$expr must be a string');
     return handlers.expr(value);
   }
   if (typeof value === 'function') return handlers.func(value);
-  if (Array.isArray(value)) return value.map((item) => deepTransform(item, handlers));
+  if (Array.isArray(value)) {
+    const items = [];
+    for (let i = 0; i < value.length; i++) items.push(deepTransform(value[i], handlers));
+    return items;
+  }
   if (value && typeof value === 'object') {
     const out = {};
     for (const key of Object.keys(value)) {
@@ -603,7 +593,7 @@ function deepTransform(value, handlers) {
     return out;
   }
   return value;
-}
+};
 
 /**
  * Creates the built-in security-first policy codec.
@@ -615,16 +605,8 @@ function deepTransform(value, handlers) {
  * `conditions`, `variables` and `outputs` as `{ "$expr": "..." }` descriptors.
  * Expressions are parsed once into a cached AST via the provided jsep instance
  * and evaluated by a strict allowlist interpreter over `{ P, R, V, C }`.
- *
- * @param {{ jsep: Function, roots?: string[] }} options
- * @returns {{
- *   isExprDescriptor: (value: unknown) => boolean,
- *   compileExpr: (expr: string) => (ctx: Record<string, unknown>) => unknown,
- *   serialize: (policyShape: unknown) => unknown,
- *   deserialize: (jsonSafe: unknown) => unknown,
- * }}
  */
-function createSafeExprCodec({
+const createSafeExprCodec = ({
   jsep,
   roots,
   relational,
@@ -632,7 +614,7 @@ function createSafeExprCodec({
   maxExprLength,
   maxDepth,
   maxBuiltStringLength,
-} = {}) {
+} = {}) => {
   if (!jsep || typeof jsep !== 'function') {
     throw new KerberosConfigError(
       'createSafeExprCodec({ jsep }) requires a pre-configured jsep instance. ' +
@@ -661,14 +643,14 @@ function createSafeExprCodec({
     maxDepth: maxDepth ?? DEFAULT_LIMITS.maxDepth,
   };
 
-  function compileExpr(expr) {
+  const compileExpr = (expr) => {
     const ast = parseExpr(expr, jsep, limits);
     const fn = (ctx) => evalNode(ast, ctx, config);
     Object.defineProperty(fn, EXPR_META, {
       value: Object.freeze({ expr, ast, roots: config.roots, relational: relationalMode }),
     });
     return fn;
-  }
+  };
 
   const deserializeHandlers = {
     expr: (descriptor) => compileExpr(descriptor.$expr),
@@ -699,39 +681,30 @@ function createSafeExprCodec({
       return deepTransform(jsonSafe, deserializeHandlers);
     },
   };
-}
+};
 
 /**
  * Evaluates an already-validated jsep AST (e.g. one taken from a compiled
  * closure's EXPR_META) against a context, using the same strict allowlist
  * interpreter the codec compiles to. Exists for the query planner to fold
  * fully-known subtrees; not part of the public package surface.
- *
- * @param {Record<string, unknown>} node
- * @param {Record<string, unknown>} ctx
- * @param {{ roots?: Iterable<string> | Set<string>, relational?: 'strict' | 'js' }} [options]
- * @returns {unknown}
  */
-function evalExprAst(node, ctx, { roots, relational, maxBuiltStringLength } = {}) {
+const evalExprAst = (node, ctx, { roots, relational, maxBuiltStringLength } = {}) => {
   const config = {
     roots: roots instanceof Set ? roots : new Set(roots || DEFAULT_ROOTS),
     binaryOps: resolveBinaryOps(relational),
     maxBuiltStringLength: maxBuiltStringLength ?? DEFAULT_LIMITS.maxBuiltStringLength,
   };
   return evalNode(node, ctx, config);
-}
+};
 
 /**
  * Serializes a policy/derived-roles shape into a JSON-safe document.
  *
  * Throws `KerberosExprError` if any raw JavaScript function is encountered.
  * Pass `{ jsep }` to also validate each `{ $expr }` string by full AST parse.
- *
- * @param {unknown} shape
- * @param {{ jsep?: Function }} [options]
- * @returns {unknown}
  */
-function serializePolicy(shape, { jsep } = {}) {
+const serializePolicy = (shape, { jsep } = {}) => {
   const handlers = {
     expr: (descriptor) => {
       if (typeof descriptor.$expr !== 'string') throw syntaxError('$expr must be a string');
@@ -746,17 +719,13 @@ function serializePolicy(shape, { jsep } = {}) {
     },
   };
   return deepTransform(shape, handlers);
-}
+};
 
 /**
  * Deserializes a JSON-safe policy/derived-roles document into a runtime shape
  * using the provided codec.
- *
- * @param {unknown} json
- * @param {{ deserialize: (json: unknown) => unknown }} codec
- * @returns {unknown}
  */
-function deserializePolicy(json, codec) {
+const deserializePolicy = (json, codec) => {
   if (!codec?.deserialize) {
     throw new KerberosConfigError(
       'deserializePolicy requires a codec with a deserialize method. ' +
@@ -764,7 +733,7 @@ function deserializePolicy(json, codec) {
     );
   }
   return codec.deserialize(json);
-}
+};
 
 module.exports = {
   // EXPR_META and evalExprAst are internal seams for src/planning/ — they are

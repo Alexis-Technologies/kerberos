@@ -11,12 +11,6 @@ const ignore = () => {};
  * told, so the work can be cancelled. What the abandoned promise does later is
  * ignored. The hot path of every cached read and resolver call, hence one
  * promise and no `Promise.race`.
- *
- * @param {PromiseLike<unknown>} promise
- * @param {number} timeoutMs
- * @param {() => Error} makeError
- * @param {(error: Error) => void} [onTimeout]
- * @returns {PromiseLike<unknown>}
  */
 const withTimeout = (promise, timeoutMs, makeError, onTimeout = ignore) => {
   if (!timeoutMs) return promise;
@@ -68,9 +62,6 @@ class Deadline {
  * rejection is left unawaited, then the FIRST rejection is rethrown. Otherwise
  * the values come back in input order. Plain values may stand among the
  * promises.
- *
- * @param {unknown[]} promises
- * @returns {Promise<unknown[]>}
  */
 const settleAll = async (promises) => {
   // The first one is awaited at once. The rest may reject while it is awaited,
@@ -101,9 +92,6 @@ const COMPACT_AFTER = 1024;
  * At most `max` tasks run at once, the rest wait in FIFO order. A finished task
  * hands its slot to the next one directly: were it freed first, a newcomer
  * arriving in the same tick could take it as well.
- *
- * @param {number} max
- * @returns {(fn: () => Promise<unknown>) => Promise<unknown>}
  */
 const createLimiter = (max) => {
   let active = 0;

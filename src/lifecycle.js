@@ -15,25 +15,25 @@ const CACHE_EVENTS = Object.freeze({ hit: 'cache:hit', miss: 'cache:miss', error
 
 // Event payloads never carry Error objects (they may reach metrics/alerting
 // pipelines): the message, the class name and the code only.
-function withErrorFields(payload, error) {
+const withErrorFields = (payload, error) => {
   payload.error = messageOf(error);
   return Object.assign(payload, errorIdentity(error));
-}
+};
 
 // Identity-only projections for event payloads: never the attribute bags —
 // hooks get the full request context, events get correlation data.
-function principalIdentity(principal) {
+const principalIdentity = (principal) => {
   return { id: principal.id, roles: Array.isArray(principal.roles) ? [...principal.roles] : principal.roles };
-}
+};
 
-function resourceIdentity(resource) {
+const resourceIdentity = (resource) => {
   const identity = { kind: resource.kind };
   // planResources resources carry no id — keep the payload key-minimal.
   if (resource.id !== undefined) identity.id = resource.id;
   if (resource.scope !== undefined) identity.scope = resource.scope;
   if (resource.policyVersion !== undefined) identity.policyVersion = resource.policyVersion;
   return identity;
-}
+};
 
 /**
  * Per-request lifecycle record shared between a request wrapper and its
@@ -43,9 +43,7 @@ function resourceIdentity(resource) {
  * that `beforeRequest` replaced the arguments; `args` holds what the handler
  * must evaluate (the replacement after enrichment).
  */
-function createRun(fields) {
-  return { ...fields, ctx: null, args: null, enriched: false, afterFired: false, error: null };
-}
+const createRun = (fields) => ({ ...fields, ctx: null, args: null, enriched: false, afterFired: false, error: null });
 
 /**
  * Builds the frozen context every hook of this run shares and runs
@@ -54,7 +52,7 @@ function createRun(fields) {
  * `ctx.args = …` throws in strict mode — mutation is not the contract.
  * Resolves to the hook's return value (a replacement, or undefined).
  */
-function beginRun(run, hooks, fields) {
+const beginRun = (run, hooks, fields) => {
   run.ctx = Object.freeze({
     ...fields,
     get args() {
@@ -65,13 +63,13 @@ function beginRun(run, hooks, fields) {
     },
   });
   return hooks.beforeRequest(run.ctx);
-}
+};
 
 /**
  * Runs `afterRequest` exactly once with the outcome summary. The runner
  * throws on the success path and swallows on the failure path.
  */
-function finishRun(run, hooks, durationMs, error, failClosed) {
+const finishRun = (run, hooks, durationMs, error, failClosed) => {
   run.afterFired = true;
   const summary = { success: error === null, durationMs };
   if (error !== null) {
@@ -80,22 +78,22 @@ function finishRun(run, hooks, durationMs, error, failClosed) {
   }
   if (run.enriched) summary.enriched = true;
   return hooks.afterRequest(run.ctx, summary);
-}
+};
 
 // `request:*` emitters. `fieldsOf(run)` builds the correlation fields of the
 // caller's payload shape (engine: callId/reqKind/reqId; resolver:
 // callId/kind); payloads are built only behind the `wants()` gate.
-function emitRequestStart(events, fieldsOf, run) {
+const emitRequestStart = (events, fieldsOf, run) => {
   if (!events.wants('request:start')) return;
   events.emit('request:start', fieldsOf(run));
-}
+};
 
-function emitRequestError(events, fieldsOf, run, error) {
+const emitRequestError = (events, fieldsOf, run, error) => {
   if (!events.wants('request:error')) return;
   events.emit('request:error', withErrorFields(fieldsOf(run), error));
-}
+};
 
-function emitRequestEnd(events, fieldsOf, run, durationMs) {
+const emitRequestEnd = (events, fieldsOf, run, durationMs) => {
   if (!events.wants('request:end')) return;
   const payload = fieldsOf(run);
   payload.durationMs = durationMs;
@@ -103,7 +101,7 @@ function emitRequestEnd(events, fieldsOf, run, durationMs) {
   if (run.error !== null) withErrorFields(payload, run.error);
   if (run.enriched) payload.enriched = true;
   events.emit('request:end', payload);
-}
+};
 
 // Observability sinks whose failures are swallowed + counted + warned once
 // per sink (kerberos.observability.failures{kerberos.observability.sink}).
@@ -122,7 +120,7 @@ const SINK_LABELS = Object.freeze({
  * discoverable before someone needs its output. `silent` keeps the count and
  * drops the warning.
  */
-function createSinkFailureReporter({ telemetry, prefix, labels = SINK_LABELS, unaffected, silent = false }) {
+const createSinkFailureReporter = ({ telemetry, prefix, labels = SINK_LABELS, unaffected, silent = false }) => {
   const warned = new Set();
   return (sinkError, sink) => {
     telemetry.recordObservabilityFailure(sink);
@@ -136,13 +134,13 @@ function createSinkFailureReporter({ telemetry, prefix, labels = SINK_LABELS, un
       // Even the warning is best-effort.
     }
   };
-}
+};
 
 /**
  * Builds the `onLeak` callback of an event hub: one console warning per event
  * name the first time its listener count passes `maxListeners`.
  */
-function createLeakReporter(prefix, silent = false) {
+const createLeakReporter = (prefix, silent = false) => {
   if (silent) return () => {};
   return (eventName, count, max) => {
     try {
@@ -153,7 +151,7 @@ function createLeakReporter(prefix, silent = false) {
       // Best-effort.
     }
   };
-}
+};
 
 module.exports = {
   CACHE_EVENTS,

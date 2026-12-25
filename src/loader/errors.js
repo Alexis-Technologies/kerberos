@@ -6,10 +6,6 @@ const FORMAT = 'ALX_ERR_LOADER_FORMAT';
  * the importer is the `cause`.
  */
 class KerberosLoaderError extends Error {
-  /**
-   * @param {string} message
-   * @param {{ code?: string, cause?: unknown, details?: unknown, file?: string }} [options]
-   */
   constructor(message, options = {}) {
     const { file } = options;
     super(file ? `${file}: ${message}` : message, options);

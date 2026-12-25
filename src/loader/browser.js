@@ -11,7 +11,7 @@
 
 const { KerberosLoaderError } = require('./errors.js');
 
-function unavailable(name) {
+const unavailable = (name) => {
   return () => {
     throw new KerberosLoaderError(
       `${name} is not available in browsers — the /loader subpath needs a filesystem. ` +
@@ -19,13 +19,11 @@ function unavailable(name) {
       { code: 'ALX_ERR_LOADER_READ' },
     );
   };
-}
+};
 
 // The async variants REJECT (rather than throw synchronously) so browser call
 // sites written against the promises contract fail through their own .catch.
-function unavailableAsync(name) {
-  return async () => unavailable(name)();
-}
+const unavailableAsync = (name) => async () => unavailable(name)();
 
 module.exports = {
   KerberosLoaderError,

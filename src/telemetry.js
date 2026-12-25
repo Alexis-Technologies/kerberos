@@ -22,20 +22,18 @@ const SPAN_NAMES = {
   RelationsLookupResources: 'Kerberos.relations.lookupResources',
 };
 
-function hasMethod(value, methodName) {
-  return typeof value?.[methodName] === 'function';
-}
+const hasMethod = (value, methodName) => typeof value?.[methodName] === 'function';
 
 /**
  * Normalizes an effect for telemetry attributes: `effectAsBoolean` responses
  * carry booleans, which are mapped back to the canonical effect strings so
  * metric series stay consistent regardless of the response format.
  */
-function normalizeEffect(effect) {
+const normalizeEffect = (effect) => {
   if (effect === true) return 'EFFECT_ALLOW';
   if (effect === false) return 'EFFECT_DENY';
   return effect;
-}
+};
 
 /**
  * Resolves a tracer and meter from the `telemetry` option. Two modes are
@@ -44,7 +42,7 @@ function normalizeEffect(effect) {
  *   and meter so spans/metrics get the correct instrumentation scope.
  * - `{ tracer, meter }` — pre-created instances (either may be absent).
  */
-function resolveTracerAndMeter(telemetry) {
+const resolveTracerAndMeter = (telemetry) => {
   if (telemetry.api) {
     const { api } = telemetry;
     return {
@@ -53,9 +51,9 @@ function resolveTracerAndMeter(telemetry) {
     };
   }
   return { tracer: telemetry.tracer ?? null, meter: telemetry.meter ?? null };
-}
+};
 
-function createDisabledTelemetryWriter() {
+const createDisabledTelemetryWriter = () => {
   return {
     enabled: false,
     withRequestSpan(reqKind, callId, reqId, fn) {
@@ -72,7 +70,7 @@ function createDisabledTelemetryWriter() {
     recordHookDuration() {},
     endRequest() {},
   };
-}
+};
 
 /**
  * Wraps user-supplied OpenTelemetry objects behind a writer used by the
@@ -86,11 +84,8 @@ function createDisabledTelemetryWriter() {
  * `kindLabel` turns the resource kind of a request into a metric label. The
  * kind comes from the caller, so without it one metric series per invented kind
  * would be created. Spans keep the kind as it came.
- *
- * @param {{ api?: object, tracer?: object, meter?: object, includeIdentity?: boolean } | null | undefined} telemetry
- * @param {{ kindLabel?: (kind: string) => string }} [deps]
  */
-function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
+const createTelemetryWriter = (telemetry, { kindLabel = (kind) => kind } = {}) => {
   if (telemetry === undefined || telemetry === null || telemetry === false) return createDisabledTelemetryWriter();
   readRecord(telemetry, ['api', 'tracer', 'meter', 'includeIdentity'], 'telemetry option');
 
@@ -163,22 +158,22 @@ function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
 
   // Best-effort self-count for the writer's own swallowed failures. Guarded so
   // a broken meter can never re-throw out of a catch block.
-  function countSelfFailure() {
+  const countSelfFailure = () => {
     try {
       observabilityFailuresCounter?.add(1, { 'kerberos.observability.sink': 'telemetry' });
     } catch {
       // Nothing left to do — the swallow contract still holds.
     }
-  }
+  };
 
-  function buildRequestAttributes(reqKind, callId, reqId) {
+  const buildRequestAttributes = (reqKind, callId, reqId) => {
     const attributes = { 'kerberos.req_kind': reqKind };
     if (callId) attributes['kerberos.call_id'] = callId;
     if (reqId) attributes['kerberos.req_id'] = reqId;
     return attributes;
-  }
+  };
 
-  function setDecisionAttributesOnSpan(span, req, action, effect, actionMeta) {
+  const setDecisionAttributesOnSpan = (span, req, action, effect, actionMeta) => {
     span.setAttribute?.('kerberos.resource.kind', req.R.kind);
     span.setAttribute?.('kerberos.action', action);
     span.setAttribute?.('kerberos.allowed', effect === 'EFFECT_ALLOW');
@@ -186,9 +181,9 @@ function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
     if (actionMeta?.matchedRule) span.setAttribute?.('kerberos.matched_rule', actionMeta.matchedRule);
     if (actionMeta?.matchedScope) span.setAttribute?.('kerberos.matched_scope', actionMeta.matchedScope);
     if (includeIdentity && req.R.id) span.setAttribute?.('kerberos.resource.id', req.R.id);
-  }
+  };
 
-  function buildDecisionEventAttributes(req, action, effect, actionMeta) {
+  const buildDecisionEventAttributes = (req, action, effect, actionMeta) => {
     const attributes = {
       'kerberos.resource.kind': req.R.kind,
       'kerberos.action': action,
@@ -199,7 +194,7 @@ function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
     if (actionMeta?.matchedScope) attributes['kerberos.matched_scope'] = actionMeta.matchedScope;
     if (includeIdentity && req.R.id) attributes['kerberos.resource.id'] = req.R.id;
     return attributes;
-  }
+  };
 
   return {
     enabled: true,
@@ -442,7 +437,7 @@ function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
       }
     },
   };
-}
+};
 
 module.exports = {
   createTelemetryWriter,

@@ -1,8 +1,8 @@
-const { parseWithValidation } = require('../../validation');
+const { parseWithValidation } = require('../../validation/index.js');
 const { KerberosPolicyError } = require('../../errors.js');
-const { RolePolicyJsonSchemas, RolePolicyTypeBoxSchemas, RolePolicyZodSchemas } = require('../schemas');
+const { RolePolicyJsonSchemas, RolePolicyTypeBoxSchemas, RolePolicyZodSchemas } = require('../schemas/index.js');
 
-function parseRolePolicyShape(shape, options = {}) {
+const parseRolePolicyShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     ErrorClass: KerberosPolicyError,
@@ -10,7 +10,7 @@ function parseRolePolicyShape(shape, options = {}) {
     buildTypeBox: (t) => RolePolicyTypeBoxSchemas.buildShape(t),
     buildZod: (z) => RolePolicyZodSchemas.buildShape(z),
   });
-}
+};
 
 module.exports = {
   parseRolePolicyShape,

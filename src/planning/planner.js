@@ -38,21 +38,14 @@ const { matchesPattern, sanitizeResourceKind } = require('../matching.js');
 /**
  * Builds the query plan for one request.
  *
- * @param {object} input
- * @param {Record<string, unknown>} input.principal
- * @param {{ kind: string, scope?: string, policyVersion?: string, attr?: Record<string, unknown> }} input.resource
- * @param {string[]} input.actions
- * @param {Array<{ policy: import('../principal-policy').PrincipalPolicy, scope: string }>} input.principalChain
  * @param {Array<{
  *   scope: string,
  *   resource: { policy: import('../resource-policy').ResourcePolicy, derivedRolesSets: import('../derived-roles').DerivedRoles[] } | null,
  *   rows: Map<string, import('../role-policy').RolePolicy[]>,
  * }>} input.scopes - resource scope chain entries, most specific first
- * @param {boolean} input.hasRelations
  * @param {Array<object> | null} [input.trace] - decision trace (includeMeta); receives no-resolver entries
- * @returns {{ node: import('./nodes.js').PlanNode, perAction: Map<string, import('./nodes.js').PlanNode> }}
  */
-function buildResourcePlan({ principal, resource, actions, principalChain, scopes, hasRelations, trace = null }) {
+const buildResourcePlan = ({ principal, resource, actions, principalChain, scopes, hasRelations, trace = null }) => {
   const principalRoles = [];
   {
     const seen = new Set();
@@ -72,7 +65,7 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
   // One expression planner per policy: each policy evaluates conditions
   // against its own constants/variables context, exactly like check().
   const planners = new Map();
-  function plannerFor(key, holder) {
+  const plannerFor = (key, holder) => {
     let planner = planners.get(key);
     if (!planner) {
       planner = createExprPlanner({
@@ -85,13 +78,13 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
       planners.set(key, planner);
     }
     return planner;
-  }
+  };
 
   // ---- principal chain -----------------------------------------------------
 
   // Per policy: {allow, deny} nodes for one action (deny beats allow inside
   // the policy; a failed condition is no decision).
-  function principalPolicyNodes(policy, action) {
+  const principalPolicyNodes = (policy, action) => {
     const planner = plannerFor(policy, policy.shape.principalPolicy);
     const allowParts = [];
     const denyParts = [];
@@ -105,9 +98,9 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
       }
     }
     return { allow: orNode(allowParts), deny: orNode(denyParts) };
-  }
+  };
 
-  function principalNodes(action) {
+  const principalNodes = (action) => {
     let allow = FALSE;
     let deny = FALSE;
     // Fold from the base scope up so the most specific policy decides first.
@@ -118,24 +111,24 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
       deny = orNode([d, andNode([undecided, deny])]);
     }
     return { allow, deny };
-  }
+  };
 
   // ---- derived roles (per resource-chain policy) ---------------------------
 
   // A definition covers bucket `r` when its parentRoles glob-match r (bare `*`
   // matches every bucket; relation-backed definitions without parentRoles are
   // ungated). Coverage implies activation: r is one of the principal's roles.
-  function definitionCoversBucket(def, bucket) {
+  const definitionCoversBucket = (def, bucket) => {
     if (!Array.isArray(def.parentRoles) || def.parentRoles.length === 0) return true;
     for (const pattern of def.parentRoles) {
       if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
     }
     return false;
-  }
+  };
 
   const derivedRoleNodes = new Map();
   const derivedRoleMaps = new Map();
-  function definitionsOf(set) {
+  const definitionsOf = (set) => {
     // `DerivedRoles.roles` is a getter that rebuilds its Map on every access —
     // snapshot it once per set.
     let definitions = derivedRoleMaps.get(set);
@@ -144,10 +137,10 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
       derivedRoleMaps.set(set, definitions);
     }
     return definitions;
-  }
+  };
 
   /** Plans derived role `name` for bucket `forRole`, using ONE policy's imported sets. */
-  function derivedRoleNode(entryIndex, sets, name, forRole) {
+  const derivedRoleNode = (entryIndex, sets, name, forRole) => {
     const cacheKey = `${entryIndex}|${name}|${forRole ?? '\0'}`;
     if (derivedRoleNodes.has(cacheKey)) return derivedRoleNodes.get(cacheKey);
     const parts = [];
@@ -183,24 +176,24 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
     const node = orNode(parts);
     derivedRoleNodes.set(cacheKey, node);
     return node;
-  }
+  };
 
   // ---- role-policy rows ----------------------------------------------------
 
   /** Does this rule's roles field reach the bucket? Static (globs, bare `*`). */
-  function rolesReachBucket(roles, bucket) {
+  const rolesReachBucket = (roles, bucket) => {
     if (!Array.isArray(roles)) return false;
     for (const pattern of roles) {
       if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
     }
     return false;
-  }
+  };
 
   // The allowlist node of one role policy for one action (conditions residual;
   // rules glob-match the kind and the action). The synthetic deny row is its
   // negation.
   const allowlistNodes = new Map();
-  function roleAllowlistNode(policy, action) {
+  const roleAllowlistNode = (policy, action) => {
     const cacheKey = `${policy.srcBase}|${action}`;
     if (allowlistNodes.has(cacheKey)) return allowlistNodes.get(cacheKey);
     const planner = plannerFor(policy, policy.shape.rolePolicy);
@@ -213,11 +206,11 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
     const node = orNode(parts);
     allowlistNodes.set(cacheKey, node);
     return node;
-  }
+  };
 
   // ---- unified layer -------------------------------------------------------
 
-  function bucketAllowedNode(action, bucket) {
+  const bucketAllowedNode = (action, bucket) => {
     let allowed = FALSE;
     // Fold from the base scope up (same recurrence as the principal chain).
     for (let i = scopes.length - 1; i >= 0; i--) {
@@ -262,20 +255,20 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
       allowed = andNode([notNode(deny), orNode([allow, allowed])]);
     }
     return allowed;
-  }
+  };
 
-  function layerNode(action) {
+  const layerNode = (action) => {
     const parts = new Array(buckets.length);
     for (let i = 0; i < buckets.length; i++) parts[i] = bucketAllowedNode(action, buckets[i]);
     return orNode(parts);
-  }
+  };
 
   // ---- composition ---------------------------------------------------------
 
-  function planAction(action) {
+  const planAction = (action) => {
     const { allow, deny } = principalNodes(action);
     return orNode([andNode([allow, notNode(deny)]), andNode([notNode(allow), notNode(deny), layerNode(action)])]);
-  }
+  };
 
   // Multi-action requests plan the conjunction (Cerbos semantics: the rows
   // where ALL requested actions are allowed). One pass fills both the
@@ -288,6 +281,6 @@ function buildResourcePlan({ principal, resource, actions, principalChain, scope
     actionNodes[i] = node;
   }
   return { node: andNode(actionNodes), perAction };
-}
+};
 
 module.exports = { buildResourcePlan };

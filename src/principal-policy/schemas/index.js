@@ -3,11 +3,21 @@ const {
   ConditionsJsonSchemas,
   ConditionsTypeBoxSchemas,
   ConditionsZodSchemas,
-} = require('../../conditions');
-const { Constants, ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = require('../../constants');
-const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs');
-const { ALL_ACTIONS, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
-const { Variables, VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = require('../../variables');
+} = require('../../conditions/index.js');
+const {
+  Constants,
+  ConstantsJsonSchemas,
+  ConstantsTypeBoxSchemas,
+  ConstantsZodSchemas,
+} = require('../../constants/index.js');
+const { Outputs, OutputsJsonSchemas, OutputsTypeBoxSchemas, OutputsZodSchemas } = require('../../outputs/index.js');
+const { ALL_ACTIONS, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
+const {
+  Variables,
+  VariablesJsonSchemas,
+  VariablesTypeBoxSchemas,
+  VariablesZodSchemas,
+} = require('../../variables/index.js');
 
 class PrincipalPolicyZodSchemas extends ZodSchemas {
   static buildActionRuleShape(z) {
@@ -53,7 +63,7 @@ class PrincipalPolicyJsonSchemas extends JsonSchemas {
         action: {
           anyOf: [{ type: 'string' }, { const: ALL_ACTIONS }],
         },
-        effect: { enum: Object.values(Effect) },
+        effect: { enum: [Effect.Allow, Effect.Deny] },
         condition: {
           anyOf: [ConditionsJsonSchemas.buildShape(), JsonSchemas.buildInstanceOfShape(Conditions)],
         },

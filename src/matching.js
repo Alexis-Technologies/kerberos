@@ -21,7 +21,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { ALL_ACTIONS } = require('./schemas');
+const { ALL_ACTIONS } = require('./schemas/index.js');
 
 // Cerbos sanitizes resource KIND names before they reach the rule table:
 // `namer.SanitizedResource` (internal/namer/namer.go) replaces every run of
@@ -48,18 +48,15 @@ const HAS_NON_IDENTIFIER_CHAR = /[^\w.]/;
  * Cerbos's resource-name sanitization, applied to one kind or one policy
  * `resource` field. Returns the value unchanged when it is not a legacy-shaped
  * name (a glob, a name starting with a digit, `a::b`, …).
- *
- * @param {string} kind
- * @returns {string}
  */
 // One request asks for the same kind several times (the resource-policy
 // lookup, then every principal/role policy along the chain), so the last
 // answer is memoized — a string identity check instead of a regex test. One
 // slot, no eviction policy needed.
-let lastKind;
-let lastSanitizedKind;
+let lastKind = '';
+let lastSanitizedKind = '';
 
-function sanitizeResourceKind(kind) {
+const sanitizeResourceKind = (kind) => {
   if (kind === lastKind) return lastSanitizedKind;
   // A kind made only of identifier characters sanitizes to itself, whatever
   // its shape — one unanchored test, no replace, no allocation.
@@ -70,7 +67,7 @@ function sanitizeResourceKind(kind) {
   lastKind = kind;
   lastSanitizedKind = sanitized;
   return sanitized;
-}
+};
 
 const STAR = 0;
 const DOUBLE_STAR = 1;
@@ -135,14 +132,17 @@ const matchTokens = (tokens, value) => {
  * Compiles a glob into a predicate. One star, which is nearly every pattern in
  * practice, needs no walk: the value starts with what precedes the star, ends
  * with what follows it, and a single `*` leaves no `:` in between.
- *
- * @param {string} pattern
- * @returns {(value: string) => boolean}
  */
 const compileGlob = (pattern) => {
   const tokens = tokenize(pattern);
-  const at = tokens.findIndex(isStar);
-  if (tokens.findLastIndex(isStar) !== at) return (value) => typeof value === 'string' && matchTokens(tokens, value);
+  let at = -1;
+  let stars = 0;
+  for (let t = 0; t < tokens.length; t++) {
+    if (!isStar(tokens[t])) continue;
+    at = t;
+    stars++;
+  }
+  if (stars > 1) return (value) => typeof value === 'string' && matchTokens(tokens, value);
   const prefix = pattern.slice(0, at);
   const suffix = pattern.slice(pattern.lastIndexOf('*') + 1);
   const isCrossing = tokens[at] === DOUBLE_STAR;
@@ -164,14 +164,8 @@ const compileGlob = (pattern) => {
 const MAX_CACHED_PATTERNS = 1000;
 const compiledPatterns = new Map();
 
-/**
- * Does one pattern match one value?
- *
- * @param {string} pattern
- * @param {string} value
- * @returns {boolean}
- */
-function matchesPattern(pattern, value) {
+/** Does one pattern match one value? */
+const matchesPattern = (pattern, value) => {
   if (pattern === value) return true;
   if (pattern === ALL_ACTIONS) return true; // bare '*' — same token for every field
   if (typeof pattern !== 'string' || !pattern.includes('*')) return false;
@@ -184,18 +178,15 @@ function matchesPattern(pattern, value) {
     compiledPatterns.set(pattern, matches);
   }
   return matches(value);
-}
+};
 
 /**
  * Precompiles a list of patterns into an O(1)-for-exact matcher. Built once
  * per rule at policy construction (mirrors the existing `actionsSet`
  * optimization), so the hot path pays a Set lookup for literal patterns and a
  * glob test only when a rule actually uses globs.
- *
- * @param {readonly string[]} patterns
- * @returns {{ matchesAll: boolean, matches(value: string): boolean, matchesAny(values: Iterable<string>): boolean }}
  */
-function compileMatcher(patterns) {
+const compileMatcher = (patterns) => {
   const exact = new Set();
   const globs = [];
   let matchAll = false;
@@ -218,7 +209,7 @@ function compileMatcher(patterns) {
       return false;
     },
   };
-}
+};
 
 /**
  * `compileMatcher` for a policy field that names a resource KIND
@@ -226,12 +217,7 @@ function compileMatcher(patterns) {
  * way Cerbos sanitizes it at compile time. Callers must pass an equally
  * sanitized kind to `matches()` — use `sanitizeResourceKind` once per
  * request rather than once per rule.
- *
- * @param {string} pattern
- * @returns {{ matches(value: string): boolean, matchesAny(values: Iterable<string>): boolean }}
  */
-function compileKindMatcher(pattern) {
-  return compileMatcher([sanitizeResourceKind(pattern)]);
-}
+const compileKindMatcher = (pattern) => compileMatcher([sanitizeResourceKind(pattern)]);
 
 module.exports = { compileKindMatcher, compileMatcher, matchesPattern, sanitizeResourceKind };

@@ -2,7 +2,7 @@ const { ResourcePolicy } = require('./resource-policy/index.js');
 const { PrincipalPolicy } = require('./principal-policy/index.js');
 const { RolePolicy } = require('./role-policy/index.js');
 const { DerivedRoles } = require('./derived-roles/index.js');
-const { ALL_ACTIONS, DEFAULT_VERSION, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./schemas');
+const { ALL_ACTIONS, DEFAULT_VERSION, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./schemas/index.js');
 const { KerberosJsonSchemas, KerberosTypeBoxSchemas, KerberosZodSchemas } = require('./schemas/kerberos.js');
 const { createLoggerWriter } = require('./logging.js');
 const { createTelemetryWriter } = require('./telemetry.js');
@@ -41,7 +41,7 @@ const { sanitizeResourceKind } = require('./matching.js');
 const { PlanKind, countLeaves, toDebugString, toFilter } = require('./planning/nodes.js');
 const { evaluateDecisionLayer } = require('./decision.js');
 const { DerivedRoleView, NO_DERIVED_ROLES } = require('./derived-role-view.js');
-const { createAjvAdapter, parseWithValidation, registerAjvKeywords } = require('./validation');
+const { createAjvAdapter, parseWithValidation, registerAjvKeywords } = require('./validation/index.js');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
 const { generateCallId, getChannel, getNow } = require('./runtime/node.js');
@@ -80,19 +80,17 @@ const OTHER_KIND = '_other';
 
 // Correlation fields of every engine event payload (the `fieldsOf` of the
 // shared lifecycle emitters in src/lifecycle.js).
-function requestFields(callId, reqKind, reqId) {
+const requestFields = (callId, reqKind, reqId) => {
   const fields = { callId, reqKind };
   if (reqId !== undefined) fields.reqId = reqId;
   return fields;
-}
+};
 
-function runFields(run) {
-  return requestFields(run.callId, run.reqKind, run.reqId);
-}
+const runFields = (run) => requestFields(run.callId, run.reqKind, run.reqId);
 
-function createEmptyPolicyResult() {
+const createEmptyPolicyResult = () => {
   return { effects: new Map(), outputs: new Map(), meta: { actions: {}, effectiveDerivedRoles: [] } };
-}
+};
 
 // Hard cap on scope depth. Each scope segment multiplies per-request work
 // (scope-chain walk × policy sources × cache reads on misses), and the chain
@@ -108,21 +106,12 @@ const MAX_SCOPE_SEGMENTS = 16;
  * JSON Schema + Ajv validation and TypeBox + Ajv validation.
  */
 class Kerberos {
-  /**
-   * Generates a request-scoped call identifier used in logs and responses.
-   *
-   * @returns {string}
-   */
+  /** Generates a request-scoped call identifier used in logs and responses. */
   static generateCallId() {
     return generateCallId();
   }
 
-  /**
-   * Normalizes request scopes so "." behaves like an empty base scope.
-   *
-   * @param {string | undefined} scope
-   * @returns {string}
-   */
+  /** Normalizes request scopes so "." behaves like an empty base scope. */
   static normalizeScope(scope) {
     if (scope === '.') return '';
     return scope ?? '';
@@ -134,9 +123,6 @@ class Kerberos {
    * Throws `KerberosValidationError` when the scope exceeds
    * `MAX_SCOPE_SEGMENTS` dot-segments — a malformed request, so it always
    * propagates regardless of the `onError` option.
-   *
-   * @param {string | undefined} scope
-   * @returns {string[]}
    */
   static getScopeSearchChain(scope) {
     const normalizedScope = Kerberos.normalizeScope(scope);
@@ -228,13 +214,7 @@ class Kerberos {
     );
   }
 
-  /**
-   * Parses `isAllowed` arguments using the configured validation backend.
-   *
-   * @param {unknown} args
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses `isAllowed` arguments using the configured validation backend. */
   static parseIsAllowedArgs(args, options = {}) {
     return parseWithValidation(args, {
       ...options,
@@ -244,13 +224,7 @@ class Kerberos {
     });
   }
 
-  /**
-   * Parses `checkResources` arguments using the configured validation backend.
-   *
-   * @param {unknown} args
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses `checkResources` arguments using the configured validation backend. */
   static parseCheckResourcesArgs(args, options = {}) {
     return parseWithValidation(args, {
       ...options,
@@ -260,13 +234,7 @@ class Kerberos {
     });
   }
 
-  /**
-   * Parses `planResources` arguments using the configured validation backend.
-   *
-   * @param {unknown} args
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses `planResources` arguments using the configured validation backend. */
   static parsePlanResourcesArgs(args, options = {}) {
     return parseWithValidation(args, {
       ...options,
@@ -369,13 +337,9 @@ class Kerberos {
   // warning); built in the constructor once the telemetry writer exists.
   #reportSinkFailure = null;
 
-  // Opt-in bound on every awaited hook invocation (0 = off), like
-  // `relationsTimeoutMs` for the relations seam.
   #hooksTimeoutMs = 0;
 
-  // Bounds the checkResources batch fan-out (one evaluation chain per
-  // resource otherwise launches simultaneously). Infinity = historical
-  // unbounded behavior.
+  // How many resources of a batch evaluate at once.
   #maxConcurrency = Infinity;
 
   // Cross-request memo of built policy instances, keyed by the IDENTITY of the
@@ -412,9 +376,8 @@ class Kerberos {
     let chain = this.#scopeChains.get(normalized);
     if (!chain) {
       chain = Kerberos.getScopeSearchChain(normalized);
-      // Evict the least-recently-used entry instead of refusing to insert —
-      // the memo used to freeze on whichever tenants booted first, serving
-      // every later tenant from the uncached path forever.
+      // Evict the least recently used entry: refusing to insert would keep the
+      // first tenants forever and serve all later ones uncached.
       if (atCapacity) this.#scopeChains.delete(this.#scopeChains.keys().next().value);
       this.#scopeChains.set(normalized, chain);
     } else if (atCapacity) {
@@ -426,11 +389,6 @@ class Kerberos {
     return chain;
   }
 
-  /**
-   * @param {unknown[]} policies
-   * @param {unknown[]} derivedRoles
-   * @param {object} [options]
-   */
   constructor(policies, derivedRoles, options = {}) {
     const settings = readEngineOptions(options);
     const { cacheRetry, codec, getCallId, hooks, maxListeners, schemas, z } = settings;
@@ -456,9 +414,8 @@ class Kerberos {
 
     // Backend dispatch happens ONCE (priority mirrors resolveValidationAdapter:
     // Zod → TypeBox+Ajv → JSON Schema+Ajv), then every validator wires through
-    // the same builder-name list — a new argument schema (like planResources'
-    // in v3.1) is one line here instead of three hand-synced blocks, and
-    // wiring a validator for only one backend is structurally impossible.
+    // the same builder-name list, so a validator cannot be wired
+    // for one backend only.
     let buildValidator = null;
     if (z) {
       this.#z = z;
@@ -538,10 +495,6 @@ class Kerberos {
   /**
    * Reads a JSON-safe document from the cache and rebuilds a runtime instance.
    * Returns null on miss so callers can fall through to the next scope/source.
-   *
-   * @param {string} key
-   * @param {(shape: unknown) => unknown} build
-   * @returns {Promise<unknown>}
    */
   // Guarded observability signals for cache lookups: a debug log entry plus
   // the kerberos.cache.requests counter with result hit/miss/error.
@@ -604,7 +557,7 @@ class Kerberos {
 
   async #resolveFromCache(key, build) {
     if (!this.#cache.enabled) return null;
-    let value;
+    let value = null;
     try {
       // A transient backend failure surfaces here as KerberosCacheError (after
       // the reader's retry loop) and propagates per the `onError` semantics —
@@ -811,7 +764,8 @@ class Kerberos {
       if (this.#relations) {
         const granted = await this.#resolveRelationCandidates(relationCandidates, req, relationsMemo, trace, otel);
         if (granted.length) {
-          const parentRolesByName = new Map(relationCandidates.map((c) => [c.name, c.parentRoles]));
+          const parentRolesByName = new Map();
+          for (const { name, parentRoles } of relationCandidates) parentRolesByName.set(name, parentRoles);
           grantedRoles = new Map();
           for (const name of granted) grantedRoles.set(name, parentRolesByName.get(name) ?? null);
         }
@@ -878,10 +832,9 @@ class Kerberos {
    * resolver that honors it evaluates each subproblem once.
    */
   async #resolveRelationCandidates(candidates, req, memo, trace, otel) {
-    // Seam-level visibility: with a CUSTOM resolver, relation latency was
-    // previously unattributable from the request span — measure the whole
-    // resolution and annotate the span (built-in-resolver metrics stay inside
-    // the resolver itself to avoid double counting).
+    // Measured here, so the latency of a custom resolver without telemetry of
+    // its own shows on the request span too. The metrics of the built-in one
+    // stay inside it: counted here as well, they would count twice.
     const wantsEvent = this.#events.wants('relations:resolved');
     const startedAt = this.#telemetry.enabled || wantsEvent ? getNow() : 0;
     // Several derived roles may point at the same relation — resolve each
@@ -894,7 +847,7 @@ class Kerberos {
       relationNames.push(candidate.relation);
     }
 
-    let granted;
+    let granted = null;
     const mode = typeof this.#relations.list === 'function' ? 'list' : 'check';
     if (mode === 'list') {
       const args = { principal: req.P, resource: req.R, relations: relationNames };
@@ -942,10 +895,6 @@ class Kerberos {
     return grantedRoles;
   }
 
-  // Every logger call is guarded: a throwing user logger must never affect
-  // authorization control flow (an ALLOW decision was previously flipped to
-  // DENY when logger.write threw after the decision was computed). Mirrors
-  // the swallow pattern used by the telemetry writer.
   // Wraps argument/request parsing so validation failures surface as typed
   // KerberosValidationError, which ALWAYS propagates to the caller regardless
   // of the `onError` option — a malformed request is a programming error, not
@@ -1076,9 +1025,9 @@ class Kerberos {
   }
 
   /**
-   * Unified policy resolver: walks the scope search chain over the in-memory
-   * map first, then (on a full miss) over the cache. All three policy sources
-   * differ only by map, cache key prefix, lookup id and constructor.
+   * Every policy of one source along the scope search chain, most specific
+   * first. At each scope the in-memory map wins over the cache. The three
+   * sources differ only by map, cache key prefix, lookup id and constructor.
    *
    * When a `trace` array is provided (decision tracing, gated on
    * `includeMeta`), every resolution attempt is recorded with the scopes that
@@ -1091,17 +1040,7 @@ class Kerberos {
    * resource (with a remote cache that is the difference between O(resources ×
    * sources × scopes) and O(sources × scopes) backend reads). The trace entry
    * is stored with the result and replayed into every caller's trace buffer.
-   * Single-shot `isAllowed` passes no memo and takes the allocation-free fast
-   * path below — memo bookkeeping would be pure overhead there.
-   */
-  /**
-   * Resolves the FULL policy chain for one source along the scope search
-   * chain — one entry per scope where a policy exists, most specific first.
-   *
-   * Precedence is per scope: at each scope the in-memory map wins, falling
-   * back to the cache. (This also retires the old caveat where a static
-   * base-scope policy permanently shadowed a more specific cached one — the
-   * walk no longer stops at the first hit.)
+   * `isAllowed` asks for each policy once and passes no memo.
    */
   async #resolvePolicyChain(source, map, id, version, scope, Constructor, trace, lookups) {
     if (!this.#cache.enabled) return this.#resolvePolicyChainFromMemory(source, map, id, version, scope, trace);
@@ -1198,8 +1137,6 @@ class Kerberos {
    * A parent's policy attaches its rows to the CHILD's bucket, which is what
    * makes `parentRoles` an intersection along the inheritance chain while
    * buckets stay independent (union across the principal's roles).
-   *
-   * @returns {Promise<{ rowsByScope: Map<string, Map<string|null, object[]>>, roleChains: Map<string, Array<{policy: object, scope: string}>> }>}
    */
   async #getRoleRows(req, trace, lookups) {
     if (!trace && !this.#cache.enabled && !this.#hasAnyRolePolicy(req.P.roles)) {
@@ -1224,11 +1161,15 @@ class Kerberos {
     // settled wave. Per-role trace buffers keep meta.resolution deterministic
     // regardless of completion order; parent lookups stay untraced.
     if (this.#cache.enabled && uniqueRoles.length > 1) {
-      const traces = trace ? uniqueRoles.map(() => []) : null;
-      const resolved = await settleAll(
-        uniqueRoles.map((role, i) => this.#getRolePolicyChain(role, req, traces ? traces[i] : null, lookups)),
-      );
-      if (traces) for (const buffer of traces) for (const entry of buffer) trace.push(entry);
+      const traces = [];
+      const reads = [];
+      for (const role of uniqueRoles) {
+        const buffer = trace ? [] : null;
+        traces.push(buffer);
+        reads.push(this.#getRolePolicyChain(role, req, buffer, lookups));
+      }
+      const resolved = await settleAll(reads);
+      if (trace) for (const buffer of traces) for (const entry of buffer) trace.push(entry);
       for (let i = 0; i < uniqueRoles.length; i++) chains.set(uniqueRoles[i], resolved[i]);
     } else {
       for (const role of uniqueRoles) {
@@ -1268,10 +1209,12 @@ class Kerberos {
     // One wave of reads. It starts only after the principal chain left something
     // to decide, so a cache error here cannot fail a request already decided.
     const resourceTrace = trace ? [] : null;
-    const [{ rowsByScope }, resourceChain] = await settleAll([
+    const wave = await settleAll([
       this.#getRoleRows(req, trace, lookups),
       precomputedResourceChain ?? this.#getResourcePolicyChain(req, resourceTrace, lookups),
     ]);
+    const { rowsByScope } = wave[0];
+    const resourceChain = wave[1];
     if (trace) for (const entry of resourceTrace) trace.push(entry);
 
     const chainByScope = new Map();
@@ -1482,7 +1425,7 @@ class Kerberos {
     for (const { policy } of chain) {
       if (!remaining.length) break;
       const result = policy.check(remaining === req.actions ? req : { ...req, actions: remaining });
-      for (const [src, output] of result.outputs.entries()) outputs.set(src, output);
+      for (const entry of result.outputs) outputs.set(entry[0], entry[1]);
       const next = [];
       for (const action of remaining) {
         if (result.effects.has(action)) {
@@ -1536,7 +1479,6 @@ class Kerberos {
     };
   }
 
-  // -------------------------------------------------------------------------
   // Synchronous evaluation driver — used when NO cache and NO relations
   // resolver are configured (the zero-dependency in-memory baseline): every
   // lookup is a sync Map hit, so the interior skips promise allocation and
@@ -1544,7 +1486,6 @@ class Kerberos {
   // decision semantics are NOT duplicated: both drivers share
   // #evaluatePrincipalChain / evaluateDecisionLayer / #mergeSourceResults,
   // and tests/unit/sync-async-parity.test.js pins driver equivalence end-to-end.
-  // -------------------------------------------------------------------------
 
   #resolvePolicyChainFromMemory(source, map, id, version, scope, trace) {
     const scopeSearchChain = this.#getScopeChain(scope);
@@ -1766,8 +1707,9 @@ class Kerberos {
   // EFFECT_ALLOW/EFFECT_DENY strings; `effectAsBoolean` converts here, once.
   #effectsToResponse(effects, effectAsBoolean) {
     const actions = {};
-    for (const [action, effect] of effects) {
-      setOwn(actions, action, effectAsBoolean ? effect === Effect.Allow : effect);
+    for (const entry of effects) {
+      const effect = entry[1];
+      setOwn(actions, entry[0], effectAsBoolean ? effect === Effect.Allow : effect);
     }
     return actions;
   }
@@ -1858,7 +1800,7 @@ class Kerberos {
     // number a `metrics.increment()` arrow returns, a boolean, null…) keeps the
     // request — expression-bodied arrows must stay safe to use as hooks.
     if (replacement === null || typeof replacement !== 'object' || Array.isArray(replacement)) return args;
-    let enriched;
+    let enriched = null;
     try {
       enriched = this.#parseArgs(contract, replacement);
       if (check !== null) check(enriched);
@@ -1874,9 +1816,7 @@ class Kerberos {
   }
 
   // The internal request shape: assembled from ALREADY-validated args (after
-  // an enrichment, the replacement) plus engine-generated fields — the old
-  // buildRequest pass re-parsed the same principal/resource up to two more
-  // times per call. `enriched` rides the request so audit entries and spans
+  // an enrichment, the replacement) plus engine-generated fields. `enriched` rides the request so audit entries and spans
   // can say the decision was made on replaced arguments.
   static #buildRequest(principal, resource, actions, parsedArgs, callId, enriched) {
     const req = {
@@ -1901,7 +1841,7 @@ class Kerberos {
   // resource and checkResources' resource-level isolation applies unchanged.
   async #evaluateWithResourceHooks(run, req, index, total, evaluate) {
     const info = Object.freeze({ index, total, resource: req.R, actions: req.actions });
-    let evaluated;
+    let evaluated = null;
     try {
       await this.#hooks.beforeResource(run.ctx, info);
       evaluated = await evaluate();
@@ -1919,7 +1859,7 @@ class Kerberos {
   // edit the response.
   static #resourceHookResult({ effects, outputs, meta, validationErrors }) {
     const actions = {};
-    for (const [action, effect] of effects) setOwn(actions, action, effect);
+    for (const entry of effects) setOwn(actions, entry[0], entry[1]);
     const result = { actions: Object.freeze(actions), outputs: [...outputs.values()] };
     if (validationErrors?.length) result.validationErrors = validationErrors;
     if (meta) result.meta = meta;
@@ -1947,7 +1887,7 @@ class Kerberos {
     for (let i = 0; i < input.length; i++) {
       const { req, result } = input[i];
       const actions = {};
-      for (const [action, effect] of result.effects) setOwn(actions, action, effect);
+      for (const entry of result.effects) setOwn(actions, entry[0], entry[1]);
       const payload = runFields(run);
       payload.index = i;
       payload.principal = principalIdentity(req.P);
@@ -1964,12 +1904,10 @@ class Kerberos {
     }
   }
 
-  // ---------------------------------------------------------------------------
   // Events façade (see src/events.js). Chainable like EventEmitter; there is
   // deliberately no public `emit` — events are the engine's outbound signal
   // and a consumer must not be able to forge `decision` entries into an
   // audit pipeline.
-  // ---------------------------------------------------------------------------
 
   on(eventName, listener) {
     this.#events.on(eventName, listener);
@@ -1995,12 +1933,7 @@ class Kerberos {
     return this.#events.listenerCount(eventName);
   }
 
-  /**
-   * Evaluates a single action against a resource.
-   *
-   * @param {Record<string, unknown>} args
-   * @returns {Promise<boolean>}
-   */
+  /** Evaluates a single action against a resource. */
   async isAllowed(args) {
     const reqKind = 'IsAllowed';
     // Captured by the deny fallback so a fail-closed decision still produces
@@ -2038,11 +1971,10 @@ class Kerberos {
         const relationsMemo = this.#relations ? new Map() : null;
         // Fully-synchronous configuration (no cache, no relations): the sync
         // driver skips the interior async frames entirely. Otherwise:
-        // single-shot call, no lookups memo — #resolvePolicy's fast path
-        // skips the memo bookkeeping (batching is checkResources' job).
+        // every policy is looked up once, so there is no lookups memo.
         // Per-resource hooks wrap either driver in the (async) hook frame.
         const syncDriver = !this.#cache.enabled && !this.#relations;
-        let evaluated;
+        let evaluated = null;
         if (run.ctx !== null && this.#hooks.hasResourceHooks) {
           evaluated = await this.#evaluateWithResourceHooks(run, req, 0, 1, () =>
             syncDriver
@@ -2090,13 +2022,7 @@ class Kerberos {
     );
   }
 
-  /**
-   * Evaluates a set of resources and actions in a single request.
-   *
-   * @param {Record<string, unknown>} args
-   * @param {boolean} [effectAsBoolean=false]
-   * @returns {Promise<{ results: unknown[], kerberosCallId: string, reqId?: string }>}
-   */
+  /** Evaluates a set of resources and actions in a single request. */
   async checkResources(args, effectAsBoolean = false) {
     const reqKind = 'CheckResources';
 
@@ -2120,9 +2046,7 @@ class Kerberos {
           : validated;
 
         // Requests are assembled from the ALREADY-validated args (the batch
-        // validator covered the principal once and every resource entry) —
-        // the old per-resource buildRequest pass re-parsed the same principal
-        // 2x per resource on top of that.
+        // validator covered the principal and every resource entry).
         const reqs = [];
         for (const { resource, actions } of parsedArgs.resources) {
           reqs.push(Kerberos.#buildRequest(parsedArgs.principal, resource, actions, parsedArgs, callId, run.enriched));
@@ -2140,16 +2064,15 @@ class Kerberos {
         // distinct policy resolves once per batch instead of once per
         // resource. Only worth its bookkeeping when a cache is configured —
         // in-memory lookups are already O(1) Map hits, so static-only configs
-        // take #resolvePolicy's memo-less fast path.
+        // go without.
         const lookups = this.#cache.enabled ? new Map() : null;
-        let settled;
+        let settled = [];
         const syncDriver = !this.#cache.enabled && !this.#relations;
         const resourceHooks = run.ctx !== null && this.#hooks.hasResourceHooks;
         if (syncDriver && !resourceHooks) {
           // Fully-synchronous configuration: evaluate in a plain loop while
           // preserving the per-resource fail-closed isolation contract via
           // the same settled-shaped outcomes the async wave produces.
-          settled = [];
           for (const req of reqs) {
             try {
               settled.push({ status: 'fulfilled', value: this.#evaluatePolicySourcesSync(req) });
@@ -2327,9 +2250,6 @@ class Kerberos {
    * extensions: the `opaque` operator (statically unplannable condition —
    * translators must post-filter) and `relation` (ReBAC dependency — see
    * `expandRelationOperands`).
-   *
-   * @param {Record<string, unknown>} args
-   * @returns {Promise<Record<string, unknown>>}
    */
   async planResources(args) {
     const reqKind = 'PlanResources';

@@ -54,24 +54,19 @@ const ESCAPES = {
   '?': '?',
 };
 
-function isDigit(ch) {
-  return ch >= '0' && ch <= '9';
-}
+const HEX_ESCAPE_DIGITS = { x: 2, u: 4, U: 8 };
+const HEX_DIGITS = /^[0-9a-fA-F]+$/;
+const OCTAL_ESCAPE = /^[0-7]{3}$/;
 
-function isHexDigit(ch) {
-  return isDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-}
+const isDigit = (ch) => ch >= '0' && ch <= '9';
 
-function isIdentStart(ch) {
-  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
-}
+const isHexDigit = (ch) => isDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
 
-function isIdentPart(ch) {
-  return isIdentStart(ch) || isDigit(ch);
-}
+const isIdentStart = (ch) => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
 
-/** @returns {Array<{ type: string, value: unknown, pos: number, kind?: string }>} */
-function tokenize(source) {
+const isIdentPart = (ch) => isIdentStart(ch) || isDigit(ch);
+
+const tokenize = (source) => {
   const tokens = [];
   let i = 0;
 
@@ -144,16 +139,16 @@ function tokenize(source) {
     fail(`unexpected character \`${ch}\``);
   }
   return tokens;
-}
+};
 
 /** Is the r/R/b/B prefix run at `i` immediately followed by a quote? */
-function isStringStart(source, i) {
+const isStringStart = (source, i) => {
   let j = i;
   while (source[j] === 'r' || source[j] === 'R' || source[j] === 'b' || source[j] === 'B') j++;
   return j > i && (source[j] === '"' || source[j] === "'");
-}
+};
 
-function readString(source, start, raw, fail) {
+const readString = (source, start, raw, fail) => {
   const quote = source[start];
   const triple = source.slice(start, start + 3) === quote.repeat(3);
   const delim = triple ? quote.repeat(3) : quote;
@@ -166,9 +161,9 @@ function readString(source, start, raw, fail) {
     if (ch === '\\' && !raw) {
       const esc = source[i + 1];
       if (esc === 'x' || esc === 'u' || esc === 'U') {
-        const len = esc === 'x' ? 2 : esc === 'u' ? 4 : 8;
+        const len = HEX_ESCAPE_DIGITS[esc];
         const hex = source.slice(i + 2, i + 2 + len);
-        if (hex.length !== len || ![...hex].every(isHexDigit)) fail(`invalid \\${esc} escape`, i);
+        if (hex.length !== len || !HEX_DIGITS.test(hex)) fail(`invalid \\${esc} escape`, i);
         const code = parseInt(hex, 16);
         if (code > 0x10ffff) fail(`invalid \\${esc} escape (out of range)`, i);
         value += String.fromCodePoint(code);
@@ -177,7 +172,7 @@ function readString(source, start, raw, fail) {
       }
       if (esc >= '0' && esc <= '7') {
         const oct = source.slice(i + 1, i + 4);
-        if (oct.length !== 3 || ![...oct].every((c) => c >= '0' && c <= '7')) fail('invalid octal escape', i);
+        if (!OCTAL_ESCAPE.test(oct)) fail('invalid octal escape', i);
         value += String.fromCodePoint(parseInt(oct, 8));
         i += 4;
         continue;
@@ -191,9 +186,9 @@ function readString(source, start, raw, fail) {
     i++;
   }
   return fail('unterminated string literal', start);
-}
+};
 
-function readNumber(source, start, fail) {
+const readNumber = (source, start, fail) => {
   let i = start;
   if (source[i] === '0' && (source[i + 1] === 'x' || source[i + 1] === 'X')) {
     i += 2;
@@ -232,11 +227,12 @@ function readNumber(source, start, fail) {
   }
   const text = source.slice(start, i);
   return { type: 'num', kind: isDouble ? 'double' : 'int', value: Number(text), pos: start, end: i };
-}
+};
 
 /** Adds the child nodes of a node to `into`; lists of arguments and entries count as part of the node. */
 const collectChildren = (node, into) => {
-  for (const value of Object.values(node)) {
+  for (const key of Object.keys(node)) {
+    const value = node[key];
     if (typeof value !== 'object' || value === null) continue;
     if (!Array.isArray(value)) into.push(value);
     else for (const item of value) into.push(item);
@@ -525,17 +521,12 @@ class CelParser {
   }
 }
 
-/**
- * Parses a CEL expression into an AST.
- *
- * @param {string} source
- * @returns {Record<string, unknown>}
- */
-function parseCel(source) {
+/** Parses a CEL expression into an AST. */
+const parseCel = (source) => {
   if (typeof source !== 'string' || source.trim() === '') {
     throw new KerberosImportError('CEL expression must be a non-empty string');
   }
   return new CelParser(source).parse();
-}
+};
 
 module.exports = { parseCel };

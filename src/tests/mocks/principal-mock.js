@@ -1,27 +1,17 @@
-const { PrincipalMockZodSchemas } = require('./schemas');
-const { parsePrincipalMockShape } = require('./validation');
+const { PrincipalMockZodSchemas } = require('./schemas/index.js');
+const { parsePrincipalMockShape } = require('./validation/index.js');
 
 /**
  * Represents a named principal fixture used by the test helpers.
  */
 class PrincipalMock {
-  /**
-   * Parses a principal mock shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a principal mock shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parsePrincipalMockShape(shape, options);
   }
 
   #shape = null;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = PrincipalMock.parseShape(shape, options);
   }

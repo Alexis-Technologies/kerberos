@@ -1,15 +1,13 @@
-const { parseWithValidation } = require('../../validation');
+const { parseWithValidation } = require('../../validation/index.js');
 const { KerberosPolicyError } = require('../../errors.js');
-const { ResourcePolicyJsonSchemas, ResourcePolicyTypeBoxSchemas, ResourcePolicyZodSchemas } = require('../schemas');
+const {
+  ResourcePolicyJsonSchemas,
+  ResourcePolicyTypeBoxSchemas,
+  ResourcePolicyZodSchemas,
+} = require('../schemas/index.js');
 
-/**
- * Parses resource policy input with the configured validation backend.
- *
- * @param {unknown} shape
- * @param {object} [options]
- * @returns {unknown}
- */
-function parseResourcePolicyShape(shape, options = {}) {
+/** Parses resource policy input with the configured validation backend. */
+const parseResourcePolicyShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     ErrorClass: KerberosPolicyError,
@@ -17,7 +15,7 @@ function parseResourcePolicyShape(shape, options = {}) {
     buildTypeBox: (t) => ResourcePolicyTypeBoxSchemas.buildShape(t),
     buildZod: (z) => ResourcePolicyZodSchemas.buildShape(z),
   });
-}
+};
 
 module.exports = {
   parseResourcePolicyShape,

@@ -48,9 +48,6 @@ const readBreaker = ({ breaker }) => {
  *
  * What is left surfaces as a `KerberosCacheError`.
  *
- * @param {{ get: (key: string) => unknown } | false | null | undefined} cache
- * @param {{ attempts?: number, delayMs?: number, jitter?: boolean, timeoutMs?: number, breaker?: object | boolean } | null} [retry]
- * @param {{ now?: () => number, onBreakerChange?: (state: string) => void }} [deps]
  * @returns {{ enabled: boolean, get: (key: string) => unknown }} `get` answers at once when the cache does
  */
 const createCacheReader = (cache, retry, { now = Date.now, onBreakerChange = ignore } = {}) => {

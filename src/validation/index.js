@@ -7,23 +7,11 @@ const refuse = (ajvErrors) => {
   return new KerberosValidationError(describeIssues(issues), { details: issues });
 };
 
-/**
- * Detects whether a value looks like a plain object schema rather than a parser.
- *
- * @param {unknown} value
- * @returns {boolean}
- */
-function isPlainObject(value) {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
-}
+/** Detects whether a value looks like a plain object schema rather than a parser. */
+const isPlainObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
 
-/**
- * Builds a parse-like adapter from a parser, validator or compiled Ajv function.
- *
- * @param {unknown} validator
- * @returns {{ parse: (value: unknown) => unknown } | null}
- */
-function toValidationAdapter(validator) {
+/** Builds a parse-like adapter from a parser, validator or compiled Ajv function. */
+const toValidationAdapter = (validator) => {
   if (!validator) return null;
 
   if (typeof validator.parse === 'function') {
@@ -59,16 +47,10 @@ function toValidationAdapter(validator) {
   }
 
   return null;
-}
+};
 
-/**
- * Compiles a JSON Schema / TypeBox schema with Ajv and returns a parse-like adapter.
- *
- * @param {{ compile?: (schema: Record<string, unknown>) => Function }} ajv
- * @param {Record<string, unknown>} schema
- * @returns {{ parse: (value: unknown) => unknown }}
- */
-function createAjvAdapter(ajv, schema) {
+/** Compiles a JSON Schema / TypeBox schema with Ajv and returns a parse-like adapter. */
+const createAjvAdapter = (ajv, schema) => {
   if (!ajv || typeof ajv.compile !== 'function') {
     throw new KerberosConfigError('Ajv instance with compile() is required');
   }
@@ -80,7 +62,7 @@ function createAjvAdapter(ajv, schema) {
       return value;
     },
   };
-}
+};
 
 /**
  * Resolves the appropriate validation adapter using the supported backends.
@@ -90,18 +72,8 @@ function createAjvAdapter(ajv, schema) {
  * 2. Zod builders
  * 3. TypeBox builders compiled with Ajv
  * 4. JSON Schema builders compiled with Ajv
- *
- * @param {object} options
- * @param {unknown} [options.schema]
- * @param {unknown} [options.z]
- * @param {unknown} [options.ajv]
- * @param {unknown} [options.typebox]
- * @param {(z: unknown) => unknown} [options.buildZod]
- * @param {(typebox: unknown) => Record<string, unknown>} [options.buildTypeBox]
- * @param {() => Record<string, unknown>} [options.buildJson]
- * @returns {{ parse: (value: unknown) => unknown } | null}
  */
-function resolveValidationAdapter({ schema, z, ajv, typebox, buildZod, buildTypeBox, buildJson }) {
+const resolveValidationAdapter = ({ schema, z, ajv, typebox, buildZod, buildTypeBox, buildJson }) => {
   const explicitAdapter = toValidationAdapter(schema);
   if (explicitAdapter) return explicitAdapter;
 
@@ -111,7 +83,7 @@ function resolveValidationAdapter({ schema, z, ajv, typebox, buildZod, buildType
   if (ajv && typeof buildJson === 'function') return createAjvAdapter(ajv, buildJson());
 
   return null;
-}
+};
 
 /**
  * Parses a value with the best available validation backend, or returns it as-is.
@@ -119,13 +91,8 @@ function resolveValidationAdapter({ schema, z, ajv, typebox, buildZod, buildType
  * A refusal is a `KerberosValidationError` unless the caller names the class
  * of the document it parses (`ErrorClass`): a policy that fails its schema is
  * a policy error, not a request error.
- *
- * @param {unknown} value
- * @param {object} options
- * @param {Function} [options.ErrorClass]
- * @returns {unknown}
  */
-function parseWithValidation(value, options) {
+const parseWithValidation = (value, options) => {
   const adapter = resolveValidationAdapter(options);
   if (!adapter) return value;
   const { ErrorClass } = options;
@@ -136,7 +103,7 @@ function parseWithValidation(value, options) {
     const refusal = toValidationError(error);
     throw new ErrorClass(refusal.message, { cause: refusal.cause ?? refusal, details: refusal.details });
   }
-}
+};
 
 module.exports = {
   createAjvAdapter,

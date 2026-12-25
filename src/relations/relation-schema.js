@@ -1,6 +1,6 @@
-const { parseRelationSchemaShape } = require('./validation');
+const { parseRelationSchemaShape } = require('./validation/index.js');
 
-const { Conditions } = require('../conditions');
+const { Conditions } = require('../conditions/index.js');
 const { KerberosRelationsError } = require('../errors.js');
 const { messageOf } = require('../error-tools.js');
 
@@ -17,32 +17,40 @@ const RESERVED_NAME_CHARS = /[\s:#@*|]/;
 
 const SUBJECT_WILDCARD_ID = '*';
 
-function assertName(kind, name, refuse = schemaError) {
+const assertName = (kind, name, refuse = schemaError) => {
   if (typeof name !== 'string' || !name.length || RESERVED_NAME_CHARS.test(name)) {
     throw refuse(
       `Invalid ${kind} name "${name}" — names must be non-empty and must not contain whitespace, ":", "#", "@", "*" or "|"`,
     );
   }
   return name;
-}
+};
 
 /**
  * Canonical key of an allowed-subject shape. Each relation precomputes the Set
  * of admissible keys at compile time, turning per-entry admission checks (one
  * per tuple/document entry) into a single O(1) Set lookup.
- *
- * @param {string} type
- * @param {string | null} relation
- * @param {boolean} wildcard
- * @param {string | null} caveat
- * @returns {string}
  */
-function buildAdmissionKey(type, relation, wildcard, caveat) {
-  return `${type}|${relation ?? ''}|${wildcard ? '*' : ''}|${caveat ?? ''}`;
-}
+const buildAdmissionKey = (type, relation, wildcard, caveat) =>
+  `${type}|${relation ?? ''}|${wildcard ? '*' : ''}|${caveat ?? ''}`;
+
+const PERMISSION_OPERATORS = ['via', 'anyOf', 'allOf', 'exclude'];
+
+const toMap = (record) => {
+  const map = new Map();
+  for (const key of Object.keys(record)) map.set(key, record[key]);
+  return map;
+};
+
+/** The string forms of a subject type: `user`, `user:*` and `group#member`. */
+const parseSubjectTypeRef = (text) => {
+  if (text.endsWith(':*')) return { type: text.slice(0, -2), wildcard: true };
+  const hash = text.indexOf('#');
+  return hash === -1 ? { type: text } : { type: text.slice(0, hash), relation: text.slice(hash + 1) };
+};
 
 // Deep-freezes a compiled rewrite node (children/base/subtract arrays included).
-function freezeRewriteNode(node) {
+const freezeRewriteNode = (node) => {
   if (node.children) {
     for (const child of node.children) freezeRewriteNode(child);
     Object.freeze(node.children);
@@ -53,16 +61,10 @@ function freezeRewriteNode(node) {
     Object.freeze(node.subtract);
   }
   return Object.freeze(node);
-}
+};
 
-/**
- * Parses an object reference string (`type:id`) into its parts.
- *
- * @param {string} ref
- * @param {string} [label]
- * @returns {{ type: string, id: string }}
- */
-function parseObjectRef(ref, label = 'object') {
+/** Parses an object reference string (`type:id`) into its parts. */
+const parseObjectRef = (ref, label = 'object') => {
   if (typeof ref !== 'string') {
     throw tupleError(`Invalid ${label} reference — expected a "type:id" string`);
   }
@@ -71,16 +73,13 @@ function parseObjectRef(ref, label = 'object') {
     throw tupleError(`Invalid ${label} reference "${ref}" — expected "type:id"`);
   }
   return { type: ref.slice(0, separator), id: ref.slice(separator + 1) };
-}
+};
 
 /**
  * Parses a subject reference string (`type:id`, `type:*` or `type:id#relation`)
  * into its parts. A `*` id denotes the type-wide wildcard subject.
- *
- * @param {string} ref
- * @returns {{ type: string, id: string, relation: string | null }}
  */
-function parseSubjectRef(ref) {
+const parseSubjectRef = (ref) => {
   if (typeof ref !== 'string') {
     throw tupleError('Invalid subject reference — expected a "type:id" string');
   }
@@ -97,22 +96,14 @@ function parseSubjectRef(ref) {
     throw tupleError(`Invalid subject reference "${ref}" — a wildcard subject cannot have a relation`);
   }
   return { type, id, relation };
-}
+};
 
 /**
  * Parses a relationship tuple in either the canonical string form
  * (`resourceType:id#relation@subjectType:id[#subjectRelation]`) or the object
  * form (`{ resource, relation, subject, caveat? }`).
- *
- * @param {unknown} raw
- * @returns {{
- *   resource: { type: string, id: string },
- *   relation: string,
- *   subject: { type: string, id: string, relation: string | null },
- *   caveat: { name: string, context: Record<string, unknown> | null } | null,
- * }}
  */
-function parseTuple(raw) {
+const parseTuple = (raw) => {
   if (typeof raw === 'string') {
     // Resource ids must not contain `#`/`@` so the first `#` and the first `@`
     // after it are unambiguous separators (subject ids may still contain `@`,
@@ -147,7 +138,7 @@ function parseTuple(raw) {
   }
 
   throw tupleError('Invalid tuple — expected a canonical string or a { resource, relation, subject } object');
-}
+};
 
 /**
  * Compiled ReBAC schema: definitions with relations (allowed subject types)
@@ -160,13 +151,7 @@ function parseTuple(raw) {
  * running resolver.
  */
 class RelationSchema {
-  /**
-   * Parses a relation schema shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a relation schema shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseRelationSchemaShape(shape, options);
   }
@@ -175,11 +160,6 @@ class RelationSchema {
    * Builds the caveat condition for a definition. JSON-authored caveats use
    * `{ match: { $expr } }` descriptors and require a codec to compile — the
    * same eval-free path used for dynamic policies.
-   *
-   * @param {string} name
-   * @param {unknown} def
-   * @param {object} [options]
-   * @returns {Conditions}
    */
   static parseCaveat(name, def, options = {}) {
     if (def instanceof Conditions) return def;
@@ -217,10 +197,6 @@ class RelationSchema {
   /** @type {Map<string, { relations: Map<string, unknown[]>, permissions: Map<string, unknown> }>} */
   #definitions = new Map();
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = RelationSchema.parseShape(shape, options);
     const root = this.#shape?.relationSchema;
@@ -240,8 +216,9 @@ class RelationSchema {
   // post-construction mutation bypass every fail-fast compile check.
   get definitions() {
     const copy = new Map();
-    for (const [type, definition] of this.#definitions) {
-      copy.set(type, { relations: new Map(definition.relations), permissions: new Map(definition.permissions) });
+    for (const type of this.#definitions.keys()) {
+      const { relations, permissions } = this.#definitions.get(type);
+      copy.set(type, { relations: new Map(relations), permissions: new Map(permissions) });
     }
     return copy;
   }
@@ -254,13 +231,7 @@ class RelationSchema {
     return this.#definitions.has(type);
   }
 
-  /**
-   * Returns the normalized allowed-subject refs of a relation, or undefined.
-   *
-   * @param {string} type
-   * @param {string} name
-   * @returns {Array<{ type: string, relation: string | null, wildcard: boolean, caveat: string | null }> | undefined}
-   */
+  /** Returns the normalized allowed-subject refs of a relation, or undefined. */
   getRelationSubjects(type, name) {
     return this.#definitions.get(type)?.relations.get(name)?.refs;
   }
@@ -268,33 +239,17 @@ class RelationSchema {
   /**
    * Returns the precomputed admission-key Set of a relation (see
    * `buildAdmissionKey`), or undefined when `name` is not a relation.
-   *
-   * @param {string} type
-   * @param {string} name
-   * @returns {Set<string> | undefined}
    */
   getRelationAdmission(type, name) {
     return this.#definitions.get(type)?.relations.get(name)?.admission;
   }
 
-  /**
-   * Returns the compiled rewrite node of a permission, or undefined.
-   *
-   * @param {string} type
-   * @param {string} name
-   * @returns {unknown}
-   */
+  /** Returns the compiled rewrite node of a permission, or undefined. */
   getPermissionNode(type, name) {
     return this.#definitions.get(type)?.permissions.get(name);
   }
 
-  /**
-   * Whether `name` is checkable on `type` (declared as a relation or a permission).
-   *
-   * @param {string} type
-   * @param {string} name
-   * @returns {boolean}
-   */
+  /** Whether `name` is checkable on `type` (declared as a relation or a permission). */
   isCheckable(type, name) {
     const definition = this.#definitions.get(type);
     return Boolean(definition && (definition.relations.has(name) || definition.permissions.has(name)));
@@ -309,9 +264,9 @@ class RelationSchema {
     if (typeof caveats !== 'object' || Array.isArray(caveats)) {
       throw schemaError('relationSchema.caveats must be an object of named caveats');
     }
-    for (const [name, def] of Object.entries(caveats)) {
+    for (const name of Object.keys(caveats)) {
       assertName('caveat', name);
-      this.#caveats.set(name, RelationSchema.parseCaveat(name, def, options));
+      this.#caveats.set(name, RelationSchema.parseCaveat(name, caveats[name], options));
     }
   }
 
@@ -319,20 +274,21 @@ class RelationSchema {
     if (!definitions || typeof definitions !== 'object' || Array.isArray(definitions)) {
       throw schemaError('relationSchema.definitions must be a non-empty object');
     }
-    const entries = Object.entries(definitions);
-    if (!entries.length) {
+    const types = Object.keys(definitions);
+    if (types.length === 0) {
       throw schemaError('relationSchema.definitions must declare at least one definition');
     }
 
     // Pass 1: register every definition with raw members so cross-definition
     // references validate in pass 2 regardless of declaration order.
-    for (const [type, def] of entries) {
+    for (const type of types) {
+      const def = definitions[type];
       assertName('definition', type);
       if (!def || typeof def !== 'object' || Array.isArray(def)) {
         throw schemaError(`Definition "${type}" must be an object`);
       }
-      const relations = new Map(Object.entries(def.relations ?? {}));
-      const permissions = new Map(Object.entries(def.permissions ?? {}));
+      const relations = toMap(def.relations ?? {});
+      const permissions = toMap(def.permissions ?? {});
       for (const name of relations.keys()) assertName('relation', name);
       for (const name of permissions.keys()) {
         assertName('permission', name);
@@ -348,8 +304,10 @@ class RelationSchema {
     // expressions. Relations are normalized before permissions so arrow
     // validation can rely on the normalized tupleset refs of the same
     // definition.
-    for (const [type, compiled] of this.#definitions) {
-      for (const [name, refs] of compiled.relations) {
+    for (const type of types) {
+      const { relations, permissions } = this.#definitions.get(type);
+      for (const name of relations.keys()) {
+        const refs = relations.get(name);
         if (!Array.isArray(refs) || !refs.length) {
           throw schemaError(`Relation "${type}#${name}" must declare a non-empty array of subject types`);
         }
@@ -366,41 +324,25 @@ class RelationSchema {
             buildAdmissionKey(normalized.type, normalized.relation, normalized.wildcard, normalized.caveat),
           );
         }
-        compiled.relations.set(name, { refs: Object.freeze(normalizedRefs), admission });
+        relations.set(name, { refs: Object.freeze(normalizedRefs), admission });
       }
-      for (const [name, expr] of compiled.permissions) {
-        compiled.permissions.set(name, freezeRewriteNode(this.#compilePermissionExpr(type, name, expr)));
+      for (const name of permissions.keys()) {
+        const node = this.#compilePermissionExpr(type, name, permissions.get(name));
+        permissions.set(name, freezeRewriteNode(node));
       }
     }
   }
 
   // 'user' | 'user:*' | 'group#member' | { type, relation?, wildcard?, caveat? }
   #normalizeSubjectTypeRef(raw, where) {
-    let type;
-    let relation = null;
-    let wildcard = false;
-    let caveat = null;
-
-    if (typeof raw === 'string') {
-      type = raw;
-      if (type.endsWith(':*')) {
-        wildcard = true;
-        type = type.slice(0, -2);
-      } else {
-        const hash = type.indexOf('#');
-        if (hash !== -1) {
-          relation = type.slice(hash + 1);
-          type = type.slice(0, hash);
-        }
-      }
-    } else if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
-      type = raw.type;
-      relation = raw.relation ?? null;
-      wildcard = raw.wildcard === true;
-      caveat = raw.caveat ?? null;
-    } else {
+    const ref = typeof raw === 'string' ? parseSubjectTypeRef(raw) : raw;
+    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) {
       throw schemaError(`Relation "${where}" has an invalid subject type reference`);
     }
+    const { type } = ref;
+    const relation = ref.relation ?? null;
+    const wildcard = ref.wildcard === true;
+    const caveat = ref.caveat ?? null;
 
     assertName('subject type', type);
     if (relation !== null) assertName('subject relation', relation);
@@ -463,8 +405,9 @@ class RelationSchema {
     // Own-property checks only: a prototype-injected operator key must not be
     // able to steer which branch compiles (mirrors Kerberos.parsePolicy).
     const has = (key) => Object.prototype.hasOwnProperty.call(expr, key);
-    const operators = ['via', 'anyOf', 'allOf', 'exclude'].filter(has);
-    if (operators.length !== 1) {
+    let operators = 0;
+    for (const key of PERMISSION_OPERATORS) if (has(key)) operators++;
+    if (operators !== 1) {
       throw schemaError(`Permission "${where}" must use exactly one of "via", "anyOf", "allOf" or "exclude"`);
     }
 

@@ -1,4 +1,4 @@
-const { parseOutputsShape } = require('./validation');
+const { parseOutputsShape } = require('./validation/index.js');
 
 const ignore = () => {};
 
@@ -6,23 +6,13 @@ const ignore = () => {};
  * Evaluates policy outputs for activated rules.
  */
 class Outputs {
-  /**
-   * Parses an outputs shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses an outputs shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseOutputsShape(shape, options);
   }
 
   #shape = null;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = Outputs.parseShape(shape, options);
   }
@@ -31,14 +21,7 @@ class Outputs {
     return this.#shape;
   }
 
-  /**
-   * Builds the output payload for the current rule.
-   *
-   * @param {Record<string, unknown>} req
-   * @param {boolean} isConditionFulfilled
-   * @param {string} src
-   * @returns {{ src: string, val: unknown } | null}
-   */
+  /** Builds the output payload for the current rule. */
   build(req, isConditionFulfilled, src) {
     try {
       let outputFunction = null;

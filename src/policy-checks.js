@@ -8,9 +8,9 @@
  * with the backend (Zod, Ajv, TypeBox).
  */
 
-const { Conditions } = require('./conditions');
+const { Conditions } = require('./conditions/index.js');
 const { KerberosPolicyError } = require('./errors.js');
-const { Effect } = require('./schemas');
+const { Effect } = require('./schemas/index.js');
 
 const EFFECT_VALUES = new Set([Effect.Allow, Effect.Deny]);
 
@@ -184,7 +184,6 @@ const assertDefinitions = (set) => {
  * among the sets it imports. An unknown name would read as "not active" and
  * drop a DENY; two definitions would let the planner and a check disagree.
  *
- * @param {{ srcBase: string }} policy
  * @param {Iterable<string>} names - the derived roles its rules reference
  * @param {ReadonlyArray<{ name: string, names: ReadonlySet<string> }>} sets - the imported sets that resolved
  */

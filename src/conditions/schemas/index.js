@@ -1,10 +1,7 @@
-const { ConstantsZodSchemas } = require('../../constants/schemas');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
-const { VariablesZodSchemas } = require('../../variables/schemas');
+const { ConstantsZodSchemas } = require('../../constants/schemas/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
+const { VariablesZodSchemas } = require('../../variables/schemas/index.js');
 
-/**
- * Zod schema builders for conditions.
- */
 class ConditionsZodSchemas extends ZodSchemas {
   static buildFullRequest(z) {
     return z.object({
@@ -49,9 +46,6 @@ class ConditionsZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for conditions.
- */
 class ConditionsJsonSchemas extends JsonSchemas {
   // Monotonic counter that keeps each generated condition-match `$id` unique so
   // recursive `$ref`s never collide across embedded policy schemas.
@@ -115,9 +109,6 @@ class ConditionsJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for conditions.
- */
 class ConditionsTypeBoxSchemas extends TypeBoxSchemas {
   static buildFullRequest(t) {
     return t.Object({

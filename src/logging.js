@@ -28,9 +28,7 @@ const LEGACY_READABLE_HEADERS_MAP = {
   meta: 'Meta',
 };
 
-function hasMethod(value, methodName) {
-  return typeof value?.[methodName] === 'function';
-}
+const hasMethod = (value, methodName) => typeof value?.[methodName] === 'function';
 
 // A console-like logger is identified by console-SPECIFIC methods (table /
 // group / groupEnd). A bare `.log` is deliberately NOT part of this test:
@@ -40,20 +38,18 @@ function hasMethod(value, methodName) {
 // (winston reads the first arg as a level) and the per-entry writes land on
 // `debug`, silently losing the audit trail. Only true console-likes have
 // table/group.
-function isConsoleLikeLogger(logger) {
+const isConsoleLikeLogger = (logger) => {
   return hasMethod(logger, 'table') || hasMethod(logger, 'group') || hasMethod(logger, 'groupEnd');
-}
+};
 
-function isStructuredLogger(logger) {
-  return hasMethod(logger, 'info') || hasMethod(logger, 'debug');
-}
+const isStructuredLogger = (logger) => hasMethod(logger, 'info') || hasMethod(logger, 'debug');
 
 /**
  * One entry per evaluated action. Fields that are not set stay out of the
  * entry; they are added, not deleted, because `delete` costs more than the rest
  * of the entry.
  */
-function buildAuditEntries(input, reqKind, callId) {
+const buildAuditEntries = (input, reqKind, callId) => {
   const auditEntries = [];
   const timestamp = new Date().toISOString();
 
@@ -89,9 +85,9 @@ function buildAuditEntries(input, reqKind, callId) {
   }
 
   return auditEntries;
-}
+};
 
-function buildLegacyTableEntries(auditEntries) {
+const buildLegacyTableEntries = (auditEntries) => {
   const tableEntries = [];
   for (const auditEntry of auditEntries) {
     const redundantId = auditEntry.reqId ? 'callId' : 'reqId';
@@ -103,27 +99,27 @@ function buildLegacyTableEntries(auditEntries) {
     tableEntries.push(tableEntry);
   }
   return tableEntries;
-}
+};
 
-function buildIsAllowedSummary(input) {
+const buildIsAllowedSummary = (input) => {
   if (input.length !== 1) return null;
 
-  const [{ req, result }] = input;
-  const [action] = req.actions;
+  const { req, result } = input[0];
+  const action = req.actions[0];
   const effect = result.effects.get(action);
 
   return `Principal ${req.P.id} is ${effect === 'EFFECT_ALLOW' || effect === true ? 'ALLOWED' : 'DENIED'} to perform action ${action} on resource ${req.R.id}`;
-}
+};
 
-function buildStructuredMessage(auditEntry) {
+const buildStructuredMessage = (auditEntry) => {
   if (auditEntry.reqKind === 'IsAllowed') {
     return `Kerberos.js authorization decision for ${auditEntry.principalId} on ${auditEntry.resourceId}`;
   }
 
   return `Kerberos.js ${auditEntry.reqKind} audit log`;
-}
+};
 
-function createDisabledLoggerWriter() {
+const createDisabledLoggerWriter = () => {
   return {
     enabled: false,
     write() {},
@@ -131,9 +127,9 @@ function createDisabledLoggerWriter() {
     debug() {},
     error() {},
   };
-}
+};
 
-function createLegacyLoggerWriter(logger) {
+const createLegacyLoggerWriter = (logger) => {
   return {
     enabled: true,
     write(input, reqKind, callId) {
@@ -174,9 +170,9 @@ function createLegacyLoggerWriter(logger) {
       logger.debug?.(entry, message);
     },
   };
-}
+};
 
-function createStructuredLoggerWriter(logger) {
+const createStructuredLoggerWriter = (logger) => {
   const sink = hasMethod(logger, 'child') ? logger.child({ component: 'Kerberos.js' }) : logger;
   const writeMethod = hasMethod(sink, 'info') ? sink.info.bind(sink) : sink.debug.bind(sink);
   const debugMethod = hasMethod(sink, 'debug') ? sink.debug.bind(sink) : writeMethod;
@@ -203,9 +199,9 @@ function createStructuredLoggerWriter(logger) {
       errorMethod(entry, message);
     },
   };
-}
+};
 
-function createLoggerWriter(logger) {
+const createLoggerWriter = (logger) => {
   if (logger === undefined || logger === null || logger === false) return createDisabledLoggerWriter();
   if (logger === true) return createLegacyLoggerWriter(console);
   // Console-likes (console itself, custom table/group loggers) → legacy writer.
@@ -220,7 +216,7 @@ function createLoggerWriter(logger) {
   throw new KerberosConfigError(
     'Invalid logger option — expected true, false or an object with info(), debug() or log()',
   );
-}
+};
 
 module.exports = {
   buildAuditEntries,

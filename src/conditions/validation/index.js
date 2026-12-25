@@ -1,15 +1,9 @@
-const { parseWithValidation } = require('../../validation');
+const { parseWithValidation } = require('../../validation/index.js');
 const { KerberosPolicyError } = require('../../errors.js');
-const { ConditionsJsonSchemas, ConditionsTypeBoxSchemas, ConditionsZodSchemas } = require('../schemas');
+const { ConditionsJsonSchemas, ConditionsTypeBoxSchemas, ConditionsZodSchemas } = require('../schemas/index.js');
 
-/**
- * Parses condition input with the configured validation backend.
- *
- * @param {unknown} shape
- * @param {object} [options]
- * @returns {unknown}
- */
-function parseConditionsShape(shape, options = {}) {
+/** Parses condition input with the configured validation backend. */
+const parseConditionsShape = (shape, options = {}) => {
   return parseWithValidation(shape, {
     ...options,
     ErrorClass: KerberosPolicyError,
@@ -17,7 +11,7 @@ function parseConditionsShape(shape, options = {}) {
     buildTypeBox: (t) => ConditionsTypeBoxSchemas.buildShape(t),
     buildZod: (z) => ConditionsZodSchemas.buildShape(z),
   });
-}
+};
 
 module.exports = {
   parseConditionsShape,

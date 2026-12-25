@@ -1,28 +1,18 @@
 const { ResourceMock } = require('./resource-mock.js');
-const { ResourcesMockZodSchemas } = require('./schemas');
-const { parseResourcesMockShape } = require('./validation');
+const { ResourcesMockZodSchemas } = require('./schemas/index.js');
+const { parseResourcesMockShape } = require('./validation/index.js');
 
 /**
  * Collection of named resource fixtures used in tests.
  */
 class ResourcesMock {
-  /**
-   * Parses resources mocks with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses resources mocks with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseResourcesMockShape(shape, ResourceMock, options);
   }
 
   #resources = new Map();
 
-  /**
-   * @param {unknown} resources
-   * @param {object} [options]
-   */
   constructor(resources, options = {}) {
     const parsedResources = ResourcesMock.parseShape(resources, options);
     if (Array.isArray(parsedResources)) {
@@ -46,7 +36,8 @@ class ResourcesMock {
   }
 
   getById(id) {
-    return [...this.#resources.values()].find((r) => r.id === id);
+    for (const resource of this.#resources.values()) if (resource.id === id) return resource;
+    return undefined;
   }
 }
 

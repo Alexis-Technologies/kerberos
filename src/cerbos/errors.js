@@ -14,10 +14,6 @@ const UNSUPPORTED = 'ALX_ERR_IMPORT_UNSUPPORTED';
 const SYNTAX = 'ALX_ERR_IMPORT_SYNTAX';
 
 class KerberosImportError extends Error {
-  /**
-   * @param {string} message
-   * @param {{ code?: string, cause?: unknown, details?: unknown, line?: number }} [options]
-   */
   constructor(message, options = {}) {
     const { line } = options;
     super(typeof line === 'number' ? `line ${line}: ${message}` : message, options);

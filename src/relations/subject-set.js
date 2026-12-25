@@ -14,43 +14,43 @@
  * unit-testable instead of only reachable through end-to-end lookup walks.
  */
 
-function emptySubjectSet() {
-  return { concrete: new Map(), wildcards: new Map() };
-}
+const emptySubjectSet = () => ({ concrete: new Map(), wildcards: new Map() });
 
-function cloneSubjectSet(set) {
+const cloneSubjectSet = (set) => {
   const clone = emptySubjectSet();
-  for (const [type, ids] of set.concrete) clone.concrete.set(type, new Set(ids));
-  for (const [type, exclusions] of set.wildcards) clone.wildcards.set(type, new Set(exclusions));
+  for (const type of set.concrete.keys()) clone.concrete.set(type, new Set(set.concrete.get(type)));
+  for (const type of set.wildcards.keys()) clone.wildcards.set(type, new Set(set.wildcards.get(type)));
   return clone;
-}
+};
 
-function addConcrete(set, type, id) {
+const addConcrete = (set, type, id) => {
   let ids = set.concrete.get(type);
   if (!ids) {
     ids = new Set();
     set.concrete.set(type, ids);
   }
   ids.add(id);
-}
+};
 
-function wildcardCovers(set, type, id) {
+const wildcardCovers = (set, type, id) => {
   const exclusions = set.wildcards.get(type);
   return exclusions !== undefined && !exclusions.has(id);
-}
+};
 
-function normalizeSubjectSet(set) {
+const normalizeSubjectSet = (set) => {
   // An exclusion that is also independently a concrete member is void.
-  for (const [type, exclusions] of set.wildcards) {
+  for (const type of set.wildcards.keys()) {
+    const exclusions = set.wildcards.get(type);
     const ids = set.concrete.get(type);
     if (!ids) continue;
     for (const id of exclusions) if (ids.has(id)) exclusions.delete(id);
   }
   return set;
-}
+};
 
-function unionSubjectSets(target, other) {
-  for (const [type, ids] of other.concrete) {
+const unionSubjectSets = (target, other) => {
+  for (const type of other.concrete.keys()) {
+    const ids = other.concrete.get(type);
     let targetIds = target.concrete.get(type);
     if (!targetIds) {
       targetIds = new Set();
@@ -58,7 +58,8 @@ function unionSubjectSets(target, other) {
     }
     for (const id of ids) targetIds.add(id);
   }
-  for (const [type, otherExclusions] of other.wildcards) {
+  for (const type of other.wildcards.keys()) {
+    const otherExclusions = other.wildcards.get(type);
     const existing = target.wildcards.get(type);
     if (existing === undefined) {
       target.wildcards.set(type, new Set(otherExclusions));
@@ -69,22 +70,25 @@ function unionSubjectSets(target, other) {
     for (const id of existing) if (!otherExclusions.has(id)) existing.delete(id);
   }
   return normalizeSubjectSet(target);
-}
+};
 
-function intersectSubjectSets(a, b) {
+const intersectSubjectSets = (a, b) => {
   const result = emptySubjectSet();
-  for (const [type, ids] of a.concrete) {
+  for (const type of a.concrete.keys()) {
+    const ids = a.concrete.get(type);
     const bIds = b.concrete.get(type);
     for (const id of ids) {
       if ((bIds !== undefined && bIds.has(id)) || wildcardCovers(b, type, id)) addConcrete(result, type, id);
     }
   }
-  for (const [type, ids] of b.concrete) {
+  for (const type of b.concrete.keys()) {
+    const ids = b.concrete.get(type);
     for (const id of ids) {
       if (wildcardCovers(a, type, id)) addConcrete(result, type, id);
     }
   }
-  for (const [type, aExclusions] of a.wildcards) {
+  for (const type of a.wildcards.keys()) {
+    const aExclusions = a.wildcards.get(type);
     const bExclusions = b.wildcards.get(type);
     if (bExclusions === undefined) continue;
     const merged = new Set(aExclusions);
@@ -92,17 +96,19 @@ function intersectSubjectSets(a, b) {
     result.wildcards.set(type, merged);
   }
   return normalizeSubjectSet(result);
-}
+};
 
-function subtractSubjectSets(target, other) {
-  for (const [type, ids] of target.concrete) {
+const subtractSubjectSets = (target, other) => {
+  for (const type of target.concrete.keys()) {
+    const ids = target.concrete.get(type);
     const otherIds = other.concrete.get(type);
     for (const id of ids) {
       if ((otherIds !== undefined && otherIds.has(id)) || wildcardCovers(other, type, id)) ids.delete(id);
     }
     if (!ids.size) target.concrete.delete(type);
   }
-  for (const [type, exclusions] of target.wildcards) {
+  for (const type of target.wildcards.keys()) {
+    const exclusions = target.wildcards.get(type);
     const otherExclusions = other.wildcards.get(type);
     if (otherExclusions !== undefined) {
       // `type:* - type:*` removes the wildcard; the subtrahend's exclusions
@@ -115,7 +121,7 @@ function subtractSubjectSets(target, other) {
     if (otherIds !== undefined) for (const id of otherIds) exclusions.add(id);
   }
   return normalizeSubjectSet(target);
-}
+};
 
 module.exports = {
   addConcrete,

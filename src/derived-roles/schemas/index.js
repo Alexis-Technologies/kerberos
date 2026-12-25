@@ -3,14 +3,21 @@ const {
   ConditionsJsonSchemas,
   ConditionsTypeBoxSchemas,
   ConditionsZodSchemas,
-} = require('../../conditions');
-const { Constants, ConstantsJsonSchemas, ConstantsTypeBoxSchemas, ConstantsZodSchemas } = require('../../constants');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas');
-const { Variables, VariablesJsonSchemas, VariablesTypeBoxSchemas, VariablesZodSchemas } = require('../../variables');
+} = require('../../conditions/index.js');
+const {
+  Constants,
+  ConstantsJsonSchemas,
+  ConstantsTypeBoxSchemas,
+  ConstantsZodSchemas,
+} = require('../../constants/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index.js');
+const {
+  Variables,
+  VariablesJsonSchemas,
+  VariablesTypeBoxSchemas,
+  VariablesZodSchemas,
+} = require('../../variables/index.js');
 
-/**
- * Zod schema builders for derived roles.
- */
 class DerivedRolesZodSchemas extends ZodSchemas {
   static buildDerivedRolesDefinitionShape(z) {
     // Two definition kinds: condition-backed (classic — parentRoles and
@@ -40,9 +47,6 @@ class DerivedRolesZodSchemas extends ZodSchemas {
   }
 }
 
-/**
- * Plain JSON Schema builders for derived roles.
- */
 class DerivedRolesJsonSchemas extends JsonSchemas {
   static buildDerivedRolesDefinitionShape() {
     // Mirrors the Zod backend: either `relation` is present, or both
@@ -79,9 +83,6 @@ class DerivedRolesJsonSchemas extends JsonSchemas {
   }
 }
 
-/**
- * TypeBox schema builders for derived roles.
- */
 class DerivedRolesTypeBoxSchemas extends TypeBoxSchemas {
   static buildDerivedRolesDefinitionShape(t) {
     // Mirrors the Zod/JSON Schema backends: either `relation` is present, or

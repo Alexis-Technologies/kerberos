@@ -1,10 +1,10 @@
-const { parseResourcePolicyShape } = require('./validation');
+const { parseResourcePolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 const { compileMatcher } = require('../matching.js');
 const { evaluateDecisionLayer } = require('../decision.js');
 const { createRuleIndex } = require('../rule-index.js');
 
-const { ALL_ROLES, Effect } = require('../schemas');
+const { ALL_ROLES, Effect } = require('../schemas/index.js');
 const { getOwn, setOwn } = require('../own-property.js');
 const { assertResourcePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policy-parsers.js');
@@ -13,13 +13,7 @@ const { parseConditions, parseConstants, parseOutputs, parseVariables } = requir
  * Represents a resource policy and evaluates actions for requests.
  */
 class ResourcePolicy {
-  /**
-   * Parses a resource policy shape with the configured validation backend.
-   *
-   * @param {unknown} shape
-   * @param {object} [options]
-   * @returns {unknown}
-   */
+  /** Parses a resource policy shape with the configured validation backend. */
   static parseShape(shape, options = {}) {
     return parseResourcePolicyShape(shape, options);
   }
@@ -48,10 +42,6 @@ class ResourcePolicy {
 
   #srcBase = null;
 
-  /**
-   * @param {unknown} shape
-   * @param {object} [options]
-   */
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(ResourcePolicy.parseShape(shape, options));
     assertResourcePolicy(this.#shape?.resourcePolicy);
@@ -152,9 +142,6 @@ class ResourcePolicy {
   /**
    * Indices (into `rules`) of the rules whose `actions` match `action`, in
    * rule order — the planner's view of the rule index.
-   *
-   * @param {string} action
-   * @returns {readonly number[]}
    */
   ruleIndicesFor(action) {
     return this.#ruleIndex.forAction(action);
@@ -163,9 +150,6 @@ class ResourcePolicy {
   /**
    * Derived-role names referenced by the rules of these actions — the only
    * derived roles a decision for them can depend on.
-   *
-   * @param {readonly string[]} actions
-   * @returns {ReadonlySet<string>}
    */
   referencedDerivedRoles(actions) {
     if (actions.length === 1) return this.#ruleIndex.referencedDerivedRoles(actions[0]);
@@ -193,16 +177,8 @@ class ResourcePolicy {
    *
    * Outputs are built here for every evaluated rule.
    *
-   * @param {Record<string, unknown>} req
    * @param {Map<string, string[]|null>|Set<string>} derivedRoles - active derived
    *   roles; a Map carries each role's `parentRoles` for bucket attribution.
-   * @returns {{
-   *   srcBase: string,
-   *   scope: string,
-   *   derivedRoles: Map<string, string[]|null>|Set<string>,
-   *   outputs: Map<string, unknown>,
-   *   actions: Map<string, { firedAllows: Array<{rule: object, src: string}>, firedDenies: Array<{rule: object, src: string}>, conditionFailed: boolean }>,
-   * }}
    */
   evaluateRules(req, derivedRoles) {
     const outputs = new Map();
@@ -225,10 +201,6 @@ class ResourcePolicy {
    * a more specific one already decided — is never evaluated: its conditions
    * do not run and its outputs are not emitted, as in Cerbos. Outputs of the
    * evaluated rules go straight into `outputs`.
-   *
-   * @param {Record<string, unknown>} req
-   * @param {Map<string, string[]|null>|Set<string>} derivedRoles
-   * @param {Map<string, unknown>} outputs
    */
   evaluateLazily(req, derivedRoles, outputs) {
     let reqWithVariables = null;
@@ -319,10 +291,6 @@ class ResourcePolicy {
    * outputs and metadata — a single-scope instance of the shared decision
    * walk, so class-level and engine-level semantics can never drift. Effects
    * are always canonical `EFFECT_ALLOW`/`EFFECT_DENY` strings.
-   *
-   * @param {Record<string, unknown>} req
-   * @param {Map<string, string[]|null>|Set<string>} derivedRoles
-   * @returns {{ effects: Map<string, string>, outputs: Map<string, unknown>, meta: Record<string, unknown> }}
    */
   check(req, derivedRoles) {
     if (!req.actions?.length) {

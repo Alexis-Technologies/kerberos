@@ -1,7 +1,7 @@
-const { parsePrincipalPolicyShape } = require('./validation');
+const { parsePrincipalPolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
-const { Effect } = require('../schemas');
+const { Effect } = require('../schemas/index.js');
 const { setOwn } = require('../own-property.js');
 const { assertPrincipalPolicy } = require('../policy-checks.js');
 const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('../matching.js');

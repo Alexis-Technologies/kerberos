@@ -24,9 +24,9 @@ const { KerberosConfigError } = require('./errors.js');
 
 const RESOLVED = Promise.resolve();
 
-function aggregate(errors, eventName) {
+const aggregate = (errors, eventName) => {
   return new AggregateError(errors, `${errors.length} listener(s) for "${String(eventName)}" failed`);
-}
+};
 
 class Emitter {
   #events = new Map();
@@ -173,11 +173,11 @@ const DEFAULT_MAX_LISTENERS = 10;
 
 const invalidListener = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_LISTENER' });
 
-function assertListener(listener) {
+const assertListener = (listener) => {
   if (typeof listener !== 'function') {
     throw invalidListener(`Invalid event listener — expected a function, got ${typeof listener}`);
   }
-}
+};
 
 /**
  * Wraps an `Emitter` behind the contract the engine and the resolver rely on:
@@ -198,39 +198,30 @@ function assertListener(listener) {
  *   diagnostics channel as `{ event, source, ...payload }`, so tracing can
  *   subscribe without holding the instance. A channel without subscribers
  *   counts as no listener.
- *
- * @param {{
- *   onSwallowed?: (error: unknown, eventName: string) => void,
- *   allowed?: readonly string[] | null,
- *   maxListeners?: number,
- *   onLeak?: (eventName: string, count: number, max: number) => void,
- *   getChannel?: ((name: string) => { hasSubscribers: boolean, publish: (message: object) => void }) | null,
- *   source?: string,
- * }} [options]
  */
-function createEventHub({
+const createEventHub = ({
   onSwallowed,
   allowed = null,
   maxListeners = DEFAULT_MAX_LISTENERS,
   onLeak,
   getChannel = null,
   source = 'engine',
-} = {}) {
+} = {}) => {
   const channels = openChannels(getChannel === null ? [] : allowed, getChannel);
   const emitter = new Emitter();
   const swallow = typeof onSwallowed === 'function' ? onSwallowed : () => {};
   const allowedSet = allowed ? new Set(allowed) : null;
   const leakWarned = new Set();
 
-  function assertName(eventName) {
+  const assertName = (eventName) => {
     if (allowedSet !== null && !allowedSet.has(eventName)) {
       throw invalidListener(
         `Invalid event name — unknown event "${String(eventName)}" (expected one of ${allowed.join(', ')})`,
       );
     }
-  }
+  };
 
-  function subscribe(eventName, listener, once) {
+  const subscribe = (eventName, listener, once) => {
     assertName(eventName);
     assertListener(listener);
     if (maxListeners > 0 && !leakWarned.has(eventName)) {
@@ -246,9 +237,9 @@ function createEventHub({
     }
     if (once) emitter.once(eventName, listener);
     else emitter.on(eventName, listener);
-  }
+  };
 
-  function report(error, eventName) {
+  const report = (error, eventName) => {
     const reasons = error instanceof AggregateError ? error.errors : [error];
     for (const reason of reasons) {
       try {
@@ -257,7 +248,7 @@ function createEventHub({
         // The swallow path is best-effort by definition.
       }
     }
-  }
+  };
 
   const hub = {
     // True while anything is subscribed — derived, so unsubscribing restores
@@ -302,6 +293,6 @@ function createEventHub({
     },
   };
   return hub;
-}
+};
 
 module.exports = { CHANNEL_NAMES, DEFAULT_MAX_LISTENERS, ENGINE_EVENTS, Emitter, RESOLVER_EVENTS, createEventHub };
