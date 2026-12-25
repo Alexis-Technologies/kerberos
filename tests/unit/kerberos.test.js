@@ -17,6 +17,7 @@ const {
 } = require('../mocks/index.js');
 
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createLogger } = require('../../logging.js');
 
 describe('Kerberos', () => {
   describe('without options', () => {
@@ -98,7 +99,7 @@ describe('Kerberos', () => {
   });
 
   describe('with logger', () => {
-    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy], { logger: true });
+    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy], { logger: createLogger() });
 
     describe('isAllowed', () => {
       it('should return true if the action is allowed', async () => {

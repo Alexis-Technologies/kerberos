@@ -13,6 +13,8 @@ const {
 } = require('../../index.js');
 const { RelationResolver } = require('../../relations.js');
 const { settleAll } = require('../../src/async.js');
+const { createLogger } = require('../../logging.js');
+const { createTelemetry } = require('../../telemetry.js');
 
 // Every case here allowed on 4.3.0 where it had to refuse: a DENY that did not
 // fire, an ALLOW without its condition, a check that was switched off without
@@ -333,12 +335,13 @@ describe('an option nobody reads is refused', () => {
     ['an unknown codec option', { codec: { jsep, maxDeph: 3 } }],
     ['an unknown schemas option', { schemas: { enforcment: 'reject' } }],
     ['an unknown audit option', { audit: { includemeta: true } }],
-    ['an unknown telemetry option', { telemetry: { trace: {} } }],
+    ['telemetry that is not a part', { telemetry: { api: {} } }],
+    ['a part in the wrong place', { telemetry: createLogger() }],
     ['a cache without get', { cache: { fetch() {} } }],
     ['a cache that is not an object', { cache: 'redis' }],
     ['a codec that cannot deserialize', { codec: {} }],
-    ['a logger without a method to log with', { logger: {} }],
-    ['a logger that is not an object', { logger: 'pino' }],
+    ['a logger that is not a part', { logger: console }],
+    ['logger: true of 4.x', { logger: true }],
     ['a wrong onCorruptPolicy', { onCorruptPolicy: 'ignore' }],
     ['a getCallId that is not a function', { getCallId: 'uuid' }],
     ['options that are not an object', 'deny'],
@@ -352,11 +355,21 @@ describe('an option nobody reads is refused', () => {
     });
   }
 
+  it('should refuse a part that cannot work where it is made', () => {
+    const refusal = { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' };
+    for (const logger of [{}, 'pino', true, null]) assert.throws(() => createLogger(logger), refusal);
+    for (const options of [undefined, null, true, { trace: {} }]) {
+      assert.throws(() => createTelemetry(options), refusal);
+    }
+  });
+
   it('should say what took the place of an option of 4.x', () => {
     for (const [options, advice] of [
       [{ z: {} }, /"z" was removed in 5\.0.*Standard Schema/],
       [{ ajv: {} }, /"ajv" was removed in 5\.0.*schemas\.compile/],
       [{ typebox: {} }, /"typebox" was removed in 5\.0/],
+      [{ logger: console }, /createLogger.*kerberos\/logging/],
+      [{ telemetry: { api: {} } }, /createTelemetry.*kerberos\/telemetry/],
     ]) {
       assert.throws(() => new Kerberos([], [], options), { code: 'ALX_ERR_INVALID_OPTION', message: advice });
       const schema = { relationSchema: { definitions: { user: {} } } };

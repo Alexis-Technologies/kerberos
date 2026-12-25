@@ -1,6 +1,7 @@
 const { errorType } = require('./error-tools.js');
 const { getOwn } = require('./own-property.js');
 const { readRecord } = require('./options.js');
+const { KINDS, SILENT_TELEMETRY } = require('./parts.js');
 
 // OpenTelemetry status code for errors. The numeric values are frozen by the
 // OTel specification (0 = UNSET, 1 = OK, 2 = ERROR), so hardcoding avoids any
@@ -53,25 +54,6 @@ const resolveTracerAndMeter = (telemetry) => {
   return { tracer: telemetry.tracer ?? null, meter: telemetry.meter ?? null };
 };
 
-const createDisabledTelemetryWriter = () => {
-  return {
-    enabled: false,
-    withRequestSpan(reqKind, callId, reqId, fn) {
-      return fn(null);
-    },
-    recordDecisions() {},
-    recordPlan() {},
-    recordError() {},
-    recordCacheRequest() {},
-    recordBreakerChange() {},
-    recordRelationCheck() {},
-    recordRelationResolution() {},
-    recordObservabilityFailure() {},
-    recordHookDuration() {},
-    endRequest() {},
-  };
-};
-
 const buildRequestAttributes = (reqKind, callId, reqId) => {
   const attributes = { 'kerberos.req_kind': reqKind };
   if (callId) attributes['kerberos.call_id'] = callId;
@@ -92,18 +74,15 @@ const buildRequestAttributes = (reqKind, callId, reqId) => {
  * kind comes from the caller, so without it one metric series per invented kind
  * would be created. Spans keep the kind as it came.
  */
-const createTelemetryWriter = (telemetry, { kindLabel = (kind) => kind } = {}) => {
-  if (telemetry === undefined || telemetry === null || telemetry === false) return createDisabledTelemetryWriter();
-  readRecord(telemetry, ['api', 'tracer', 'meter', 'includeIdentity'], 'telemetry option');
-
+const createWriter = (telemetry, { kindLabel = (kind) => kind } = {}) => {
   let tracer = null;
   let meter = null;
   try {
     ({ tracer, meter } = resolveTracerAndMeter(telemetry));
   } catch {
-    return createDisabledTelemetryWriter();
+    return SILENT_TELEMETRY;
   }
-  if (!tracer && !meter) return createDisabledTelemetryWriter();
+  if (!tracer && !meter) return SILENT_TELEMETRY;
 
   const includeIdentity = telemetry.includeIdentity !== false;
 
@@ -198,6 +177,7 @@ const createTelemetryWriter = (telemetry, { kindLabel = (kind) => kind } = {}) =
 
   return {
     enabled: true,
+    includeIdentity,
 
     /**
      * Starts the request span (active when the tracer supports it, so spans
@@ -439,6 +419,10 @@ const createTelemetryWriter = (telemetry, { kindLabel = (kind) => kind } = {}) =
   };
 };
 
-module.exports = {
-  createTelemetryWriter,
+/** The `telemetry` part: spans and metrics of an engine or a resolver, through the caller's OpenTelemetry. */
+const createTelemetry = (options) => {
+  readRecord(options, ['api', 'tracer', 'meter', 'includeIdentity'], 'telemetry options');
+  return { kind: KINDS.telemetry, connect: (host) => createWriter(options, host) };
 };
+
+module.exports = { createTelemetry };

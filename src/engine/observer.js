@@ -12,9 +12,8 @@ const {
   resourceIdentity,
   withErrorFields,
 } = require('../lifecycle.js');
-const { createLoggerWriter } = require('../logging.js');
 const { getOwn, setOwn } = require('../own-property.js');
-const { createTelemetryWriter } = require('../telemetry.js');
+const { connectLogger, connectTelemetry } = require('../parts.js');
 
 const PREFIX = 'Kerberos.js';
 
@@ -56,11 +55,10 @@ class EngineObserver {
   #reportFailure;
 
   constructor(settings, { getChannel, kindLabel, now }) {
-    // `logger: false` silences the console warnings as well.
-    const silent = settings.logger === false;
+    const { isSilent: silent, logger, telemetry } = settings.observers;
     this.#now = now;
-    this.#logger = createLoggerWriter(settings.logger);
-    this.#telemetry = createTelemetryWriter(settings.telemetry, { kindLabel });
+    this.#logger = connectLogger(logger);
+    this.#telemetry = connectTelemetry(telemetry, { kindLabel });
     this.#reportFailure = createSinkFailureReporter({
       telemetry: this.#telemetry,
       prefix: PREFIX,

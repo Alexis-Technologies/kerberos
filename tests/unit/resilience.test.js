@@ -3,6 +3,7 @@ const assert = require('node:assert').strict;
 
 const { Kerberos, Effect, KerberosCacheError, KerberosValidationError } = require('../../src/index.js');
 const { createCacheReader } = require('../../src/caching/cache.js');
+const { createLogger } = require('../../logging.js');
 
 const policies = [
   {
@@ -31,7 +32,7 @@ describe('Resilience', () => {
           throw new Error('logger boom');
         },
       };
-      const kerberos = new Kerberos(policies, [], { logger: throwingLogger });
+      const kerberos = new Kerberos(policies, [], { logger: createLogger(throwingLogger) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
 
@@ -50,7 +51,7 @@ describe('Resilience', () => {
           if (calls >= 2) throw new Error('finish boom');
         },
       };
-      const kerberos = new Kerberos(policies, [], { logger: finishThrowingLogger });
+      const kerberos = new Kerberos(policies, [], { logger: createLogger(finishThrowingLogger) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
     });
@@ -80,7 +81,7 @@ describe('Resilience', () => {
 
     it("should rethrow evaluation errors with the default onError: 'throw' even with a logger", async () => {
       const silentLogger = { info() {}, debug() {}, error() {} };
-      const kerberos = new Kerberos(throwingConditionPolicies, [], { logger: silentLogger });
+      const kerberos = new Kerberos(throwingConditionPolicies, [], { logger: createLogger(silentLogger) });
 
       await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), {
         code: 'ALX_ERR_CONDITION_FAILED',

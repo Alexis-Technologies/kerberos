@@ -11,6 +11,8 @@ const {
 const { AsyncHooksContextManager } = require('@opentelemetry/context-async-hooks');
 
 const { Kerberos, Effect } = require('../../src/index.js');
+const { createLogger } = require('../../logging.js');
+const { createTelemetry } = require('../../telemetry.js');
 
 // Global context manager so startActiveSpan propagation works; global api
 // providers back the `{ api }` mode tests. Instance-mode tests use per-test
@@ -102,7 +104,7 @@ describe('Telemetry', () => {
     });
 
     it('should disable telemetry when neither tracer nor meter resolves', async () => {
-      const kerberos = new Kerberos(policies, [], { telemetry: {} });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({}) });
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
     });
   });
@@ -110,7 +112,7 @@ describe('Telemetry', () => {
   describe('isAllowed span (instance mode)', () => {
     it('should record a span with decision attributes', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       const allowed = await kerberos.isAllowed({ reqId: 'req-1', principal, action: 'view', resource });
       assert.equal(allowed, true);
@@ -133,7 +135,7 @@ describe('Telemetry', () => {
 
     it('should mark denied decisions', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'delete', resource }), false);
 
@@ -145,7 +147,7 @@ describe('Telemetry', () => {
   describe('checkResources span (instance mode)', () => {
     it('should record one span with a decision event per resource × action', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       await kerberos.checkResources({
         principal,
@@ -176,7 +178,7 @@ describe('Telemetry', () => {
 
     it('should normalize boolean effects when effectAsBoolean is set', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       await kerberos.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }, true);
 
@@ -191,9 +193,9 @@ describe('Telemetry', () => {
       const { exporter, tracer } = createTraceSetup();
       const { reader, exporter: metricExporter, meter } = createMetricSetup();
       const kerberos = new Kerberos(brokenPolicies, [], {
-        logger: silentLogger,
+        logger: createLogger(silentLogger),
         onError: 'deny',
-        telemetry: { tracer, meter },
+        telemetry: createTelemetry({ tracer, meter }),
       });
 
       const result = await kerberos.isAllowed({ principal, action: 'view', resource });
@@ -213,7 +215,7 @@ describe('Telemetry', () => {
 
     it("should set ERROR status and still end the span with the default onError: 'throw'", async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       await assert.rejects(() => kerberos.checkResources({}));
 
@@ -233,7 +235,7 @@ describe('Telemetry', () => {
           return undefined;
         },
       };
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer }, cache });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }), cache });
 
       await tracer.startActiveSpan('outer', async (outer) => {
         await kerberos.isAllowed({ principal, action: 'delete', resource: { id: 'r1', kind: 'unknown' } });
@@ -253,7 +255,7 @@ describe('Telemetry', () => {
   describe('metrics', () => {
     it('should count decisions by effect and resource kind and record durations', async () => {
       const { reader, exporter, meter } = createMetricSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { meter } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ meter }) });
 
       await kerberos.isAllowed({ principal, action: 'view', resource });
       await kerberos.checkResources({ principal, resources: [{ resource, actions: ['view', 'delete'] }] });
@@ -296,7 +298,7 @@ describe('Telemetry', () => {
           },
         },
       };
-      const kerberos = new Kerberos(policies, [], { telemetry });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry(telemetry) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
       const response = await kerberos.checkResources({ principal, resources: [{ resource, actions: ['view'] }] });
@@ -305,7 +307,7 @@ describe('Telemetry', () => {
 
     it('should propagate authorization errors through a working tracer untouched', async () => {
       const { tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
       await assert.rejects(() => kerberos.isAllowed({}), { code: 'ALX_ERR_VALIDATION' });
     });
 
@@ -321,7 +323,7 @@ describe('Telemetry', () => {
           };
         },
       };
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
       assert.deepEqual(ended, ['Kerberos.isAllowed']);
@@ -331,7 +333,7 @@ describe('Telemetry', () => {
   describe('identity attributes (PII)', () => {
     it('should omit principal and resource ids when includeIdentity is false', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer, includeIdentity: false } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer, includeIdentity: false }) });
 
       await kerberos.isAllowed({ principal, action: 'view', resource });
       await kerberos.checkResources({ principal, resources: [{ resource, actions: ['view'] }] });
@@ -349,7 +351,7 @@ describe('Telemetry', () => {
   describe('api mode', () => {
     it('should derive tracer and meter from the api module with the package instrumentation scope', async () => {
       globalSpanExporter.reset();
-      const kerberos = new Kerberos(policies, [], { telemetry: { api } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ api }) });
 
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
 
@@ -367,14 +369,14 @@ describe('Telemetry', () => {
   describe('partial configurations', () => {
     it('should work tracer-only', async () => {
       const { exporter, tracer } = createTraceSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }) });
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
       assert.equal(exporter.getFinishedSpans().length, 1);
     });
 
     it('should work meter-only', async () => {
       const { reader, exporter, meter } = createMetricSetup();
-      const kerberos = new Kerberos(policies, [], { telemetry: { meter } });
+      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ meter }) });
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
 
       const metrics = await collectMetrics(reader, exporter);
@@ -384,11 +386,9 @@ describe('Telemetry', () => {
 });
 
 describe('Telemetry writer-level contract', () => {
-  const { createTelemetryWriter } = require('../../src/telemetry.js');
-
   it('should record cache requests with and without the kind attribute', async () => {
     const { exporter, reader, meter } = createMetricSetup();
-    const writer = createTelemetryWriter({ meter });
+    const writer = createTelemetry({ meter }).connect();
 
     writer.recordCacheRequest('hit');
     writer.recordCacheRequest('miss', 'relation');
@@ -404,7 +404,7 @@ describe('Telemetry writer-level contract', () => {
 
   it('should record relation checks by outcome', async () => {
     const { exporter, reader, meter } = createMetricSetup();
-    const writer = createTelemetryWriter({ meter });
+    const writer = createTelemetry({ meter }).connect();
 
     writer.recordRelationCheck(true);
     writer.recordRelationCheck(true);
@@ -419,7 +419,7 @@ describe('Telemetry writer-level contract', () => {
   });
 
   it('should expose no-op stubs on the disabled writer', () => {
-    const disabled = createTelemetryWriter(null);
+    const disabled = createTelemetry({}).connect();
     assert.equal(disabled.enabled, false);
     assert.equal(disabled.recordCacheRequest('hit', 'relation'), undefined);
     assert.equal(disabled.recordRelationCheck(true), undefined);
@@ -439,7 +439,7 @@ describe('Telemetry writer-level contract', () => {
         },
       ],
     ]);
-    const kerberos = new Kerberos([], [], { cache: store, telemetry: { meter } });
+    const kerberos = new Kerberos([], [], { cache: store, telemetry: createTelemetry({ meter }) });
 
     assert.equal(
       await kerberos.isAllowed({ principal, action: 'view', resource: { id: 'doc1', kind: 'document' } }),
@@ -477,7 +477,10 @@ describe('Telemetry wave-2 observability', () => {
     const originalWarn = console.warn;
     console.warn = () => {};
     try {
-      const kerberos = new Kerberos(policies, [], { logger: throwingLogger, telemetry: { meter } });
+      const kerberos = new Kerberos(policies, [], {
+        logger: createLogger(throwingLogger),
+        telemetry: createTelemetry({ meter }),
+      });
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
     } finally {
       console.warn = originalWarn;
@@ -498,7 +501,7 @@ describe('Telemetry wave-2 observability', () => {
     console.warn = () => {};
     try {
       const kerberos = new Kerberos(policies, [], {
-        telemetry: { meter },
+        telemetry: createTelemetry({ meter }),
         hooks: {
           onError() {
             throw new Error('handler down');
@@ -528,7 +531,7 @@ describe('Telemetry wave-2 observability', () => {
   it('should record every awaited hook invocation on kerberos.hooks.duration (by hook name)', async () => {
     const { exporter, reader, meter } = createMetricSetup();
     const kerberos = new Kerberos(policies, [], {
-      telemetry: { meter },
+      telemetry: createTelemetry({ meter }),
       hooks: {
         beforeRequest: async () => {
           await new Promise((resolve) => setTimeout(resolve, 2));
@@ -561,7 +564,7 @@ describe('Telemetry wave-2 observability', () => {
   it('should mark spans of enriched requests with kerberos.request.enriched', async () => {
     const { exporter, tracer } = createTraceSetup();
     const kerberos = new Kerberos(policies, [], {
-      telemetry: { tracer },
+      telemetry: createTelemetry({ tracer }),
       hooks: { beforeRequest: (ctx) => ({ ...ctx.args }) },
     });
     await kerberos.isAllowed({ principal, action: 'view', resource });
@@ -591,7 +594,7 @@ describe('Telemetry wave-2 observability', () => {
     };
     const seen = [];
     const kerberos = new Kerberos(policies, [], {
-      telemetry,
+      telemetry: createTelemetry(telemetry),
       hooks: { beforeRequest: () => seen.push('hook') },
     });
     kerberos.on('decision', () => seen.push('event'));
@@ -622,7 +625,7 @@ describe('Telemetry wave-2 observability', () => {
         ],
       },
     };
-    const kerberos = new Kerberos([throwingPolicy], [], { telemetry: { meter } });
+    const kerberos = new Kerberos([throwingPolicy], [], { telemetry: createTelemetry({ meter }) });
 
     const response = await kerberos.checkResources({
       principal,
@@ -655,7 +658,7 @@ describe('Telemetry wave-2 observability', () => {
     // A custom resolver with zero instrumentation of its own.
     const kerberos = new Kerberos(relationPolicies, derivedRoles, {
       relations: { check: async () => true },
-      telemetry: { tracer },
+      telemetry: createTelemetry({ tracer }),
     });
 
     assert.equal(
@@ -684,7 +687,7 @@ describe('Relations span correlation (callId through the seam)', () => {
         },
       },
       tuples: ['document:doc1#viewer@user:sally'],
-      telemetry: { tracer },
+      telemetry: createTelemetry({ tracer }),
     });
 
     // Standalone call with an explicit correlation id.

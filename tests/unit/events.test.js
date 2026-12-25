@@ -3,6 +3,7 @@ const assert = require('node:assert').strict;
 
 const { Kerberos, Effect } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
+const { createLogger } = require('../../logging.js');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -429,13 +430,13 @@ describe('RelationResolver events', () => {
         },
       },
       cacheRetry: { attempts: 1 },
-      logger: {
+      logger: createLogger({
         info() {},
         debug() {},
         error() {
           throw new Error('sink down');
         },
-      },
+      }),
     });
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {

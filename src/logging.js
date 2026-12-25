@@ -1,4 +1,5 @@
 const { KerberosConfigError } = require('./errors.js');
+const { KINDS } = require('./parts.js');
 
 const LEGACY_EXCLUDED_FOR_TABLE = new Set([
   'principalRoles',
@@ -119,16 +120,6 @@ const buildStructuredMessage = (auditEntry) => {
   return `Kerberos.js ${auditEntry.reqKind} audit log`;
 };
 
-const createDisabledLoggerWriter = () => {
-  return {
-    enabled: false,
-    write() {},
-    info() {},
-    debug() {},
-    error() {},
-  };
-};
-
 const createLegacyLoggerWriter = (logger) => {
   return {
     enabled: true,
@@ -201,9 +192,7 @@ const createStructuredLoggerWriter = (logger) => {
   };
 };
 
-const createLoggerWriter = (logger) => {
-  if (logger === undefined || logger === null || logger === false) return createDisabledLoggerWriter();
-  if (logger === true) return createLegacyLoggerWriter(console);
+const createWriter = (logger) => {
   // Console-likes (console itself, custom table/group loggers) → legacy writer.
   if (isConsoleLikeLogger(logger)) return createLegacyLoggerWriter(logger);
   // Structured loggers (Pino, winston, consola, bunyan) → structured writer,
@@ -214,12 +203,18 @@ const createLoggerWriter = (logger) => {
   if (hasMethod(logger, 'log')) return createLegacyLoggerWriter(logger);
   // An audit log that silently goes nowhere is found when it is needed.
   throw new KerberosConfigError(
-    'Invalid logger option — expected true, false or an object with info(), debug() or log()',
+    'createLogger() expects a logger with info(), debug() or log(), or nothing for console',
   );
+};
+
+/** The `logger` part: the audit log and the diagnostics of an engine or a resolver. */
+const createLogger = (logger = console) => {
+  const writer = createWriter(logger);
+  return { kind: KINDS.logger, connect: () => writer };
 };
 
 module.exports = {
   buildAuditEntries,
   buildLegacyTableEntries,
-  createLoggerWriter,
+  createLogger,
 };

@@ -11,8 +11,7 @@ const {
   finishRun,
   withErrorFields,
 } = require('../lifecycle.js');
-const { createLoggerWriter } = require('../logging.js');
-const { createTelemetryWriter } = require('../telemetry.js');
+const { connectLogger, connectTelemetry } = require('../parts.js');
 
 const PREFIX = 'Kerberos.js relations';
 const CACHE_KIND = 'relation';
@@ -36,15 +35,11 @@ class ResolverObserver {
 
   #reportFailure;
 
-  #hasIdentity;
-
-  constructor({ logger, telemetry, hooks, hooksTimeoutMs, maxListeners }, runtime) {
-    // `logger: false` silences the console warnings as well.
-    const silent = logger === false;
+  constructor({ observers, hooks, hooksTimeoutMs, maxListeners }, runtime) {
+    const { isSilent: silent, logger, telemetry } = observers;
     this.#runtime = runtime;
-    this.#logger = createLoggerWriter(logger);
-    this.#telemetry = createTelemetryWriter(telemetry);
-    this.#hasIdentity = telemetry?.includeIdentity !== false;
+    this.#logger = connectLogger(logger);
+    this.#telemetry = connectTelemetry(telemetry);
     this.#reportFailure = createSinkFailureReporter({
       telemetry: this.#telemetry,
       prefix: PREFIX,
@@ -128,7 +123,7 @@ class ResolverObserver {
       span.setAttribute?.('kerberos.resource.kind', kind);
       if (name !== null) span.setAttribute?.('kerberos.relations.name', name);
       for (const key of Object.keys(attributes)) span.setAttribute?.(key, attributes[key]);
-      if (!this.#hasIdentity) return;
+      if (!this.#telemetry.includeIdentity) return;
       if (subject !== null) span.setAttribute?.('kerberos.relations.subject', subject);
       if (resourceId !== null) span.setAttribute?.('kerberos.resource.id', resourceId);
     } catch {

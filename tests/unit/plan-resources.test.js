@@ -13,6 +13,8 @@ const {
 } = require('../../src/index.js');
 
 const jsepModule = require('jsep');
+const { createTelemetry } = require('../../telemetry.js');
+const { createLogger } = require('../../logging.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -826,7 +828,7 @@ describe('planResources', () => {
         debug: (entry) => entries.push(entry),
         error: (entry) => entries.push(entry),
       };
-      const kerberos = new Kerberos([], [], { logger });
+      const kerberos = new Kerberos([], [], { logger: createLogger(logger) });
       await planOf(kerberos, { reqId: 'req-1' });
       const events = entries.map((entry) => entry.event);
       assert.ok(events.includes('PlanResources.start'));
@@ -891,7 +893,7 @@ describe('planResources', () => {
           },
         ],
         [{ name: 'doc_roles', definitions: [{ name: 'VIEWER', relation: 'viewer' }] }],
-        { telemetry, relations: { check: async () => true } },
+        { telemetry: createTelemetry(telemetry), relations: { check: async () => true } },
       );
       const plan = await planOf(kerberos);
       assert.strictEqual(plan.filter.kind, CONDITIONAL);

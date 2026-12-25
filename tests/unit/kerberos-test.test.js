@@ -11,12 +11,13 @@ const {
 
 const { KerberosTest, PrincipalsMock, ResourcesMock } = require('@alexify/kerberos/tests');
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createLogger } = require('../../logging.js');
 
 describe('KerberosTest', () => {
   describe('Kerberos instance injected via constructor', () => {
     const kerberosTest = new KerberosTest(
       expenseTestPolicy.tests[0],
-      new Kerberos([expensePolicy], [commonRolesPolicy], { logger: true }),
+      new Kerberos([expensePolicy], [commonRolesPolicy], { logger: createLogger() }),
     );
     kerberosTest.run(
       {

@@ -4,6 +4,7 @@ const assert = require('node:assert').strict;
 const { Kerberos, Effect, KerberosHookError, KerberosValidationError } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
 const { ENGINE_HOOKS, RESOLVER_HOOKS, createHookRunner } = require('../../src/hooks.js');
+const { createLogger } = require('../../logging.js');
 
 const policies = [
   {
@@ -778,7 +779,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
     const entries = [];
     const logger = { info: (entry) => entries.push(entry), debug() {}, error() {} };
     const events = [];
-    const kerberos = engine({ beforeRequest: promote }, { logger });
+    const kerberos = engine({ beforeRequest: promote }, { logger: createLogger(logger) });
     kerberos
       .on('decision', (event) => events.push(event))
       .on('plan', (event) => events.push(event))
@@ -796,7 +797,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
     // A plain request carries no marker key at all.
     events.length = 0;
     entries.length = 0;
-    const plain = engine({ afterRequest() {} }, { logger });
+    const plain = engine({ afterRequest() {} }, { logger: createLogger(logger) });
     plain.on('decision', (event) => events.push(event));
     await plain.isAllowed({ principal, action: 'view', resource });
     assert.equal('enriched' in entries[0], false);
@@ -811,7 +812,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
           throw new Error('veto');
         },
       },
-      { logger, onError: 'deny' },
+      { logger: createLogger(logger), onError: 'deny' },
     );
     assert.equal(await vetoing.isAllowed({ principal, action: 'view', resource }), false);
     assert.equal(entries[0].effect, Effect.Deny);

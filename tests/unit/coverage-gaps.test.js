@@ -13,7 +13,8 @@ const {
   createSafeExprCodec,
   createCacheReader,
 } = require('../../src/index.js');
-const { createLoggerWriter, buildAuditEntries } = require('../../src/logging.js');
+const { buildAuditEntries, createLogger } = require('../../src/logging.js');
+const { createTelemetry } = require('../../telemetry.js');
 
 const {
   expensePolicy,
@@ -217,44 +218,46 @@ describe('Coverage: PrincipalPolicy/ResourcePolicy/RolePolicy branch edges', () 
 
 describe('Coverage: logging.js writer direct unit tests', () => {
   it('should treat a logger with only "table" as legacy and only "debug" as structured', () => {
-    const tableOnly = createLoggerWriter({ table() {} });
+    const tableOnly = createLogger({ table() {} }).connect();
     assert.equal(tableOnly.enabled, true);
-    const debugOnly = createLoggerWriter({ debug() {} });
+    const debugOnly = createLogger({ debug() {} }).connect();
     assert.equal(debugOnly.enabled, true);
   });
 
-  it('should disable logging only when asked to, and refuse an object it cannot log with', () => {
-    assert.throws(() => createLoggerWriter({ foo() {} }), { code: 'ALX_ERR_INVALID_OPTION' });
-    const disabled = createLoggerWriter(false);
-    assert.equal(disabled.enabled, false);
-    disabled.write([], 'IsAllowed', 'call-1');
-    disabled.debug({}, 'msg');
-    disabled.error({}, 'msg');
+  it('should refuse an object it cannot log with', () => {
+    assert.throws(() => createLogger({ foo() {} }), { code: 'ALX_ERR_INVALID_OPTION' });
+  });
+
+  it('should run without a logger and without telemetry', async () => {
+    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy], { logger: null, telemetry: null });
+    const request = { principal: principalsPolicy.sally, resource: resourcesPolicy.expense1 };
+    assert.equal(await kerberos.isAllowed({ ...request, action: 'view' }), true);
+    await assert.rejects(kerberos.isAllowed(request), { code: 'ALX_ERR_VALIDATION' });
   });
 
   it('should fall back to logger.debug when a legacy logger has no error method', () => {
     const debugCalls = [];
-    const legacy = createLoggerWriter({ log() {}, debug: (entry, message) => debugCalls.push({ entry, message }) });
+    const legacy = createLogger({ log() {}, debug: (entry, message) => debugCalls.push({ entry, message }) }).connect();
     legacy.error({ some: 'entry' }, 'error message');
     assert.equal(debugCalls.length, 1);
   });
 
   it('should use logger.error when a legacy logger provides one', () => {
     const errorCalls = [];
-    const legacy = createLoggerWriter({ log() {}, error: (entry, message) => errorCalls.push({ entry, message }) });
+    const legacy = createLogger({ log() {}, error: (entry, message) => errorCalls.push({ entry, message }) }).connect();
     legacy.error({ some: 'entry' }, 'error message');
     assert.equal(errorCalls.length, 1);
   });
 
   it('should write the isAllowed summary line through the legacy console-like writer', () => {
     const calls = { log: [], table: [], group: 0, groupEnd: 0, debug: [] };
-    const legacy = createLoggerWriter({
+    const legacy = createLogger({
       log: (msg) => calls.log.push(msg),
       table: (rows) => calls.table.push(rows),
       group: () => (calls.group += 1),
       groupEnd: () => (calls.groupEnd += 1),
       debug: (entry, message) => calls.debug.push({ entry, message }),
-    });
+    }).connect();
 
     const req = {
       reqId: 'req-1',
@@ -303,7 +306,7 @@ describe('Coverage: logging.js writer direct unit tests', () => {
         return child;
       },
     };
-    const writer = createLoggerWriter(parent);
+    const writer = createLogger(parent).connect();
     const req = {
       actions: ['view'],
       P: { id: 'sally' },
@@ -317,30 +320,28 @@ describe('Coverage: logging.js writer direct unit tests', () => {
 });
 
 describe('Coverage: telemetry.js writer direct unit tests', () => {
-  const { createTelemetryWriter } = require('../../src/telemetry.js');
-
   it('should disable telemetry when resolveTracerAndMeter throws', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       get tracer() {
         throw new Error('boom');
       },
-    });
+    }).connect();
     assert.equal(writer.enabled, false);
   });
 
   it('should resolve tracer/meter from the api mode when getTracer/getMeter are missing', () => {
-    const writer = createTelemetryWriter({ api: { trace: {}, metrics: {} } });
+    const writer = createTelemetry({ api: { trace: {}, metrics: {} } }).connect();
     assert.equal(writer.enabled, false);
   });
 
   it('should rethrow an error from fn() after startActiveSpan has invoked the callback', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       tracer: {
         startActiveSpan(name, options, fn) {
           return fn({ setAttribute() {}, addEvent() {} });
         },
       },
-    });
+    }).connect();
     assert.throws(() => {
       writer.withRequestSpan('IsAllowed', 'call-1', undefined, () => {
         throw new Error('handler failed');
@@ -349,7 +350,7 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
   });
 
   it('should fall back to fn(handle) with a null span when the tracer has neither startActiveSpan nor startSpan', () => {
-    const writer = createTelemetryWriter({ tracer: {} });
+    const writer = createTelemetry({ tracer: {} }).connect();
     let sawHandle;
     writer.withRequestSpan('IsAllowed', 'call-1', undefined, (handle) => {
       sawHandle = handle;
@@ -359,39 +360,39 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
 
   it('should use the Kerberos.<reqKind> fallback span name for an unknown reqKind', () => {
     const names = [];
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       tracer: {
         startSpan(name) {
           names.push(name);
           return { setAttribute() {}, end() {} };
         },
       },
-    });
+    }).connect();
     writer.withRequestSpan('SomethingCustom', 'call-1', undefined, () => {});
     assert.deepEqual(names, ['Kerberos.SomethingCustom']);
   });
 
   it('should swallow recordDecisions failures caused by malformed input', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       meter: {
         createCounter: () => ({ add() {} }),
         createHistogram: () => ({ record() {} }),
       },
-    });
+    }).connect();
     assert.doesNotThrow(() => writer.recordDecisions({ span: null }, null, 'IsAllowed'));
   });
 
   it('should no-op recordError when handle is null/undefined', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       tracer: { startSpan: () => ({ setAttribute() {}, end() {} }) },
-    });
+    }).connect();
     assert.doesNotThrow(() => writer.recordError(null, new Error('boom')));
   });
 
   it('should swallow a throwing span in recordError', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       tracer: { startSpan: () => ({ setAttribute() {}, end() {} }) },
-    });
+    }).connect();
     const handle = {
       span: {
         recordException() {
@@ -403,7 +404,7 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
   });
 
   it('should swallow a throwing cache-requests counter', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       meter: {
         createCounter: () => ({
           add() {
@@ -412,12 +413,12 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
         }),
         createHistogram: () => ({ record() {} }),
       },
-    });
+    }).connect();
     assert.doesNotThrow(() => writer.recordCacheRequest('hit'));
   });
 
   it('should swallow a throwing duration histogram in endRequest', () => {
-    const writer = createTelemetryWriter({
+    const writer = createTelemetry({
       meter: {
         createCounter: () => ({ add() {} }),
         createHistogram: () => ({
@@ -426,7 +427,7 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
           },
         }),
       },
-    });
+    }).connect();
     assert.doesNotThrow(() => writer.endRequest({ span: null }, 'IsAllowed', 10));
   });
 });

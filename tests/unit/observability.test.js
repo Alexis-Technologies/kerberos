@@ -13,6 +13,8 @@ const { Effect, Kerberos } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
 const browserRuntime = require('../../src/runtime/browser.js');
 const { CHANNEL_NAMES } = require('../../src/events.js');
+const { createLogger } = require('../../logging.js');
+const { createTelemetry } = require('../../telemetry.js');
 
 const allow = (resource, rest = {}) => ({
   resourcePolicy: {
@@ -135,7 +137,7 @@ describe('error codes for observers', () => {
     const events = [];
     const entries = [];
     const logger = { info: (entry) => entries.push(entry), debug() {}, error: (entry) => entries.push(entry) };
-    const kerberos = new Kerberos([broken], [], { logger, onError: 'deny' });
+    const kerberos = new Kerberos([broken], [], { logger: createLogger(logger), onError: 'deny' });
     for (const name of ['request:error', 'request:end', 'decision']) {
       kerberos.on(name, (payload) => events.push([name, payload.errorCode]));
     }
@@ -165,7 +167,7 @@ describe('error codes for observers', () => {
     const attributes = {};
     const span = { setAttribute: (name, value) => (attributes[name] = value), end() {} };
     const tracer = { startSpan: () => span };
-    const kerberos = new Kerberos([broken], [], { onError: 'deny', telemetry: { meter, tracer } });
+    const kerberos = new Kerberos([broken], [], { onError: 'deny', telemetry: createTelemetry({ meter, tracer }) });
     await kerberos.isAllowed(request);
     assert.equal(attributes['error.type'], code);
     assert.deepEqual(records['kerberos.request.duration'], [
@@ -174,7 +176,11 @@ describe('error codes for observers', () => {
 
     const corrupt = createMeter();
     const cache = new Map([['principal:sally:default:', '{']]);
-    const cached = new Kerberos([], [], { cache, onError: 'deny', telemetry: { meter: corrupt.meter } });
+    const cached = new Kerberos([], [], {
+      cache,
+      onError: 'deny',
+      telemetry: createTelemetry({ meter: corrupt.meter }),
+    });
     await cached.isAllowed(request);
     assert.deepEqual(corrupt.records['kerberos.cache.requests'], [
       { 'kerberos.cache.result': 'error', 'error.type': 'ALX_ERR_CORRUPT_DOCUMENT' },
@@ -185,7 +191,7 @@ describe('error codes for observers', () => {
 describe('metric labels', () => {
   const kindsOf = async (policies, kinds, options = {}) => {
     const { meter, records } = createMeter();
-    const kerberos = new Kerberos(policies, [], { telemetry: { meter }, ...options });
+    const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ meter }), ...options });
     for (const kind of kinds) await kerberos.isAllowed({ ...request, resource: { id: '1', kind } });
     return records['kerberos.decisions'].map((record) => record['kerberos.resource.kind']);
   };
@@ -234,8 +240,8 @@ describe('cache circuit', () => {
     const kerberos = new Kerberos([allow('expense')], [], {
       cache: { get },
       cacheRetry: { attempts: 1, onExhausted: 'miss', breaker: { threshold: 1, resetMs: 0 } },
-      logger,
-      telemetry: { meter },
+      logger: createLogger(logger),
+      telemetry: createTelemetry({ meter }),
     });
     kerberos.on('cache:breaker', ({ state }) => states.push(state));
     const readOnce = () => kerberos.isAllowed(request);

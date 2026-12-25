@@ -7,6 +7,7 @@ const { z } = require('zod');
 const mini = require('zod/mini');
 
 const { Kerberos, Effect } = require('../../index.js');
+const { createLogger } = require('../../logging.js');
 
 // Attribute schema enforcement — Cerbos `schemas` parity: policies declare
 // principalSchema/resourceSchema refs, the engine's `schemas` option maps the
@@ -172,7 +173,7 @@ describe('attribute schemas — warn enforcement', () => {
   it('should carry the validation errors in audit entries', async () => {
     const entries = [];
     const logger = { info: (entry) => entries.push(entry), debug: () => {} };
-    const engine = buildEngine({ enforcement: 'warn', options: { logger } });
+    const engine = buildEngine({ enforcement: 'warn', options: { logger: createLogger(logger) } });
     await engine.checkResources({
       principal: goodPrincipal,
       resources: [{ resource: { kind: 'expense', id: 'e1', attr: {} }, actions: ['view'] }],

@@ -13,6 +13,7 @@ const {
   readMaxListeners,
   readRecord,
 } = require('../options.js');
+const { readObservers } = require('../parts.js');
 // Bundlers swap this for `../runtime/browser.js` through the `browser` map of
 // package.json.
 const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
@@ -88,7 +89,7 @@ class RelationResolver {
 
   constructor(options = {}) {
     readRecord(options, RESOLVER_OPTIONS, 'resolver options');
-    const { codec, hooks, logger, schema, subjectType = 'user', telemetry, tuples } = options;
+    const { codec, hooks, schema, subjectType = 'user', tuples } = options;
     const hooksTimeoutMs = readDuration(options, 'hooksTimeoutMs', DEFAULT_HOOKS_TIMEOUT_MS);
     this.#schema = schema instanceof RelationSchema ? schema : new RelationSchema(schema, { codec });
     this.#limits = {
@@ -97,8 +98,13 @@ class RelationResolver {
       maxResults: readLimit(options, 'maxResults', DEFAULT_MAX_RESULTS),
       onTruncated: readChoice(options, 'onTruncated', ['throw', 'ignore']),
     };
-    const observers = { logger, telemetry, hooks, hooksTimeoutMs, maxListeners: readMaxListeners(options) };
-    const observer = new ResolverObserver(observers, { generateCallId, getChannel, getNow });
+    const watchers = {
+      observers: readObservers(options),
+      hooks,
+      hooksTimeoutMs,
+      maxListeners: readMaxListeners(options),
+    };
+    const observer = new ResolverObserver(watchers, { generateCallId, getChannel, getNow });
     this.#observer = observer;
     const mapping = {
       mapPrincipal: readFunction(options, 'mapPrincipal'),

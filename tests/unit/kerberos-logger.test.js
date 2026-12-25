@@ -11,10 +11,11 @@ const pino = pinoSkip ? null : require('pino');
 
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('../mocks/index.js');
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createLogger } = require('../../logging.js');
 
 const createKerberosWithLogger = (logger, options = {}) => {
   return new Kerberos([expensePolicy], [commonRolesPolicy], {
-    logger,
+    logger: logger === false ? false : createLogger(logger),
     getCallId: () => 'call-123',
     ...options,
   });
@@ -77,7 +78,7 @@ const splitLifecycleAndAuditEntries = (entries) => {
 };
 
 describe('Kerberos logger support', () => {
-  it('should preserve legacy table and json logging for logger: true', async () => {
+  it('should preserve legacy table and json logging for createLogger()', async () => {
     const events = {
       group: [],
       log: [],
@@ -86,7 +87,7 @@ describe('Kerberos logger support', () => {
       groupEnd: 0,
     };
 
-    const kerberos = createKerberosWithLogger(true);
+    const kerberos = createKerberosWithLogger(undefined);
 
     await withPatchedConsole(
       {
@@ -395,7 +396,7 @@ describe('Kerberos logger support', () => {
 
   describe('audit completeness (wave-2)', () => {
     // Plain structured capture logger: info/debug/error only (no .log/.table),
-    // so createLoggerWriter routes it to the structured writer.
+    // so createLogger routes it to the structured writer.
     const createCaptureLogger = () => {
       const info = [];
       const debug = [];
@@ -443,7 +444,9 @@ describe('Kerberos logger support', () => {
 
     it('should audit-log fail-closed batch denials with the evaluation-error reason', async () => {
       const logger = createCaptureLogger();
-      const kerberos = new Kerberos([expensePolicy, throwingPolicy], [commonRolesPolicy], { logger });
+      const kerberos = new Kerberos([expensePolicy, throwingPolicy], [commonRolesPolicy], {
+        logger: createLogger(logger),
+      });
 
       const response = await kerberos.checkResources({
         principal: principalsPolicy.sally,
@@ -474,7 +477,7 @@ describe('Kerberos logger support', () => {
         },
       };
       const kerberos = new Kerberos([], [], {
-        logger,
+        logger: createLogger(logger),
         cache: deadCache,
         cacheRetry: { attempts: 1 },
         onError: 'deny',

@@ -14,6 +14,7 @@ const {
   readMaxListeners,
   readRecord,
 } = require('./options.js');
+const { readObservers } = require('./parts.js');
 
 const ENGINE_OPTIONS = [
   'logger',
@@ -80,15 +81,14 @@ const readEngineOptions = (input) => {
     getCallId: readFunction(options, 'getCallId'),
     hooks: options.hooks,
     hooksTimeoutMs: readDuration(options, 'hooksTimeoutMs', DEFAULT_HOOKS_TIMEOUT_MS),
-    logger: options.logger,
     maxConcurrency: readLimit(options, 'maxConcurrency', DEFAULT_MAX_CONCURRENCY),
     maxListeners: readMaxListeners(options),
+    observers: readObservers(options),
     onCorruptPolicy: readChoice(options, 'onCorruptPolicy', ['throw', 'last-valid', 'miss']),
     onError: readChoice(options, 'onError', ['throw', 'deny']),
     relations: readRelations(options),
     relationsTimeoutMs: readDuration(options, 'relationsTimeoutMs', DEFAULT_RELATIONS_TIMEOUT_MS),
     schemas: options.schemas ?? null,
-    telemetry: options.telemetry,
   };
 };
 

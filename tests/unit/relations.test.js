@@ -7,6 +7,8 @@ const { KerberosRelationsError } = require('../../src/errors.js');
 
 // Shared jsep instance — configured once with all plugins for the test suite.
 const jsepModule = require('jsep');
+const { createLogger } = require('../../logging.js');
+const { createTelemetry } = require('../../telemetry.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 
@@ -782,7 +784,7 @@ describe('RelationResolver', () => {
       });
       const relations = buildResolver({
         cache,
-        logger: { debug() {}, error: (entry) => errors.push(entry) },
+        logger: createLogger({ debug() {}, error: (entry) => errors.push(entry) }),
       });
 
       await assert.rejects(
@@ -1530,7 +1532,7 @@ describe('RelationResolver telemetry', () => {
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
       tuples: buildStaticTuples(),
-      telemetry: fake.telemetry,
+      telemetry: createTelemetry(fake.telemetry),
     });
 
     assert.equal(
@@ -1561,7 +1563,7 @@ describe('RelationResolver telemetry', () => {
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
       tuples: buildStaticTuples(),
-      telemetry: { ...fake.telemetry, includeIdentity: false },
+      telemetry: createTelemetry({ ...fake.telemetry, includeIdentity: false }),
     });
 
     await relations.check({ resource: 'document:readme', permission: 'view', subject: 'user:olga' });
@@ -1577,7 +1579,7 @@ describe('RelationResolver telemetry', () => {
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
       tuples: buildStaticTuples(),
-      telemetry: fake.telemetry,
+      telemetry: createTelemetry(fake.telemetry),
     });
 
     const granted = await relations.list({
@@ -1609,7 +1611,7 @@ describe('RelationResolver telemetry', () => {
           return undefined;
         },
       },
-      telemetry: fake.telemetry,
+      telemetry: createTelemetry(fake.telemetry),
     });
 
     assert.equal(
@@ -1633,7 +1635,7 @@ describe('RelationResolver telemetry', () => {
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
       tuples: buildStaticTuples(),
-      telemetry: fake.telemetry,
+      telemetry: createTelemetry(fake.telemetry),
     });
 
     const subjects = await relations.lookupSubjects({ resource: 'document:readme', permission: 'audit' });
@@ -1678,7 +1680,7 @@ describe('RelationResolver telemetry', () => {
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
       tuples: buildStaticTuples(),
-      telemetry: throwingTelemetry,
+      telemetry: createTelemetry(throwingTelemetry),
     });
 
     assert.equal(
@@ -2012,7 +2014,7 @@ describe('RelationResolver contract hardening', () => {
     const spans = [];
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
-      telemetry: {
+      telemetry: createTelemetry({
         tracer: {
           startActiveSpan(name, options, fn) {
             const span = {
@@ -2033,7 +2035,7 @@ describe('RelationResolver contract hardening', () => {
             return fn(span);
           },
         },
-      },
+      }),
     });
 
     await assert.rejects(() => relations.check({ resource: 'document:readme', subject: 'user:olga' }), {

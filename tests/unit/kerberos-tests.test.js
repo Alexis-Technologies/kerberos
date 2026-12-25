@@ -5,10 +5,11 @@ const { expenseTestPolicy, expensePolicy, commonRolesPolicy } = require('../mock
 
 const { KerberosTests } = require('@alexify/kerberos/tests');
 const { Kerberos } = require('../../src/index.js');
+const { createLogger } = require('../../logging.js');
 
 describe('KerberosTests', () => {
   describe('Expense Policy (raw mode)', () => {
-    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy], { logger: true });
+    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy], { logger: createLogger() });
     const tests = new KerberosTests(kerberos, [expenseTestPolicy]);
 
     tests.run({}, { describe, it, assert });
