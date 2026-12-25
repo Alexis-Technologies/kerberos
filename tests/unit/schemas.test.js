@@ -14,13 +14,13 @@ const {
   PrincipalPolicy,
   ResourcePolicy,
   RolePolicy,
-  createSafeExprCodec,
-  deserializePolicy,
-  serializePolicy,
 } = require('../../index.js');
 const { RelationSchema } = require('../../relations.js');
 const { createSchemas } = require('../../schemas.js');
 const { args, policies } = require('../fixtures/shapes.js');
+const { createPolicyCache } = require('../../caching.js');
+const { createSafeExprCodec, deserializePolicy, serializePolicy } = require('../../codec.js');
+const { planner } = require('../../planning.js');
 
 // The engine checks shapes on its own, so these schemas are a second reading of
 // the same rules. Every row is put to both, and both must give the verdict of
@@ -105,7 +105,7 @@ describe('schemas agree with the engine', () => {
   });
 
   it('should refuse what planResources refuses to plan', async () => {
-    const kerberos = new Kerberos([], []);
+    const kerberos = new Kerberos([], [], { planner });
     const plan = { principal: { id: 'sally', roles: ['USER'] }, resource: { kind: 'doc' } };
     for (const wrong of [
       {},
@@ -186,7 +186,7 @@ describe('the schema of decision metadata', () => {
         }),
       ],
       [{ name: 'common', definitions: [{ name: 'viewer', relation: 'viewer' }] }],
-      { schemas: { definitions: { never: () => false } }, cache: new Map() },
+      { schemas: { definitions: { never: () => false } }, cache: createPolicyCache(new Map()) },
     );
     const resources = ['open', 'failing', 'strict', 'related', 'unknown'].map((kind) => ({
       resource: { id: 'r1', kind },

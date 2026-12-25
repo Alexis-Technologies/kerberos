@@ -17,9 +17,9 @@ const {
   toOperand,
 } = require('../../src/planning/nodes.js');
 const { createExprPlanner } = require('../../src/planning/partial-eval.js');
-const { createSafeExprCodec } = require('../../src/index.js');
 
 const jsepModule = require('jsep');
+const { createSafeExprCodec } = require('../../codec.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');

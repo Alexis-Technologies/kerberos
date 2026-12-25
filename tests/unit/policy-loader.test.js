@@ -8,7 +8,7 @@ const jsep = require('jsep');
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
 
-const { Kerberos, Effect, createSafeExprCodec } = require('../../index.js');
+const { Kerberos, Effect } = require('../../index.js');
 const {
   loadPolicyFile,
   loadPolicyDirectory,
@@ -17,6 +17,7 @@ const {
   loadPolicyBundle,
   promises,
 } = require('../../loader.js');
+const { createSafeExprCodec } = require('../../codec.js');
 
 const codec = createSafeExprCodec({ jsep });
 const REPO = path.join(__dirname, '..', 'fixtures', 'policy-repo');

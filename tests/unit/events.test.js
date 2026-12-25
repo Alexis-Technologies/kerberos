@@ -4,6 +4,8 @@ const assert = require('node:assert').strict;
 const { Kerberos, Effect } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
 const { createLogger } = require('../../logging.js');
+const { createCacheReader, createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -56,7 +58,7 @@ const subscribeAll = (target, names) => {
   return { events, names: () => events.map((event) => event.name) };
 };
 
-const engine = (options = {}) => new Kerberos(policies, [], { getCallId: () => 'call-events', ...options });
+const engine = (options = {}) => new Kerberos(policies, [], { planner, getCallId: () => 'call-events', ...options });
 
 const withPatchedWarn = async (callback) => {
   const warnings = [];
@@ -210,19 +212,21 @@ describe('engine events — cache and relations', () => {
   const key = 'resource:expense:default:';
 
   it('should emit cache:miss / cache:hit / cache:error (no callId on the policy-cache path)', async () => {
-    const missing = new Kerberos([], [], { cache: { async get() {} }, cacheRetry: { attempts: 1 } });
+    const missing = new Kerberos([], [], { cache: createPolicyCache({ async get() {} }, { retry: { attempts: 1 } }) });
     const miss = subscribeAll(missing, ENGINE_EVENTS);
     assert.equal(await missing.isAllowed({ principal, action: 'view', resource }), false);
     assert.ok(miss.events.some((event) => event.name === 'cache:miss' && event.payload.key === key));
     assert.equal('callId' in miss.events.find((event) => event.name === 'cache:miss').payload, false);
 
     const hitting = new Kerberos([], [], {
-      cache: {
-        async get(k) {
-          return k === key ? expensePolicy : undefined;
+      cache: createPolicyCache(
+        {
+          async get(k) {
+            return k === key ? expensePolicy : undefined;
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { retry: { attempts: 1 } },
+      ),
     });
     const hit = subscribeAll(hitting, ENGINE_EVENTS);
     assert.equal(await hitting.isAllowed({ principal, action: 'view', resource }), true);
@@ -232,12 +236,14 @@ describe('engine events — cache and relations', () => {
     );
 
     const failing = new Kerberos([], [], {
-      cache: {
-        async get() {
-          throw new Error('backend down');
+      cache: createPolicyCache(
+        {
+          async get() {
+            throw new Error('backend down');
+          },
         },
-      },
-      cacheRetry: { attempts: 1, onExhausted: 'miss' },
+        { retry: { attempts: 1, onExhausted: 'miss' } },
+      ),
     });
     const failed = subscribeAll(failing, ENGINE_EVENTS);
     assert.equal(await failing.isAllowed({ principal, action: 'view', resource }), false);
@@ -248,12 +254,14 @@ describe('engine events — cache and relations', () => {
     assert.match(cacheError.error, /backend down/);
 
     const corrupt = new Kerberos([], [], {
-      cache: {
-        async get(k) {
-          return k === key ? { not: 'a policy' } : undefined;
+      cache: createPolicyCache(
+        {
+          async get(k) {
+            return k === key ? { not: 'a policy' } : undefined;
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { retry: { attempts: 1 } },
+      ),
     });
     const corrupted = subscribeAll(corrupt, ENGINE_EVENTS);
     await assert.rejects(corrupt.isAllowed({ principal, action: 'view', resource }), {
@@ -365,15 +373,17 @@ describe('RelationResolver events', () => {
     const resolver = new RelationResolver({
       schema,
       tuples,
-      cache: {
-        async get(key) {
-          if (key.includes('bad')) throw new Error('down');
-          if (key.includes('corrupt')) return { not: 'an array' };
-          if (key.includes('hit')) return ['user:sally'];
-          return undefined;
+      cache: createCacheReader(
+        {
+          async get(key) {
+            if (key.includes('bad')) throw new Error('down');
+            if (key.includes('corrupt')) return { not: 'an array' };
+            if (key.includes('hit')) return ['user:sally'];
+            return undefined;
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { attempts: 1 },
+      ),
     });
     const { events, names } = subscribeAll(resolver, RESOLVER_EVENTS);
 
@@ -424,12 +434,14 @@ describe('RelationResolver events', () => {
     const resolver = new RelationResolver({
       schema,
       tuples,
-      cache: {
-        async get() {
-          return { not: 'an array' };
+      cache: createCacheReader(
+        {
+          async get() {
+            return { not: 'an array' };
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { attempts: 1 },
+      ),
       logger: createLogger({
         info() {},
         debug() {},

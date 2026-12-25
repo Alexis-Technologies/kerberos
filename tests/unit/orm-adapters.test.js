@@ -21,14 +21,9 @@ const { queryPlanToDrizzle } = ormSkip ? {} : require('@cerbos/orm-drizzle');
 const { sqliteTable, text, integer } = require('drizzle-orm/sqlite-core');
 const { SQLiteSyncDialect } = require('drizzle-orm/sqlite-core');
 
-const {
-  Kerberos,
-  createSafeExprCodec,
-  deserializePolicy,
-  expandRelationOperands,
-  toCerbosQueryPlan,
-  PlanKind,
-} = require('../../index.js');
+const { Kerberos } = require('../../index.js');
+const { createSafeExprCodec, deserializePolicy } = require('../../codec.js');
+const { PlanKind, expandRelationOperands, planner, toCerbosQueryPlan } = require('../../planning.js');
 
 // The README's claim that Cerbos's ORM adapters "accept the filter" — made
 // executable: real @cerbos/orm-prisma and @cerbos/orm-drizzle translate
@@ -51,11 +46,10 @@ const buildEngine = (rules, options = {}) => {
     },
     codec,
   );
-  return new Kerberos(
-    [policy],
-    options.derivedRoles?.map((doc) => deserializePolicy(doc, codec)) ?? [],
-    options.engine,
-  );
+  return new Kerberos([policy], options.derivedRoles?.map((doc) => deserializePolicy(doc, codec)) ?? [], {
+    planner,
+    ...options.engine,
+  });
 };
 
 const principal = { id: 'u1', roles: ['USER'] };
@@ -196,6 +190,7 @@ describe('@cerbos/orm-prisma accepts Kerberos plans', { skip: ormSkip }, () => {
         },
       ],
       [],
+      { planner },
     );
     const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });
     assert.throws(() => toCerbosQueryPlan(plan), { code: 'ALX_ERR_PLAN_NOT_TRANSLATABLE', message: /post-filter/ });

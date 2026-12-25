@@ -10,8 +10,6 @@ const {
   Conditions,
   Outputs,
   Variables,
-  createSafeExprCodec,
-  createCacheReader,
 } = require('../../src/index.js');
 const { buildAuditEntries, createLogger } = require('../../src/logging.js');
 const { createTelemetry } = require('../../telemetry.js');
@@ -29,6 +27,7 @@ const {
 // Shared jsep instance for codec-related tests.
 // ---------------------------------------------------------------------------
 const jsepModule = require('jsep');
+const { createSafeExprCodec } = require('../../codec.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -480,13 +479,5 @@ describe('Coverage: caching/codec.js operator + descriptor handlers', () => {
     const deserialized = codec.deserialize(serialized);
     assert.equal(typeof deserialized.match, 'function');
     assert.equal(deserialized.match({ P: { id: 'sally' } }), true);
-  });
-});
-
-describe('Coverage: caching/cache.js', () => {
-  it('should refuse a cache without a get() method instead of running without it', () => {
-    assert.equal(createCacheReader(false).enabled, false);
-    assert.throws(() => createCacheReader('not-an-object'), { code: 'ALX_ERR_INVALID_OPTION' });
-    assert.throws(() => createCacheReader({}), { code: 'ALX_ERR_INVALID_OPTION' });
   });
 });

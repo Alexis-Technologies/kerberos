@@ -2,8 +2,9 @@ const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
 
 const { Kerberos, Effect, KerberosCacheError, KerberosValidationError } = require('../../src/index.js');
-const { createCacheReader } = require('../../src/caching/cache.js');
 const { createLogger } = require('../../logging.js');
+const { createCacheReader, createPolicyCache } = require('../../caching.js');
+const { PlanKind, planner } = require('../../planning.js');
 
 const policies = [
   {
@@ -202,7 +203,7 @@ describe('Resilience', () => {
           };
         },
       };
-      const kerberos = new Kerberos([], [], { cache: flakyCache });
+      const kerberos = new Kerberos([], [], { cache: createPolicyCache(flakyCache) });
 
       const allowed = await kerberos.isAllowed({
         principal,
@@ -221,7 +222,7 @@ describe('Resilience', () => {
           throw new Error('ETIMEDOUT');
         },
       };
-      const reader = createCacheReader(deadCache, { attempts: 2 });
+      const reader = createCacheReader(deadCache, { attempts: 2 }).connect();
 
       await assert.rejects(
         () => reader.get('resource:x:default:'),
@@ -242,13 +243,16 @@ describe('Resilience', () => {
         },
       };
 
-      const throwing = new Kerberos([], [], { cache: deadCache, cacheRetry: { attempts: 1 } });
+      const throwing = new Kerberos([], [], { cache: createPolicyCache(deadCache, { retry: { attempts: 1 } }) });
       await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), {
         code: 'ALX_ERR_CACHE_READ',
         name: 'KerberosCacheError',
       });
 
-      const denying = new Kerberos([], [], { cache: deadCache, cacheRetry: { attempts: 1 }, onError: 'deny' });
+      const denying = new Kerberos([], [], {
+        cache: createPolicyCache(deadCache, { retry: { attempts: 1 } }),
+        onError: 'deny',
+      });
       assert.equal(await denying.isAllowed({ principal, action: 'view', resource }), false);
     });
 
@@ -264,19 +268,15 @@ describe('Resilience', () => {
           throw new Error('corrupt entry');
         },
       };
-      const strict = new Kerberos([], [], { cache: corruptCache, codec });
+      const strict = new Kerberos([], [], { cache: createPolicyCache(corruptCache, { codec }) });
       await assert.rejects(strict.isAllowed({ principal, action: 'view', resource }), {
         code: 'ALX_ERR_CORRUPT_DOCUMENT',
         name: 'KerberosCodecError',
       });
-      const lenient = new Kerberos([], [], { cache: corruptCache, codec, onCorruptPolicy: 'miss' });
+      const lenient = new Kerberos([], [], {
+        cache: createPolicyCache(corruptCache, { codec, onCorruptPolicy: 'miss' }),
+      });
       assert.equal(await lenient.isAllowed({ principal, action: 'view', resource }), false);
-    });
-
-    it('should return undefined from the disabled cache reader', async () => {
-      const reader = createCacheReader(null);
-      assert.equal(reader.enabled, false);
-      assert.equal(await reader.get('any'), undefined);
     });
   });
 
@@ -289,7 +289,7 @@ describe('Resilience', () => {
           throw new TypeError('cache.get is not a function on adapter');
         },
       };
-      const reader = createCacheReader(buggyCache, { attempts: 3, delayMs: 0 });
+      const reader = createCacheReader(buggyCache, { attempts: 3, delayMs: 0 }).connect();
 
       await assert.rejects(
         () => reader.get('resource:x:default:'),
@@ -315,14 +315,14 @@ describe('Resilience', () => {
       };
 
       // delayMs: 0 → immediate retries (the pre-backoff behavior).
-      const immediate = createCacheReader(failTwice(), { attempts: 3, delayMs: 0 });
+      const immediate = createCacheReader(failTwice(), { attempts: 3, delayMs: 0 }).connect();
       const startImmediate = Date.now();
       assert.equal(await immediate.get('k'), undefined);
       assert.ok(Date.now() - startImmediate < 20);
 
       // Default: full-jitter exponential backoff — attempts are spaced, and
       // with jitter: false the delays are exact (25 + 50 = 75ms here).
-      const spaced = createCacheReader(failTwice(), { attempts: 3, jitter: false });
+      const spaced = createCacheReader(failTwice(), { attempts: 3, jitter: false }).connect();
       const startSpaced = Date.now();
       assert.equal(await spaced.get('k'), undefined);
       assert.ok(Date.now() - startSpaced >= 70);
@@ -334,7 +334,7 @@ describe('Resilience', () => {
           return new Promise(() => {});
         },
       };
-      const reader = createCacheReader(hungCache, { attempts: 1, timeoutMs: 40 });
+      const reader = createCacheReader(hungCache, { attempts: 1, timeoutMs: 40 }).connect();
 
       const start = Date.now();
       await assert.rejects(() => reader.get('resource:x:default:'), {
@@ -346,7 +346,7 @@ describe('Resilience', () => {
     });
   });
 
-  describe("cacheRetry.onExhausted: 'miss' (degraded mode)", () => {
+  describe("retry.onExhausted: 'miss' (degraded mode)", () => {
     const deadCache = {
       async get() {
         throw new Error('ECONNRESET');
@@ -355,8 +355,7 @@ describe('Resilience', () => {
 
     it('should keep evaluating static policies when the cache backend is down', async () => {
       const kerberos = new Kerberos(policies, [], {
-        cache: deadCache,
-        cacheRetry: { attempts: 1, onExhausted: 'miss' },
+        cache: createPolicyCache(deadCache, { retry: { attempts: 1, onExhausted: 'miss' } }),
       });
 
       // Static resource policy decides although every cache read fails.
@@ -365,7 +364,7 @@ describe('Resilience', () => {
     });
 
     it("should keep the default fail-closed 'throw' semantics without the option", async () => {
-      const kerberos = new Kerberos(policies, [], { cache: deadCache, cacheRetry: { attempts: 1 } });
+      const kerberos = new Kerberos(policies, [], { cache: createPolicyCache(deadCache, { retry: { attempts: 1 } }) });
       await assert.rejects(() => kerberos.isAllowed({ principal, action: 'view', resource }), {
         code: 'ALX_ERR_CACHE_READ',
         name: 'KerberosCacheError',
@@ -373,14 +372,17 @@ describe('Resilience', () => {
     });
 
     it('should reject invalid onExhausted values at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { cache: deadCache, cacheRetry: { onExhausted: 'ignore' } }), {
-        code: 'ALX_ERR_INVALID_OPTION',
-        name: 'KerberosConfigError',
-      });
+      assert.throws(
+        () => new Kerberos(policies, [], { cache: createPolicyCache(deadCache, { retry: { onExhausted: 'ignore' } }) }),
+        {
+          code: 'ALX_ERR_INVALID_OPTION',
+          name: 'KerberosConfigError',
+        },
+      );
     });
   });
 
-  describe('cacheKeyPrefix', () => {
+  describe('keyPrefix', () => {
     it('should prepend the prefix to every policy and derived-roles cache key', async () => {
       const reads = [];
       const cache = {
@@ -400,22 +402,13 @@ describe('Resilience', () => {
         },
       ];
       const kerberos = new Kerberos(withDerived, [], {
-        cache,
-        cacheRetry: { attempts: 1 },
-        cacheKeyPrefix: 'tenantA:',
+        cache: createPolicyCache(cache, { keyPrefix: 'tenantA:', retry: { attempts: 1 } }),
       });
 
       await kerberos.isAllowed({ principal, action: 'view', resource });
       assert.ok(reads.length > 0);
       for (const key of reads) assert.match(key, /^tenantA:/);
       assert.ok(reads.includes('tenantA:derivedRoles:dr_missing'));
-    });
-
-    it('should reject a non-string cacheKeyPrefix at construction', () => {
-      assert.throws(() => new Kerberos(policies, [], { cacheKeyPrefix: 42 }), {
-        code: 'ALX_ERR_INVALID_OPTION',
-        name: 'KerberosConfigError',
-      });
     });
   });
 
@@ -518,16 +511,14 @@ describe('Resilience', () => {
     it('should cap concurrent batch evaluation chains', async () => {
       const unbounded = buildTrackingCache();
       const kerberosUnbounded = new Kerberos(policies, [], {
-        cache: unbounded.cache,
-        cacheRetry: { attempts: 1 },
+        cache: createPolicyCache(unbounded.cache, { retry: { attempts: 1 } }),
       });
       await kerberosUnbounded.checkResources({ principal, resources: batchResources });
       assert.ok(unbounded.peak > 2, `expected unbounded peak > 2, got ${unbounded.peak}`);
 
       const limited = buildTrackingCache();
       const kerberosLimited = new Kerberos(policies, [], {
-        cache: limited.cache,
-        cacheRetry: { attempts: 1 },
+        cache: createPolicyCache(limited.cache, { retry: { attempts: 1 } }),
         maxConcurrency: 2,
       });
       const response = await kerberosLimited.checkResources({ principal, resources: batchResources });
@@ -596,7 +587,6 @@ describe('Resilience', () => {
     });
 
     it('should freeze the Effect and PlanKind token objects', () => {
-      const { PlanKind } = require('../../src/index.js');
       assert.ok(Object.isFrozen(Effect));
       assert.ok(Object.isFrozen(PlanKind));
       try {
@@ -673,7 +663,7 @@ describe('Resilience — lifecycle hooks', () => {
         throw new Error('veto');
       },
     };
-    const throwing = new Kerberos(policies, [], { hooks });
+    const throwing = new Kerberos(policies, [], { planner, hooks });
     await assert.rejects(() => throwing.isAllowed({ principal, action: 'view', resource }), {
       code: 'ALX_ERR_HOOK_FAILED',
       name: 'KerberosHookError',
@@ -683,7 +673,7 @@ describe('Resilience — lifecycle hooks', () => {
       name: 'KerberosHookError',
     });
 
-    const denying = new Kerberos(policies, [], { hooks, onError: 'deny' });
+    const denying = new Kerberos(policies, [], { planner, hooks, onError: 'deny' });
     assert.equal(await denying.isAllowed({ principal, action: 'view', resource }), false);
     const response = await denying.checkResources({ principal, resources: [{ resource, actions: ['view'] }] });
     assert.deepEqual(

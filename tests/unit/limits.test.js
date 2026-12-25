@@ -11,7 +11,7 @@ const assert = require('node:assert/strict');
 
 const { Effect, Kerberos } = require('../../src/index.js');
 const { Deadline, createLimiter, settleAll } = require('../../src/async.js');
-const { createCacheReader } = require('../../src/caching/cache.js');
+const { createCacheReader, createPolicyCache } = require('../../caching.js');
 
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 const never = () => new Promise(() => {});
@@ -122,7 +122,7 @@ describe('Deadline', () => {
 
 describe('default deadlines', () => {
   it('should give every cache read one second', async () => {
-    const reader = createCacheReader({ get: never }, { delayMs: 0 });
+    const reader = createCacheReader({ get: never }, { delayMs: 0 }).connect();
     const delays = await withInstantTimers(() =>
       assert.rejects(reader.get('k'), { name: 'KerberosCacheError', code: 'ALX_ERR_CACHE_TIMEOUT' }),
     );
@@ -130,7 +130,10 @@ describe('default deadlines', () => {
   });
 
   it('should deny when the cache hangs and onError is deny', async () => {
-    const kerberos = new Kerberos([allow('expense')], [], { cache: { get: never }, onError: 'deny' });
+    const kerberos = new Kerberos([allow('expense')], [], {
+      cache: createPolicyCache({ get: never }),
+      onError: 'deny',
+    });
     await withInstantTimers(async () => assert.equal(await kerberos.isAllowed(request), false));
   });
 
@@ -155,8 +158,18 @@ describe('default deadlines', () => {
 
   it('should set no timer for a cache that answers synchronously or when the limit is 0', async () => {
     const delays = await withInstantTimers(async () => {
-      assert.equal(await createCacheReader(new Map([['k', 1]])).get('k'), 1);
-      assert.equal(await createCacheReader({ get: async () => 2 }, { timeoutMs: 0 }).get('k'), 2);
+      assert.equal(
+        await createCacheReader(new Map([['k', 1]]))
+          .connect()
+          .get('k'),
+        1,
+      );
+      assert.equal(
+        await createCacheReader({ get: async () => 2 }, { timeoutMs: 0 })
+          .connect()
+          .get('k'),
+        2,
+      );
     });
     assert.deepEqual(delays, []);
   });
@@ -231,7 +244,7 @@ describe('cache reads', () => {
 
   it('should share one read of a key between concurrent requests', async () => {
     const { cache, stats } = createCountingCache({ 'resource:expense:default:': allow('expense') });
-    const kerberos = new Kerberos([], [], { cache });
+    const kerberos = new Kerberos([], [], { cache: createPolicyCache(cache) });
     const answers = await Promise.all(Array.from({ length: 100 }, () => kerberos.isAllowed(scoped)));
     assert.ok(answers.every((answer) => answer === true));
     // Three scopes for the principal, the role and the resource.
@@ -240,7 +253,7 @@ describe('cache reads', () => {
 
   it('should read again once a shared read is over', async () => {
     const { cache, stats } = createCountingCache();
-    const reader = createCacheReader(cache);
+    const reader = createCacheReader(cache).connect();
     await Promise.all([reader.get('k'), reader.get('k')]);
     await reader.get('k');
     assert.equal(stats.reads, 2);
@@ -253,7 +266,7 @@ describe('cache reads', () => {
       if (reads === 1) throw new Error('down');
       return 'up';
     };
-    const reader = createCacheReader({ get }, { attempts: 1 });
+    const reader = createCacheReader({ get }, { attempts: 1 }).connect();
     const settled = await Promise.allSettled([reader.get('k'), reader.get('k')]);
     assert.deepEqual(
       settled.map(({ status }) => status),
@@ -276,7 +289,7 @@ describe('cache reads', () => {
       'derivedRoles:one': set('one', 'A'),
       'derivedRoles:two': set('two', 'B'),
     });
-    const kerberos = new Kerberos([], [], { cache });
+    const kerberos = new Kerberos([], [], { cache: createPolicyCache(cache) });
     assert.equal(await kerberos.isAllowed(scoped), true);
     assert.deepEqual(stats, { reads: 11, waves: 3 });
   });
@@ -286,7 +299,7 @@ describe('cache reads', () => {
       if (!key.startsWith('resource:')) await tick();
       return key === 'resource:expense:default:' ? allow('expense') : undefined;
     };
-    const kerberos = new Kerberos([], [], { cache: { get } });
+    const kerberos = new Kerberos([], [], { cache: createPolicyCache({ get }) });
     const { results } = await kerberos.checkResources({
       principal: { id: 'sally', roles: ['USER', 'ADMIN'] },
       resources: [{ resource, actions: ['view'] }],
@@ -307,7 +320,7 @@ describe('cache reads', () => {
     const get = async () => {
       throw new Error('down');
     };
-    const kerberos = new Kerberos([own], [], { cache: { get } });
+    const kerberos = new Kerberos([own], [], { cache: createPolicyCache({ get }) });
     assert.equal(await kerberos.isAllowed(request), true);
   });
 });
@@ -329,7 +342,7 @@ describe('circuit breaker', () => {
     let time = 0;
     const backend = createBackend();
     const retry = { attempts: 1, breaker: { threshold: 2, resetMs: 100 } };
-    const reader = createCacheReader(backend, retry, { now: () => time });
+    const reader = createCacheReader(backend, retry).connect({ now: () => time });
 
     await assert.rejects(reader.get('a'), failed);
     await assert.rejects(reader.get('b'), failed);
@@ -354,7 +367,7 @@ describe('circuit breaker', () => {
   it('should count failures in a row only', async () => {
     const backend = createBackend();
     const { error } = backend;
-    const reader = createCacheReader(backend, { attempts: 1, breaker: { threshold: 2 } });
+    const reader = createCacheReader(backend, { attempts: 1, breaker: { threshold: 2 } }).connect();
     for (let i = 0; i < 3; i++) {
       backend.error = error;
       await assert.rejects(reader.get('a'), failed);
@@ -366,7 +379,7 @@ describe('circuit breaker', () => {
   it('should not open on a programming error of the adapter', async () => {
     const backend = createBackend();
     backend.error = new TypeError('adapter bug');
-    const reader = createCacheReader(backend, { breaker: { threshold: 1 } });
+    const reader = createCacheReader(backend, { breaker: { threshold: 1 } }).connect();
     await assert.rejects(reader.get('a'), failed);
     await assert.rejects(reader.get('a'), failed);
     assert.equal(backend.reads, 2);
@@ -375,7 +388,7 @@ describe('circuit breaker', () => {
   it('should stop asking a dead cache in degraded mode', async () => {
     const backend = createBackend();
     const cacheRetry = { delayMs: 0, onExhausted: 'miss', breaker: true };
-    const kerberos = new Kerberos([allow('expense')], [], { cache: backend, cacheRetry });
+    const kerberos = new Kerberos([allow('expense')], [], { cache: createPolicyCache(backend, { retry: cacheRetry }) });
     for (let i = 0; i < 5; i++) assert.equal(await kerberos.isAllowed(request), true);
     const { reads } = backend;
     for (let i = 0; i < 20; i++) assert.equal(await kerberos.isAllowed(request), true);
@@ -384,7 +397,7 @@ describe('circuit breaker', () => {
 
   it('should be off by default', async () => {
     const backend = createBackend();
-    const reader = createCacheReader(backend, { attempts: 1 });
+    const reader = createCacheReader(backend, { attempts: 1 }).connect();
     for (let i = 0; i < 10; i++) await assert.rejects(reader.get('a'), failed);
     assert.equal(backend.reads, 10);
   });
@@ -400,7 +413,10 @@ describe('circuit breaker', () => {
       { jitter: 'yes' },
     ];
     for (const cacheRetry of wrong) {
-      assert.throws(() => new Kerberos([], [], { cache: new Map(), cacheRetry }), invalid);
+      assert.throws(
+        () => new Kerberos([], [], { cache: createPolicyCache(new Map(), { retry: cacheRetry }) }),
+        invalid,
+      );
     }
   });
 });

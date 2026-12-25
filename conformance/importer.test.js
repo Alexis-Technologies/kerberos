@@ -19,7 +19,7 @@ const { strict: assert } = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
 const { importCerbosPolicies } = require('../cerbos.js');
 const jsep = require('jsep');
 const jsepObject = require('@jsep-plugin/object');
@@ -28,6 +28,8 @@ const jsepNew = require('@jsep-plugin/new');
 
 const { loadSuites } = require('./lib/suite.js');
 const { canonicalizeFilter, usesKerberosOnlyOperators } = require('./lib/canonical.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
+const { planner } = require('../planning.js');
 
 jsep.plugins.register(jsepObject.default ?? jsepObject, jsepTernary.default ?? jsepTernary, jsepNew.default ?? jsepNew);
 jsep.addUnaryOp('typeof');
@@ -48,6 +50,7 @@ for (const file of fs.readdirSync(POLICY_DIR).sort()) {
 const kerberos = new Kerberos(
   policies.map((policy) => deserializePolicy(policy, codec)),
   derivedRoles.map((roles) => deserializePolicy(roles, codec)),
+  { planner },
 );
 
 const importParseYaml = (text) => {

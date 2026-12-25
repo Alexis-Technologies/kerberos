@@ -15,6 +15,8 @@ const browserRuntime = require('../../src/runtime/browser.js');
 const { CHANNEL_NAMES } = require('../../src/events.js');
 const { createLogger } = require('../../logging.js');
 const { createTelemetry } = require('../../telemetry.js');
+const { createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 const allow = (resource, rest = {}) => ({
   resourcePolicy: {
@@ -75,7 +77,7 @@ describe('diagnostics channels', () => {
   const channelNames = [...new Set(Object.values(CHANNEL_NAMES))];
 
   it('should publish the events of a check without attributes', async () => {
-    const kerberos = new Kerberos([allow('expense')], []);
+    const kerberos = new Kerberos([allow('expense')], [], { planner });
     const messages = await collect(channelNames, () => kerberos.isAllowed(request));
     assert.deepEqual(
       messages.map(({ name, message }) => [name, message.event]),
@@ -95,7 +97,7 @@ describe('diagnostics channels', () => {
   it('should publish plans, cache reads and relation checks', async () => {
     const policy = allow('expense');
     const cache = new Map([['resource:expense:default:', policy]]);
-    const kerberos = new Kerberos([], [], { cache });
+    const kerberos = new Kerberos([], [], { planner, cache: createPolicyCache(cache) });
     const schema = { relationSchema: { definitions: { user: {}, doc: { relations: { viewer: ['user'] } } } } };
     const resolver = new RelationResolver({ schema, tuples: ['doc:d1#viewer@user:sally'] });
     const messages = await collect(channelNames, async () => {
@@ -109,7 +111,7 @@ describe('diagnostics channels', () => {
   });
 
   it('should build no payload without a subscriber', async () => {
-    const kerberos = new Kerberos([allow('expense')], []);
+    const kerberos = new Kerberos([allow('expense')], [], { planner });
     const roles = ['USER'];
     let copies = 0;
     roles[Symbol.iterator] = function* iterate() {
@@ -177,7 +179,7 @@ describe('error codes for observers', () => {
     const corrupt = createMeter();
     const cache = new Map([['principal:sally:default:', '{']]);
     const cached = new Kerberos([], [], {
-      cache,
+      cache: createPolicyCache(cache),
       onError: 'deny',
       telemetry: createTelemetry({ meter: corrupt.meter }),
     });
@@ -218,7 +220,10 @@ describe('metric labels', () => {
   });
 
   it('should keep the kind as it came when policies live in a cache', async () => {
-    assert.deepEqual(await kindsOf([], ['expense', 'invented'], { cache: new Map() }), ['expense', 'invented']);
+    assert.deepEqual(await kindsOf([], ['expense', 'invented'], { cache: createPolicyCache(new Map()) }), [
+      'expense',
+      'invented',
+    ]);
   });
 });
 
@@ -238,8 +243,10 @@ describe('cache circuit', () => {
       return undefined;
     };
     const kerberos = new Kerberos([allow('expense')], [], {
-      cache: { get },
-      cacheRetry: { attempts: 1, onExhausted: 'miss', breaker: { threshold: 1, resetMs: 0 } },
+      cache: createPolicyCache(
+        { get },
+        { retry: { attempts: 1, onExhausted: 'miss', breaker: { threshold: 1, resetMs: 0 } } },
+      ),
       logger: createLogger(logger),
       telemetry: createTelemetry({ meter }),
     });

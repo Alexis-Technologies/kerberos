@@ -3,6 +3,7 @@ const { strict: assert } = require('node:assert');
 
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('../mocks/index.js');
 const { Kerberos } = require('../../src/index.js');
+const { createPolicyCache } = require('../../caching.js');
 
 // The engine has two evaluation drivers: the synchronous one (no cache, no
 // relations — skips interior async frames) and the asynchronous one (cache
@@ -41,8 +42,7 @@ const buildEngines = (policies, derivedRoles) => {
   return {
     syncEngine: new Kerberos(policies, derivedRoles, { getCallId: () => 'call-parity' }),
     asyncEngine: new Kerberos(policies, derivedRoles, {
-      cache: alwaysMissCache,
-      cacheRetry: { attempts: 1 },
+      cache: createPolicyCache(alwaysMissCache, { retry: { attempts: 1 } }),
       getCallId: () => 'call-parity',
     }),
   };
@@ -176,8 +176,7 @@ describe('sync/async driver parity with lifecycle hooks', () => {
   it('should stay byte-identical to the plain engine with per-resource hooks (async form over a sync config)', async () => {
     const plain = new Kerberos([expensePolicy], [commonRolesPolicy], { getCallId: () => 'call-parity' });
     const cached = new Kerberos([expensePolicy], [commonRolesPolicy], {
-      cache: alwaysMissCache,
-      cacheRetry: { attempts: 1 },
+      cache: createPolicyCache(alwaysMissCache, { retry: { attempts: 1 } }),
       getCallId: () => 'call-parity',
       hooks: { beforeResource() {}, afterResource() {} },
     });

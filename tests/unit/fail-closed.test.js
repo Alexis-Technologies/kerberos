@@ -3,18 +3,14 @@ const assert = require('node:assert/strict');
 
 const jsep = require('jsep');
 
-const {
-  Effect,
-  Kerberos,
-  PlanKind,
-  createSafeExprCodec,
-  deserializePolicy,
-  expandRelationOperands,
-} = require('../../index.js');
+const { Effect, Kerberos } = require('../../index.js');
 const { RelationResolver } = require('../../relations.js');
 const { settleAll } = require('../../src/async.js');
 const { createLogger } = require('../../logging.js');
 const { createTelemetry } = require('../../telemetry.js');
+const { createCacheReader, createPolicyCache } = require('../../caching.js');
+const { createSafeExprCodec, deserializePolicy } = require('../../codec.js');
+const { PlanKind, expandRelationOperands, planner } = require('../../planning.js');
 
 // Every case here allowed on 4.3.0 where it had to refuse: a DENY that did not
 // fire, an ALLOW without its condition, a check that was switched off without
@@ -111,7 +107,7 @@ describe('conditions must answer with a boolean', () => {
   });
 
   it('should refuse the same constant expression in a plan', async () => {
-    const kerberos = new Kerberos([deserializePolicy(gated({ $expr: 'P.id' }), codec)], []);
+    const kerberos = new Kerberos([deserializePolicy(gated({ $expr: 'P.id' }), codec)], [], { planner });
     await assert.rejects(plan(kerberos), { code: 'ALX_ERR_EXPR_TYPE' });
     await assert.rejects(check(kerberos), { code: 'ALX_ERR_EXPR_TYPE' });
   });
@@ -201,7 +197,7 @@ describe('derived roles must resolve', () => {
 
   it('should refuse at the request when the set is missing from the cache', async () => {
     const policy = docPolicy([ALLOW_ALL, DENY_BANNED], { importDerivedRoles: ['common'] });
-    const kerberos = new Kerberos([policy], [], { cache: new Map() });
+    const kerberos = new Kerberos([policy], [], { planner, cache: createPolicyCache(new Map()) });
     await assertRefused(kerberos, 'ALX_ERR_UNRESOLVED_DERIVED_ROLE');
     await assert.rejects(plan(kerberos), { code: 'ALX_ERR_UNRESOLVED_DERIVED_ROLE' });
     assert.equal(await check(kerberos, 'view'), true, 'an action that does not need the role is unaffected');
@@ -229,7 +225,10 @@ describe('a corrupt cached policy is not a miss', () => {
       ['resource:doc:default:acme', document],
       ['resource:doc:default:', docPolicy([ALLOW_ALL])],
     ]);
-  const engine = (cache, options = {}) => new Kerberos([], [], { cache, codec: { jsep }, ...options });
+  const engine = (documents, onCorruptPolicy, options = {}) => {
+    const cache = createPolicyCache(documents, { codec: createSafeExprCodec({ jsep }), onCorruptPolicy });
+    return new Kerberos([], [], { planner, cache, ...options });
+  };
   const acme = { scope: 'acme' };
 
   it('should refuse by default instead of falling through to the parent scope', async () => {
@@ -239,14 +238,14 @@ describe('a corrupt cached policy is not a miss', () => {
   });
 
   it("should deny under onError: 'deny'", async () => {
-    const kerberos = engine(store(corrupt), { onError: 'deny' });
+    const kerberos = engine(store(corrupt), 'throw', { onError: 'deny' });
     assert.equal(await check(kerberos, 'delete', acme), false);
     assert.equal((await plan(kerberos, 'delete', acme)).filter.kind, PlanKind.AlwaysDenied);
   });
 
   it("should keep the last valid document under onCorruptPolicy: 'last-valid'", async () => {
     const cache = store(scoped([DENY]));
-    const kerberos = engine(cache, { onCorruptPolicy: 'last-valid' });
+    const kerberos = engine(cache, 'last-valid');
     assert.equal(await check(kerberos, 'delete', acme), false);
     cache.set('resource:doc:default:acme', corrupt);
     assert.equal(await check(kerberos, 'delete', acme), false);
@@ -254,12 +253,12 @@ describe('a corrupt cached policy is not a miss', () => {
   });
 
   it("should refuse under 'last-valid' when there was no valid document", async () => {
-    const kerberos = engine(store(corrupt), { onCorruptPolicy: 'last-valid' });
+    const kerberos = engine(store(corrupt), 'last-valid');
     await assertRefused(kerberos, 'ALX_ERR_CORRUPT_DOCUMENT', acme);
   });
 
   it("should fall through only when asked to, with onCorruptPolicy: 'miss'", async () => {
-    assert.equal(await check(engine(store(corrupt), { onCorruptPolicy: 'miss' }), 'delete', acme), true);
+    assert.equal(await check(engine(store(corrupt), 'miss'), 'delete', acme), true);
   });
 });
 
@@ -268,7 +267,7 @@ describe('a relations lookup that did not answer is not an empty answer', () => 
   const policy = docPolicy([ALLOW_ALL, DENY_BANNED], { importDerivedRoles: ['common'] });
   const schema = { relationSchema: { definitions: { user: {}, doc: { relations: { banned: ['user'] } } } } };
   const tuples = ['doc:a#banned@user:sally', 'doc:b#banned@user:sally', 'doc:c#banned@user:sally'];
-  const conditionalPlan = async (relations) => plan(new Kerberos([policy], [relationRole], { relations }));
+  const conditionalPlan = async (relations) => plan(new Kerberos([policy], [relationRole], { planner, relations }));
 
   it('should refuse when check or list rejects with a value that is not an error', async () => {
     for (const reason of [undefined, null, '', 0, false]) {
@@ -276,7 +275,7 @@ describe('a relations lookup that did not answer is not an empty answer', () => 
         throw reason;
       };
       await assertRefused(
-        new Kerberos([policy], [relationRole], { relations: { check: fail } }),
+        new Kerberos([policy], [relationRole], { planner, relations: { check: fail } }),
         'ALX_ERR_RELATION_LOOKUP',
       );
       const relations = { check: fail, list: fail };
@@ -331,18 +330,15 @@ describe('a relations lookup that did not answer is not an empty answer', () => 
 describe('an option nobody reads is refused', () => {
   const refused = [
     ['an unknown engine option', { onerror: 'deny' }],
-    ['an unknown cacheRetry option', { cache: new Map(), cacheRetry: { atempts: 1 } }],
-    ['an unknown codec option', { codec: { jsep, maxDeph: 3 } }],
     ['an unknown schemas option', { schemas: { enforcment: 'reject' } }],
     ['an unknown audit option', { audit: { includemeta: true } }],
     ['telemetry that is not a part', { telemetry: { api: {} } }],
     ['a part in the wrong place', { telemetry: createLogger() }],
-    ['a cache without get', { cache: { fetch() {} } }],
-    ['a cache that is not an object', { cache: 'redis' }],
-    ['a codec that cannot deserialize', { codec: {} }],
+    ['a store that is not wrapped', { cache: new Map() }],
+    ['a store that has a connect() of its own', { cache: { get() {}, connect() {} } }],
+    ['the cache part of a resolver', { cache: createCacheReader(new Map()) }],
     ['a logger that is not a part', { logger: console }],
     ['logger: true of 4.x', { logger: true }],
-    ['a wrong onCorruptPolicy', { onCorruptPolicy: 'ignore' }],
     ['a getCallId that is not a function', { getCallId: 'uuid' }],
     ['options that are not an object', 'deny'],
   ];
@@ -361,6 +357,24 @@ describe('an option nobody reads is refused', () => {
     for (const options of [undefined, null, true, { trace: {} }]) {
       assert.throws(() => createTelemetry(options), refusal);
     }
+    for (const store of [undefined, null, false, 'redis', {}, { fetch() {} }]) {
+      assert.throws(() => createPolicyCache(store), refusal);
+      assert.throws(() => createCacheReader(store), refusal);
+    }
+    for (const options of [
+      null,
+      { codec: {} },
+      { codec: { jsep } },
+      { keyPrefix: 42 },
+      { onCorruptPolicy: 'ignore' },
+      { retry: { atempts: 1 } },
+      { retry: { onExhausted: 'ignore' } },
+      { prefix: 'a:' },
+    ]) {
+      assert.throws(() => createPolicyCache(new Map(), options), refusal);
+    }
+    // Tuples have no degraded mode: a missing document would widen an exclusion.
+    assert.throws(() => createCacheReader(new Map(), { onExhausted: 'miss' }), refusal);
   });
 
   it('should say what took the place of an option of 4.x', () => {
@@ -368,6 +382,8 @@ describe('an option nobody reads is refused', () => {
       [{ z: {} }, /"z" was removed in 5\.0.*Standard Schema/],
       [{ ajv: {} }, /"ajv" was removed in 5\.0.*schemas\.compile/],
       [{ typebox: {} }, /"typebox" was removed in 5\.0/],
+      [{ cacheRetry: {} }, /createPolicyCache.*createCacheReader/],
+      [{ cacheKeyPrefix: 'a:' }, /createPolicyCache\(store, \{ keyPrefix \}\)/],
       [{ logger: console }, /createLogger.*kerberos\/logging/],
       [{ telemetry: { api: {} } }, /createTelemetry.*kerberos\/telemetry/],
     ]) {
@@ -387,7 +403,8 @@ describe('an option nobody reads is refused', () => {
       { maxDepth: Number.NaN },
       { maxDepth: 0 },
       { maxResults: -1 },
-      { cache: {} },
+      { cache: new Map() },
+      { cache: createPolicyCache(new Map()) },
       { reverseIndex: 'yes' },
     ]) {
       assert.throws(() => new RelationResolver({ schema, ...options }), { code: 'ALX_ERR_INVALID_OPTION' });
@@ -404,7 +421,9 @@ describe('an option nobody reads is refused', () => {
       },
     ]);
     const cache = new Map([['resource:doc:default:', policy]]);
-    const kerberos = new Kerberos([], [], { cache, codec: { jsep, maxBuiltStringLength: 5 } });
+    const kerberos = new Kerberos([], [], {
+      cache: createPolicyCache(cache, { codec: createSafeExprCodec({ jsep, maxBuiltStringLength: 5 }) }),
+    });
     await assert.rejects(check(kerberos), { code: 'ALX_ERR_EXPR_LIMIT' });
   });
 });
@@ -445,7 +464,7 @@ describe('glob patterns', () => {
 });
 
 describe('malformed arguments without a validation backend', () => {
-  const kerberos = new Kerberos([docPolicy([ALLOW_ALL])], [], { onError: 'deny' });
+  const kerberos = new Kerberos([docPolicy([ALLOW_ALL])], [], { planner, onError: 'deny' });
   const base = { principal, resource, action: 'view' };
 
   it('should reject isAllowed arguments of the wrong shape', async () => {
@@ -501,7 +520,7 @@ describe('role policies that inherit from each other', () => {
   ];
 
   it('should apply both policies of a cycle, as Cerbos does', async () => {
-    for (const options of [{}, { cache: new Map() }]) {
+    for (const options of [{}, { cache: createPolicyCache(new Map()) }]) {
       const kerberos = new Kerberos(policies, [], options);
       const actions = ['view', 'edit', 'drop'];
       const request = { principal: { id: 'u', roles: ['A'] }, resources: [{ resource, actions }] };

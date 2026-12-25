@@ -3,6 +3,7 @@ const { strict: assert } = require('node:assert');
 
 const { principalsPolicy, resourcesPolicy, userRolePolicy } = require('../mocks/index.js');
 const { Effect, RolePolicy } = require('../../src/index.js');
+const { createPolicyCache } = require('../../caching.js');
 
 describe('RolePolicy', () => {
   const rolePolicy = new RolePolicy(userRolePolicy);
@@ -137,7 +138,7 @@ describe('engine lookups for ids without in-memory policies', () => {
         { rolePolicy: { role: 'EDITOR', version: 'default', rules: [{ resource: 'doc', allowActions: ['view'] }] } },
       ],
     ]);
-    const kerberos = new Kerberos(policies, [], { cache: store });
+    const kerberos = new Kerberos(policies, [], { cache: createPolicyCache(store) });
     assert.equal(
       await kerberos.isAllowed({ principal: { id: 'p', roles: ['EDITOR'] }, action: 'delete', resource }),
       false,

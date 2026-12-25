@@ -7,8 +7,9 @@ const jsep = require('jsep');
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../../index.js');
+const { Kerberos } = require('../../index.js');
 const { KerberosImportError, importCerbosPolicies, celToExpr, parseYamlDocuments } = require('../../cerbos.js');
+const { createSafeExprCodec, deserializePolicy } = require('../../codec.js');
 
 const codec = createSafeExprCodec({ jsep });
 

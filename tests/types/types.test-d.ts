@@ -2,16 +2,17 @@ import { expectAssignable, expectType } from 'tsd';
 import {
   Effect,
   Kerberos,
-  PlanKind,
-  expandRelationOperands,
   type KerberosDerivedRoles,
   type KerberosPolicy,
-  type KerberosTelemetryApi,
-  type KerberosTelemetryOptions,
   type PlanExpressionOperand,
   type PlanFilter,
   type PlanResourcesResponse,
 } from '../../index.js';
+import { createCacheReader, createPolicyCache } from '../../caching.js';
+import { createSafeExprCodec } from '../../codec.js';
+import { createLogger } from '../../logging.js';
+import { PlanKind, expandRelationOperands, planner } from '../../planning.js';
+import { createTelemetry, type KerberosTelemetryApi, type KerberosTelemetryOptions } from '../../telemetry.js';
 
 const policy = {
   resourcePolicy: {
@@ -85,8 +86,43 @@ const telemetryInstancesMode: KerberosTelemetryOptions = {
     createHistogram: () => ({ record: () => {} }),
   },
 };
-new Kerberos([mutablePolicy], [mutableDerivedRoles], { telemetry: telemetryApiMode });
-new Kerberos([mutablePolicy], [mutableDerivedRoles], { telemetry: telemetryInstancesMode });
+new Kerberos([mutablePolicy], [mutableDerivedRoles], { telemetry: createTelemetry(telemetryApiMode) });
+new Kerberos([mutablePolicy], [mutableDerivedRoles], { telemetry: createTelemetry(telemetryInstancesMode) });
+
+// The parts are opaque: only what a subpath made fits its option.
+declare const jsep: (expr: string) => unknown;
+declare const store: Map<string, unknown>;
+const codec = createSafeExprCodec({ jsep });
+new Kerberos([mutablePolicy], [mutableDerivedRoles], {
+  planner,
+  logger: createLogger(),
+  cache: createPolicyCache(store, {
+    codec,
+    keyPrefix: 'authz:',
+    onCorruptPolicy: 'last-valid',
+    retry: { timeoutMs: 200, onExhausted: 'miss', breaker: { threshold: 3, resetMs: 1000 } },
+  }),
+});
+new Kerberos([], [], { logger: createLogger(console) });
+new Kerberos([], [], { logger: false });
+// @ts-expect-error — a raw logger.
+new Kerberos([], [], { logger: console });
+// @ts-expect-error — `logger: true` of 4.x.
+new Kerberos([], [], { logger: true });
+// @ts-expect-error — the raw api module.
+new Kerberos([], [], { telemetry: telemetryApiMode });
+// @ts-expect-error — a raw store.
+new Kerberos([], [], { cache: store });
+// @ts-expect-error — the cache part of a relation resolver.
+new Kerberos([], [], { cache: createCacheReader(store) });
+// @ts-expect-error — the modes are a closed set.
+createPolicyCache(store, { onCorruptPolicy: 'ignore' });
+// @ts-expect-error — unknown breaker options are rejected.
+createPolicyCache(store, { retry: { breaker: { limit: 3 } } });
+// @ts-expect-error — a codec is an object with deserialize(), not jsep itself.
+createPolicyCache(store, { codec: { jsep } });
+// @ts-expect-error — tuples have no degraded mode.
+createCacheReader(store, { onExhausted: 'miss' });
 
 // isAllowed accepts optional reqId
 declare const kerberos: Kerberos;
@@ -181,8 +217,6 @@ const hookedEngine = new Kerberos([mutablePolicy], [mutableDerivedRoles], {
   hooks,
   hooksTimeoutMs: 500,
   maxListeners: 0,
-  onCorruptPolicy: 'last-valid',
-  cacheRetry: { timeoutMs: 200, breaker: { threshold: 3, resetMs: 1000 } },
   relations: {
     check: async (args, opts) => {
       expectType<AbortSignal | undefined>(opts?.signal);
@@ -190,10 +224,6 @@ const hookedEngine = new Kerberos([mutablePolicy], [mutableDerivedRoles], {
     },
   },
 });
-// @ts-expect-error — the modes are a closed set.
-new Kerberos([mutablePolicy], [mutableDerivedRoles], { onCorruptPolicy: 'ignore' });
-// @ts-expect-error — unknown breaker options are rejected.
-new Kerberos([mutablePolicy], [mutableDerivedRoles], { cacheRetry: { breaker: { limit: 3 } } });
 // @ts-expect-error — unknown hook names are rejected.
 new Kerberos([mutablePolicy], [mutableDerivedRoles], { hooks: { beforeAll() {} } });
 // @ts-expect-error — ctx is frozen: args is read-only.

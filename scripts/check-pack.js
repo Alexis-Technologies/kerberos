@@ -14,7 +14,7 @@ const pkg = require('../package.json');
 const ROOT = path.join(__dirname, '..');
 const DOCUMENTS = ['package.json', 'README.md', 'CHANGELOG.md', 'LICENSE', 'SECURITY.md'];
 const ALLOWED =
-  /^(?:bin\/kerberos\.js|src\/.+\.js|(?:index|browser|tests|relations|cerbos|loader|schemas)\.js|(?:index|tests|relations|cerbos|loader|schemas)\.d\.ts|package\.json|README\.md|CHANGELOG\.md|LICENSE|SECURITY\.md)$/;
+  /^(?:bin\/kerberos\.js|src\/.+\.js|(?:index|browser|tests|relations|cerbos|loader|schemas|planning|caching|codec|telemetry|logging)\.js|(?:index|tests|relations|cerbos|loader|schemas|planning|caching|codec|telemetry|logging)\.d\.ts|package\.json|README\.md|CHANGELOG\.md|LICENSE|SECURITY\.md)$/;
 
 /** Every file package.json names: main, types, bins and the conditions of `exports`. */
 const manifestFiles = (manifest) => {

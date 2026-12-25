@@ -3,6 +3,8 @@ const { strict: assert } = require('node:assert');
 const { Keyv } = require('keyv');
 
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 // Which side of the request selects which policy type:
 //   resourcePolicy  → resource.kind + resource.policyVersion + resource.scope
@@ -75,7 +77,9 @@ describe('policy versions', () => {
       // The async driver is the one taken when a cache is configured; an empty
       // cache keeps the policies in memory while switching the code path.
       const build = () =>
-        driver === 'sync' ? new Kerberos(policies) : new Kerberos(policies, [], { cache: new Keyv() });
+        driver === 'sync'
+          ? new Kerberos(policies)
+          : new Kerberos(policies, [], { cache: createPolicyCache(new Keyv()) });
 
       for (const [pv, rv, grant, escalate] of cases) {
         it(`should grant ${grant} and escalate ${escalate} in the ${driver} driver with P=${pv ?? '-'} R=${rv ?? '-'}`, async () => {
@@ -87,7 +91,7 @@ describe('policy versions', () => {
     }
 
     it('should select the principal policy the same way in planResources', async () => {
-      const kerberos = new Kerberos(policies);
+      const kerberos = new Kerberos(policies, [], { planner });
       const planFor = async (pv, rv, action) => {
         const resource = { kind: 'narrow2' };
         if (rv) resource.policyVersion = rv;

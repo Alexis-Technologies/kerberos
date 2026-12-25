@@ -133,6 +133,7 @@ describe('Runtime modules', () => {
     const path = require('node:path');
 
     const indexPath = path.join(__dirname, '..', '..', 'index.js');
+    const codecPath = path.join(__dirname, '..', '..', 'codec.js');
     const runEsm = (source) =>
       execFileSync(process.execPath, ['--input-type=module', '-e', source], {
         encoding: 'utf8',
@@ -140,9 +141,11 @@ describe('Runtime modules', () => {
       });
 
     it('should resolve every CJS export name as an ESM named import, with no internal seam leaked', () => {
-      const cjsNames = Object.keys(require('../../index.js'));
+      const cjsNames = [...Object.keys(require('../../index.js')), ...Object.keys(require('../../codec.js'))];
       const source = `
-        import * as ns from ${JSON.stringify(indexPath)};
+        import * as main from ${JSON.stringify(indexPath)};
+        import * as codec from ${JSON.stringify(codecPath)};
+        const ns = { ...main, ...codec };
         const cjs = ${JSON.stringify(cjsNames)};
         const missing = cjs.filter((name) => !(name in ns));
         if (missing.length) throw new Error('missing ESM named exports: ' + missing.join(', '));
@@ -155,8 +158,8 @@ describe('Runtime modules', () => {
 
     it('should resolve the dynamic-policy codec functions as ESM named imports', () => {
       const source = `
-        import { createSafeExprCodec, serializePolicy, deserializePolicy, KerberosExprError } from ${JSON.stringify(indexPath)};
-        for (const [name, value] of Object.entries({ createSafeExprCodec, serializePolicy, deserializePolicy, KerberosExprError })) {
+        import { createSafeExprCodec, serializePolicy, deserializePolicy } from ${JSON.stringify(codecPath)};
+        for (const [name, value] of Object.entries({ createSafeExprCodec, serializePolicy, deserializePolicy })) {
           if (typeof value !== 'function') throw new Error(name + ' is not importable as a named export');
         }
         process.stdout.write('ok');

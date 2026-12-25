@@ -8,6 +8,7 @@ const mini = require('zod/mini');
 
 const { Kerberos, Effect } = require('../../index.js');
 const { createLogger } = require('../../logging.js');
+const { createPolicyCache } = require('../../caching.js');
 
 // Attribute schema enforcement — Cerbos `schemas` parity: policies declare
 // principalSchema/resourceSchema refs, the engine's `schemas` option maps the
@@ -534,7 +535,7 @@ describe('attribute schemas — driver parity', () => {
     ];
     const schemas = { enforcement: 'reject', compile, definitions: { 'expense.json': EXPENSE_SCHEMA } };
     const syncEngine = new Kerberos(policies, [], { schemas });
-    const asyncEngine = new Kerberos(policies, [], { schemas, cache: new Map() });
+    const asyncEngine = new Kerberos(policies, [], { schemas, cache: createPolicyCache(new Map()) });
 
     for (const attr of [{ amount: 1 }, {}, { amount: 'x' }]) {
       const args = {

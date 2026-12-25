@@ -1,11 +1,9 @@
-const { createCacheReader } = require('../caching/cache.js');
 const { KerberosRelationsError } = require('../errors.js');
 const { enrichRun } = require('../lifecycle.js');
 const {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
   readBoolean,
-  readCacheRetry,
   readChoice,
   readDuration,
   readFunction,
@@ -13,7 +11,7 @@ const {
   readMaxListeners,
   readRecord,
 } = require('../options.js');
-const { readObservers } = require('../parts.js');
+const { KINDS, connectReader, readObservers, readPart } = require('../parts.js');
 // Bundlers swap this for `../runtime/browser.js` through the `browser` map of
 // package.json.
 const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
@@ -33,11 +31,12 @@ const { TupleStore } = require('./tuple-store.js');
 const DEFAULT_MAX_DEPTH = 50;
 const DEFAULT_MAX_RESULTS = 1000;
 
+const CACHE_ADVICE = 'createCacheReader(store) from "@alexify/kerberos/caching"';
+
 const RESOLVER_OPTIONS = [
   'schema',
   'tuples',
   'cache',
-  'cacheRetry',
   'codec',
   'logger',
   'telemetry',
@@ -114,7 +113,8 @@ class RelationResolver {
     this.#readers = createReaders(mapping, new Set(this.#schema.definitions.keys()));
 
     const onBreakerChange = (state) => observer.breakerChanged(state);
-    const reader = createCacheReader(options.cache, readCacheRetry(options), { now: getNow, onBreakerChange });
+    const cache = readPart(options, 'cache', KINDS.cacheReader, CACHE_ADVICE);
+    const reader = connectReader(cache, { now: getNow, onBreakerChange });
     const reverseIndex = readBoolean(options, 'reverseIndex', false);
     this.#tuples = new TupleStore({ schema: this.#schema, tuples, reader, reverseIndex, observer });
     const { maxDepth } = this.#limits;

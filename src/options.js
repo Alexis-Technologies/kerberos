@@ -23,6 +23,10 @@ const REMOVED_OPTIONS = {
   z: CHECKED_WITHOUT_BACKEND,
   ajv: `${CHECKED_WITHOUT_BACKEND}. For JSON Schemas pass schemas.compile`,
   typebox: CHECKED_WITHOUT_BACKEND,
+  codec: 'pass it to createPolicyCache(store, { codec }) of "@alexify/kerberos/caching"',
+  cacheKeyPrefix: 'pass it to createPolicyCache(store, { keyPrefix }) of "@alexify/kerberos/caching"',
+  cacheRetry:
+    'pass it as `retry` to createPolicyCache(store, { retry }), or to createCacheReader(store, retry) for a resolver, of "@alexify/kerberos/caching"',
 };
 
 const describeUnknown = (key, allowed) => {
@@ -93,22 +97,12 @@ const readFunction = (options, name) => {
   return value;
 };
 
-const CACHE_RETRY_OPTIONS = ['attempts', 'delayMs', 'jitter', 'timeoutMs', 'breaker'];
-
-/** `extra` names the keys that only one of the two readers of `cacheRetry` knows. */
-const readCacheRetry = (options, extra = []) => {
-  const { cacheRetry } = options;
-  if (isAbsent(cacheRetry)) return null;
-  return readRecord(cacheRetry, [...CACHE_RETRY_OPTIONS, ...extra], 'cacheRetry option');
-};
-
 module.exports = {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
   isAbsent,
   isRecord,
   readBoolean,
-  readCacheRetry,
   readChoice,
   readDuration,
   readFunction,

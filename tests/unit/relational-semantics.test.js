@@ -1,9 +1,12 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
-const { Effect, Kerberos, createSafeExprCodec, deserializePolicy, serializePolicy } = require('../../src/index.js');
+const { Effect, Kerberos } = require('../../src/index.js');
 
 const jsepModule = require('jsep');
+const { createPolicyCache } = require('../../caching.js');
+const { createSafeExprCodec, deserializePolicy, serializePolicy } = require('../../codec.js');
+const { planner } = require('../../planning.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -159,7 +162,8 @@ const expensePolicy = {
 
 const user = { id: 'u1', roles: ['USER'] };
 
-const buildEngine = (codec, options = {}) => new Kerberos([deserializePolicy(expensePolicy, codec)], [], options);
+const buildEngine = (codec, options = {}) =>
+  new Kerberos([deserializePolicy(expensePolicy, codec)], [], { planner, ...options });
 
 describe('relational semantics through the engine', () => {
   it('should deny (fail-closed) when an attribute arrives with the wrong type', async () => {
@@ -222,10 +226,17 @@ describe('relational semantics through the engine', () => {
       resource: { id: 'e1', kind: 'expense', attr: { amount: '500' } },
     };
 
-    const lenient = new Kerberos([], [], { cache, codec: { jsep, relational: 'js' } });
+    const lenient = new Kerberos([], [], {
+      planner,
+      cache: createPolicyCache(cache, { codec: createSafeExprCodec({ jsep, relational: 'js' }) }),
+    });
     assert.strictEqual(await lenient.isAllowed(args), true);
 
-    const strict = new Kerberos([], [], { cache, codec: { jsep }, onError: 'deny' });
+    const strict = new Kerberos([], [], {
+      planner,
+      cache: createPolicyCache(cache, { codec: createSafeExprCodec({ jsep }) }),
+      onError: 'deny',
+    });
     assert.strictEqual(await strict.isAllowed(args), false);
   });
 });

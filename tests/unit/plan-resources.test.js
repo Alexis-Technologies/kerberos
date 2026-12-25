@@ -2,19 +2,14 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 const { Keyv } = require('keyv');
 
-const {
-  Effect,
-  Kerberos,
-  PlanKind,
-  createSafeExprCodec,
-  deserializePolicy,
-  expandRelationOperands,
-  serializePolicy,
-} = require('../../src/index.js');
+const { Effect, Kerberos } = require('../../src/index.js');
 
 const jsepModule = require('jsep');
 const { createTelemetry } = require('../../telemetry.js');
 const { createLogger } = require('../../logging.js');
+const { createPolicyCache } = require('../../caching.js');
+const { createSafeExprCodec, deserializePolicy, serializePolicy } = require('../../codec.js');
+const { PlanKind, expandRelationOperands, planner } = require('../../planning.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -40,7 +35,7 @@ const planOf = async (kerberos, overrides = {}) => {
 describe('planResources', () => {
   describe('resource layer', () => {
     it('should return ALWAYS_DENIED when no policy exists at all', async () => {
-      const kerberos = new Kerberos([], []);
+      const kerberos = new Kerberos([], [], { planner });
       const plan = await planOf(kerberos);
       assert.deepStrictEqual(plan.filter, { kind: DENIED });
       assert.strictEqual(plan.resourceKind, 'document');
@@ -61,6 +56,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: ALLOWED });
     });
@@ -84,6 +80,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
 
       const plan = await planOf(kerberos);
@@ -118,6 +115,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos);
       assert.deepStrictEqual(plan.filter.condition, {
@@ -150,6 +148,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: DENIED });
       assert.deepStrictEqual((await planOf(kerberos, { action: 'list' })).filter, { kind: ALLOWED });
@@ -174,6 +173,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos);
       assert.strictEqual(plan.filter.kind, CONDITIONAL);
@@ -203,6 +203,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: ALLOWED });
     });
@@ -220,6 +221,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: DENIED });
     });
@@ -248,6 +250,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
       // deny wins where classified; resource allows otherwise:
       // OR(AND(FALSE, ...), AND(NOT(FALSE), NOT(classified), TRUE)) → not(classified)
@@ -280,6 +283,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: ALLOWED });
     });
@@ -312,6 +316,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       // Allowlisted action → allowed; unlisted action → implicit deny even
       // though the resource policy would allow it.
@@ -338,6 +343,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos);
       assert.deepStrictEqual(plan.filter.condition, {
@@ -361,6 +367,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       const both = { id: 'u1', roles: ['USER', 'AUDITOR'] };
       // AUDITOR does not allowlist 'view', but USER does — holding both roles
@@ -383,7 +390,7 @@ describe('planResources', () => {
       const parent = {
         rolePolicy: { role: 'READER', version: 'default', rules: [{ resource: 'document', allowActions: ['view'] }] },
       };
-      const kerberos = new Kerberos([openDocumentPolicy, child, parent], []);
+      const kerberos = new Kerberos([openDocumentPolicy, child, parent], [], { planner });
       const editor = { id: 'u1', roles: ['EDITOR'] };
 
       assert.deepStrictEqual((await planOf(kerberos, { principal: editor })).filter, { kind: ALLOWED });
@@ -412,6 +419,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos, { principal: { id: 'u1', roles: ['EDITOR'] } });
       assert.deepStrictEqual(plan.filter, { kind: DENIED });
@@ -439,6 +447,7 @@ describe('planResources', () => {
           openDocumentPolicy,
         ],
         [],
+        { planner },
       );
       // A allows view, B allows edit: together neither is left.
       const principal = { id: 'u1', roles: ['A'] };
@@ -469,6 +478,7 @@ describe('planResources', () => {
             ],
           }),
         ],
+        { planner },
       );
 
       const plan = await planOf(kerberos);
@@ -493,7 +503,7 @@ describe('planResources', () => {
           },
         ],
         [{ name: 'doc_roles', definitions: [{ name: 'VIEWER', relation: 'viewer' }] }],
-        { relations: { check: async () => true } },
+        { planner, relations: { check: async () => true } },
       );
       const plan = await planOf(kerberos);
       assert.deepStrictEqual(plan.filter.condition, {
@@ -514,6 +524,7 @@ describe('planResources', () => {
           },
         ],
         [{ name: 'doc_roles', definitions: [{ name: 'VIEWER', relation: 'viewer' }] }],
+        { planner },
       );
       const plan = await planOf(kerberos, { includeMeta: true });
       assert.deepStrictEqual(plan.filter, { kind: DENIED });
@@ -540,7 +551,7 @@ describe('planResources', () => {
           },
         ],
         [{ name: 'doc_roles', definitions: [{ name: 'VIEWER', relation: 'viewer' }] }],
-        { relations: { check: async () => true } },
+        { planner, relations: { check: async () => true } },
       );
       const plan = await kerberos.planResources({
         principal: user,
@@ -566,7 +577,7 @@ describe('planResources', () => {
       assert.deepStrictEqual(empty.filter, { kind: DENIED });
 
       // Plans without a condition pass through unchanged.
-      const denied = await planOf(new Kerberos([], []), {});
+      const denied = await planOf(new Kerberos([], [], { planner }), {});
       assert.strictEqual(await expandRelationOperands(denied, async () => []), denied);
       await assert.rejects(expandRelationOperands(plan, null), {
         code: 'ALX_ERR_INVALID_ARGUMENT',
@@ -608,6 +619,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       const base = await planOf(kerberos, { includeMeta: true });
       assert.deepStrictEqual(base.filter, { kind: ALLOWED });
@@ -633,6 +645,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       assert.deepStrictEqual((await planOf(kerberos)).filter, { kind: DENIED });
       const versioned = await planOf(kerberos, { resource: { kind: 'document', policyVersion: 'v2' } });
@@ -669,7 +682,10 @@ describe('planResources', () => {
         ),
       );
 
-      const kerberos = new Kerberos([], [], { cache: keyv, codec: { jsep } });
+      const kerberos = new Kerberos([], [], {
+        planner,
+        cache: createPolicyCache(keyv, { codec: createSafeExprCodec({ jsep }) }),
+      });
       const plan = await planOf(kerberos, { includeMeta: true });
       assert.deepStrictEqual(plan.filter.condition, {
         expression: { operator: 'eq', operands: [{ variable: 'request.resource.attr.ownerId' }, { value: 'u1' }] },
@@ -700,6 +716,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos, { actions: ['view', 'edit'] });
       assert.deepStrictEqual(plan.actions, ['view', 'edit']);
@@ -715,7 +732,7 @@ describe('planResources', () => {
   });
 
   describe('argument validation', () => {
-    const kerberos = new Kerberos([], []);
+    const kerberos = new Kerberos([], [], { planner });
 
     it('should require exactly one of action / actions', async () => {
       await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), {
@@ -744,6 +761,24 @@ describe('planResources', () => {
     });
   });
 
+  describe('without a planner', () => {
+    it('should reject whatever onError says, and run nothing', async () => {
+      const seen = [];
+      const hooks = { beforeRequest: () => seen.push('beforeRequest') };
+      const engine = new Kerberos([], [], { onError: 'deny', hooks });
+      engine.on('request:start', () => seen.push('request:start'));
+      const refusal = { name: 'KerberosConfigError', code: 'ALX_ERR_INVALID_OPTION', message: /kerberos\/planning/ };
+      await assert.rejects(engine.planResources({ principal: user, resource: docKind, action: 'view' }), refusal);
+      assert.deepEqual(seen, []);
+    });
+
+    it('should refuse anything that is not the planner', () => {
+      for (const wrong of [true, {}, { plan() {} }, () => {}]) {
+        assert.throws(() => new Kerberos([], [], { planner: wrong }), { code: 'ALX_ERR_INVALID_OPTION' });
+      }
+    });
+  });
+
   describe('error semantics and observability', () => {
     const badPolicy = () =>
       dynamicPolicy({
@@ -763,7 +798,7 @@ describe('planResources', () => {
     const badResource = { kind: 'document', attr: { obj: null } };
 
     it('should propagate evaluation errors by default (onError: throw)', async () => {
-      const kerberos = new Kerberos([badPolicy()], []);
+      const kerberos = new Kerberos([badPolicy()], [], { planner });
       await assert.rejects(planOf(kerberos, { resource: badResource }), {
         code: 'ALX_ERR_EXPR_TYPE',
         name: 'KerberosExprError',
@@ -771,7 +806,7 @@ describe('planResources', () => {
     });
 
     it('should fail closed with onError: deny', async () => {
-      const kerberos = new Kerberos([badPolicy()], [], { onError: 'deny' });
+      const kerberos = new Kerberos([badPolicy()], [], { planner, onError: 'deny' });
       const plan = await planOf(kerberos, { resource: badResource, reqId: 'req-9' });
       assert.deepStrictEqual(plan.filter, { kind: DENIED });
       assert.strictEqual(plan.reqId, 'req-9');
@@ -781,7 +816,7 @@ describe('planResources', () => {
     });
 
     it('should always rethrow validation errors even with onError: deny', async () => {
-      const kerberos = new Kerberos([], [], { onError: 'deny' });
+      const kerberos = new Kerberos([], [], { planner, onError: 'deny' });
       await assert.rejects(kerberos.planResources({ principal: user, resource: docKind }), {
         code: 'ALX_ERR_VALIDATION',
         name: 'KerberosValidationError',
@@ -807,6 +842,7 @@ describe('planResources', () => {
           }),
         ],
         [],
+        { planner },
       );
       const attr = {};
       attr.loop = attr; // circular — JSON.stringify would throw
@@ -828,7 +864,7 @@ describe('planResources', () => {
         debug: (entry) => entries.push(entry),
         error: (entry) => entries.push(entry),
       };
-      const kerberos = new Kerberos([], [], { logger: createLogger(logger) });
+      const kerberos = new Kerberos([], [], { planner, logger: createLogger(logger) });
       await planOf(kerberos, { reqId: 'req-1' });
       const events = entries.map((entry) => entry.event);
       assert.ok(events.includes('PlanResources.start'));
@@ -893,7 +929,7 @@ describe('planResources', () => {
           },
         ],
         [{ name: 'doc_roles', definitions: [{ name: 'VIEWER', relation: 'viewer' }] }],
-        { telemetry: createTelemetry(telemetry), relations: { check: async () => true } },
+        { planner, telemetry: createTelemetry(telemetry), relations: { check: async () => true } },
       );
       const plan = await planOf(kerberos);
       assert.strictEqual(plan.filter.kind, CONDITIONAL);
@@ -942,6 +978,7 @@ describe('planResources', () => {
           },
         ],
         [],
+        { planner },
       );
       const plan = await planOf(kerberos, { principal: { id: 'u1', roles: ['USER', 'AUDITOR'] }, includeMeta: true });
       assert.strictEqual(plan.meta.filterDebug, '(gt request.resource.attr.qty 5)');
@@ -957,7 +994,7 @@ describe('planResources', () => {
     });
 
     it('should omit meta without includeMeta', async () => {
-      const kerberos = new Kerberos([], []);
+      const kerberos = new Kerberos([], [], { planner });
       assert.strictEqual((await planOf(kerberos)).meta, undefined);
     });
   });

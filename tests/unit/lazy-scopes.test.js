@@ -2,6 +2,7 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createPolicyCache } = require('../../caching.js');
 
 // The decision walk evaluates a scope only when a bucket reaches it for an
 // action: once a more specific scope decides, the less specific ones are
@@ -60,7 +61,8 @@ const policies = ({ baseCondition, acmeCondition } = {}) => {
 // Always-miss cache: forces the async driver with the same policies.
 const drivers = {
   sync: (docs) => new Kerberos(docs, [], { onError: 'deny' }),
-  async: (docs) => new Kerberos(docs, [], { onError: 'deny', cache: { get: async () => undefined } }),
+  async: (docs) =>
+    new Kerberos(docs, [], { onError: 'deny', cache: createPolicyCache({ get: async () => undefined }) }),
 };
 
 const srcs = (result) => result.outputs.map((entry) => entry.src);

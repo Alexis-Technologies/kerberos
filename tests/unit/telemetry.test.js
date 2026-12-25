@@ -13,6 +13,8 @@ const { AsyncHooksContextManager } = require('@opentelemetry/context-async-hooks
 const { Kerberos, Effect } = require('../../src/index.js');
 const { createLogger } = require('../../logging.js');
 const { createTelemetry } = require('../../telemetry.js');
+const { createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 // Global context manager so startActiveSpan propagation works; global api
 // providers back the `{ api }` mode tests. Instance-mode tests use per-test
@@ -235,7 +237,10 @@ describe('Telemetry', () => {
           return undefined;
         },
       };
-      const kerberos = new Kerberos(policies, [], { telemetry: createTelemetry({ tracer }), cache });
+      const kerberos = new Kerberos(policies, [], {
+        telemetry: createTelemetry({ tracer }),
+        cache: createPolicyCache(cache),
+      });
 
       await tracer.startActiveSpan('outer', async (outer) => {
         await kerberos.isAllowed({ principal, action: 'delete', resource: { id: 'r1', kind: 'unknown' } });
@@ -439,7 +444,7 @@ describe('Telemetry writer-level contract', () => {
         },
       ],
     ]);
-    const kerberos = new Kerberos([], [], { cache: store, telemetry: createTelemetry({ meter }) });
+    const kerberos = new Kerberos([], [], { cache: createPolicyCache(store), telemetry: createTelemetry({ meter }) });
 
     assert.equal(
       await kerberos.isAllowed({ principal, action: 'view', resource: { id: 'doc1', kind: 'document' } }),
@@ -564,6 +569,7 @@ describe('Telemetry wave-2 observability', () => {
   it('should mark spans of enriched requests with kerberos.request.enriched', async () => {
     const { exporter, tracer } = createTraceSetup();
     const kerberos = new Kerberos(policies, [], {
+      planner,
       telemetry: createTelemetry({ tracer }),
       hooks: { beforeRequest: (ctx) => ({ ...ctx.args }) },
     });

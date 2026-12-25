@@ -2,20 +2,15 @@ const { describe, it, beforeEach } = require('node:test');
 const { strict: assert } = require('node:assert');
 const { Keyv } = require('keyv');
 
-const {
-  Effect,
-  Kerberos,
-  createSafeExprCodec,
-  serializePolicy,
-  deserializePolicy,
-  KerberosExprError,
-} = require('../../src/index.js');
+const { Effect, Kerberos, KerberosExprError } = require('../../src/index.js');
 
 // ---------------------------------------------------------------------------
 // Shared jsep instance — configured once with all plugins for the test suite.
 // In production code this is the caller's responsibility (analogous to ajv).
 // ---------------------------------------------------------------------------
 const jsepModule = require('jsep');
+const { createPolicyCache } = require('../../caching.js');
+const { createSafeExprCodec, deserializePolicy, serializePolicy } = require('../../codec.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -85,7 +80,9 @@ describe('Caching / Storing policies', () => {
     beforeEach(async () => {
       // No in-memory policies: everything must be resolved from the cache.
       // Pass codec.jsep so Kerberos uses the built-in AST evaluator.
-      kerberos = new Kerberos([], [], { cache: await buildCache(), codec: { jsep } });
+      kerberos = new Kerberos([], [], {
+        cache: createPolicyCache(await buildCache(), { codec: createSafeExprCodec({ jsep }) }),
+      });
     });
 
     it('should resolve a resource policy + derived roles from the cache', async () => {
@@ -142,7 +139,7 @@ describe('Caching / Storing policies', () => {
           return value;
         },
       };
-      const counting = new Kerberos([], [], { cache: store, codec: countingCodec });
+      const counting = new Kerberos([], [], { cache: createPolicyCache(store, { codec: countingCodec }) });
       const request = { principal: owner, action: 'view', resource: { id: 'r1', kind: 'report' } };
 
       assert.strictEqual(await counting.isAllowed(request), true);
@@ -186,7 +183,7 @@ describe('Caching / Storing policies', () => {
           return JSON.parse(value);
         },
       };
-      const counting = new Kerberos([], [], { cache: stringCache, codec: countingCodec });
+      const counting = new Kerberos([], [], { cache: createPolicyCache(stringCache, { codec: countingCodec }) });
       const request = { principal: owner, action: 'view', resource: { id: 'r1', kind: 'report' } };
 
       assert.strictEqual(await counting.isAllowed(request), true);
@@ -203,7 +200,9 @@ describe('Caching / Storing policies', () => {
           return backing.get(key);
         },
       };
-      const counted = new Kerberos([], [], { cache: countingCache, codec: { jsep } });
+      const counted = new Kerberos([], [], {
+        cache: createPolicyCache(countingCache, { codec: createSafeExprCodec({ jsep }) }),
+      });
 
       const resources = Array.from({ length: 20 }, (_, i) => ({
         resource: { ...openDoc, id: `doc${i}` },
@@ -272,7 +271,7 @@ describe('Caching / Storing policies', () => {
       // createSafeExprCodec returns an object with deserialize — Kerberos treats it
       // as codec.deserialize (custom path), which produces the same result.
       const fullCodec = createSafeExprCodec({ jsep });
-      const kerberos = new Kerberos([], [], { cache: await buildCache(), codec: fullCodec });
+      const kerberos = new Kerberos([], [], { cache: createPolicyCache(await buildCache(), { codec: fullCodec }) });
       assert.strictEqual(await kerberos.isAllowed({ principal: owner, action: 'view', resource: openDoc }), true);
     });
   });
@@ -343,7 +342,9 @@ describe('Caching / Storing policies', () => {
 
       const keyv = new Keyv();
       await keyv.set('resource:expense:default:', serializePolicy(policy, { jsep }));
-      const kerberos = new Kerberos([], [], { cache: keyv, codec: { jsep } });
+      const kerberos = new Kerberos([], [], {
+        cache: createPolicyCache(keyv, { codec: createSafeExprCodec({ jsep }) }),
+      });
 
       const resource = { id: 'e1', kind: 'expense', attr: { createdAt: recentCreatedAt, status: 'OPEN' } };
       assert.strictEqual(await kerberos.isAllowed({ principal: owner, action: 'delete', resource }), true);
@@ -441,7 +442,7 @@ describe('Caching / Storing policies', () => {
           rules: [{ actions: ['view'], effect: Effect.Allow, roles: ['USER'] }],
         },
       };
-      const kerberos = new Kerberos([inMemory], [], { cache: keyv });
+      const kerberos = new Kerberos([inMemory], [], { cache: createPolicyCache(keyv) });
       assert.strictEqual(await kerberos.isAllowed({ principal: owner, action: 'view', resource: openDoc }), true);
     });
 
@@ -457,7 +458,7 @@ describe('Caching / Storing policies', () => {
       };
       const keyv = new Keyv();
       await keyv.set('resource:plain:default:', policy);
-      const kerberos = new Kerberos([], [], { cache: keyv }); // no codec
+      const kerberos = new Kerberos([], [], { cache: createPolicyCache(keyv) }); // no codec
       const resource = { id: 'p1', kind: 'plain', attr: {} };
       assert.strictEqual(await kerberos.isAllowed({ principal: owner, action: 'read', resource }), true);
     });

@@ -14,6 +14,7 @@ const { RolePolicy, Variables } = require('../../index.js');
 const { RelationResolver, RelationSchema, parseTuple } = require('../../relations.js');
 const { KerberosTest, KerberosTests, PrincipalMock, PrincipalsMock, ResourceMock } = require('../../tests.js');
 const { args, policies } = require('../fixtures/shapes.js');
+const { planner } = require('../../planning.js');
 
 const CLASSES = {
   resourcePolicy: ResourcePolicy,
@@ -66,9 +67,9 @@ describe('the shape of policies', () => {
 describe('the shape of request arguments', () => {
   const rules = [{ actions: ['*'], effect: Effect.Allow, roles: ['*'] }];
   const policy = { resourcePolicy: { resource: 'doc', version: 'default', rules } };
-  const kerberos = new Kerberos([policy], []);
+  const kerberos = new Kerberos([policy], [], { planner });
   // `deny` must not turn a malformed request into a decision.
-  const denying = new Kerberos([policy], [], { onError: 'deny' });
+  const denying = new Kerberos([policy], [], { planner, onError: 'deny' });
   for (const [method, { valid, malformed }] of Object.entries(args)) {
     for (const [name, value] of Object.entries(valid)) {
       it(`should accept ${method} with ${name}`, async () => {

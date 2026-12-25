@@ -1,6 +1,5 @@
 const { createLimiter } = require('./async.js');
 const { readEngineOptions } = require('./engine-options.js');
-const { CachedDocuments } = require('./engine/cached-documents.js');
 const { Evaluator } = require('./engine/evaluator.js');
 const { EngineObserver } = require('./engine/observer.js');
 const { parseDerivedRoles, parsePolicy } = require('./engine/parsing.js');
@@ -15,10 +14,11 @@ const {
   responseEntry,
 } = require('./engine/results.js');
 const { getScopeSearchChain, normalizeScope } = require('./engine/scopes.js');
-const { KerberosValidationError } = require('./errors.js');
+const { KerberosConfigError, KerberosValidationError } = require('./errors.js');
 const { createRun, enrichRun, finishRun } = require('./lifecycle.js');
 const { isAbsent } = require('./options.js');
-const { PlanKind, countLeaves, toDebugString, toFilter } = require('./planning/nodes.js');
+const { connectDocuments } = require('./parts.js');
+const { PlanKind } = require('./planning/plan-kind.js');
 const {
   assertCheckResourcesArgs,
   assertIsAllowedArgs,
@@ -30,10 +30,7 @@ const {
 const { generateCallId, getChannel, getNow } = require('./runtime/node.js');
 const { ALL_ACTIONS, Effect } = require('./tokens.js');
 
-// Loaded on first use: many engines never plan a query, and cold start pays for
-// every module.
-let planner = null;
-const loadPlanner = () => (planner ??= require('./planning/planner.js'));
+const NO_PLANNER = 'planResources() needs the planner option — pass planner from "@alexify/kerberos/planning"';
 
 const ASSERTIONS = {
   IsAllowed: assertIsAllowedArgs,
@@ -144,6 +141,8 @@ class Kerberos {
 
   #onError;
 
+  #planner;
+
   #relationRoles;
 
   #store;
@@ -157,11 +156,12 @@ class Kerberos {
     this.#getCallId = settings.getCallId;
     this.#maxConcurrency = settings.maxConcurrency;
     this.#onError = settings.onError;
+    this.#planner = settings.planner;
 
     const kindLabel = (kind) => this.#store.kindLabel(kind);
     this.#observer = new EngineObserver(settings, { getChannel, kindLabel, now: getNow });
     this.#tracesForAudit = settings.auditIncludeMeta && this.#observer.isLogging;
-    const documents = new CachedDocuments(settings, this.#observer, getNow);
+    const documents = connectDocuments(settings.cache, { observer: this.#observer, now: getNow });
     this.#store = new PolicyStore({ policies, derivedRoles, documents });
     this.#relationRoles = new RelationRoles(settings, this.#observer);
     this.#evaluator = new Evaluator(this.#store, this.#relationRoles, settings);
@@ -257,6 +257,9 @@ class Kerberos {
   }
 
   planResources(args) {
+    // Whatever `onError` says: an answer of ALWAYS_DENIED would hide that
+    // nothing was planned.
+    if (this.#planner === null) return Promise.reject(new KerberosConfigError(NO_PLANNER));
     const run = this.#createRun('PlanResources', args);
     const { callId } = run;
     const evaluate = async (otel) => {
@@ -274,14 +277,15 @@ class Kerberos {
       const { principalChain, scopes } = sources;
       const hasRelations = this.#relationRoles.enabled;
       const plan = { principal, resource, actions, principalChain, scopes, hasRelations, trace };
-      const { node } = loadPlanner().buildResourcePlan(plan);
-      const condition = toFilter(node);
-      const counts = countLeaves(node);
+      const { condition, counts, debug } = this.#planner.plan(plan, includeMeta === true);
       this.#observer.planned(run, otel, { principal, resource, actions, reqId, filterKind: condition.kind, counts });
       const response = planResponse({ callId, reqId, resource, action, actions, condition });
       if (includeMeta) {
-        const filterDebug = toDebugString(node);
-        response.meta = { filterDebug, matchedScopes: matchedScopes(principal.roles, sources), resolution: trace };
+        response.meta = {
+          filterDebug: debug,
+          matchedScopes: matchedScopes(principal.roles, sources),
+          resolution: trace,
+        };
       }
       return response;
     };

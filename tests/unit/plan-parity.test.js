@@ -1,9 +1,11 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
-const { Effect, Kerberos, createSafeExprCodec, deserializePolicy } = require('../../src/index.js');
+const { Effect, Kerberos } = require('../../src/index.js');
 
 const jsepModule = require('jsep');
+const { createSafeExprCodec, deserializePolicy } = require('../../codec.js');
+const { planner } = require('../../planning.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
@@ -257,7 +259,7 @@ for (const ownerId of ['u1', 'u2']) {
   }
 }
 
-const kerberos = new Kerberos(policies, derivedRoles);
+const kerberos = new Kerberos(policies, derivedRoles, { planner });
 
 const assertParity = async (principal, action, planArgs, rows) => {
   const plan = await kerberos.planResources(planArgs);

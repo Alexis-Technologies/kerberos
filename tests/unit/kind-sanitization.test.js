@@ -2,6 +2,7 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
 const { Effect, Kerberos } = require('../../src/index.js');
+const { planner } = require('../../planning.js');
 
 // Cerbos compares resource KIND names after `namer.SanitizedResource`, on both
 // sides of the comparison. Every expectation here was verified against a live
@@ -115,7 +116,7 @@ describe('resource kinds are matched the way Cerbos sanitizes them', () => {
   });
 
   describe('query plans use the same matching', () => {
-    const kerberos = new Kerberos([principalPolicy]);
+    const kerberos = new Kerberos([principalPolicy], [], { planner });
 
     it('should plan the principal rule for a kind reached through sanitization', async () => {
       const plan = await kerberos.planResources({ principal: ryan, action: 'touch', resource: { kind: 'gla:b' } });

@@ -9,6 +9,7 @@ const { KerberosRelationsError } = require('../../src/errors.js');
 const jsepModule = require('jsep');
 const { createLogger } = require('../../logging.js');
 const { createTelemetry } = require('../../telemetry.js');
+const { createCacheReader } = require('../../caching.js');
 const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 
@@ -726,7 +727,7 @@ describe('RelationResolver', () => {
           { subject: 'user:dana', caveat: { name: 'valid_ip', context: { allowed_ips: ['10.0.0.1'] } } },
         ],
       });
-      const relations = buildResolver({ cache });
+      const relations = buildResolver({ cache: createCacheReader(cache) });
 
       assert.equal(
         await relations.check({ resource: 'document:cached', permission: 'view', subject: 'user:carl' }),
@@ -755,7 +756,7 @@ describe('RelationResolver', () => {
 
     it('should parse JSON string documents', async () => {
       const cache = buildCache({ 'rel:document:jsonic:viewer': '["user:carl"]' });
-      const relations = buildResolver({ cache });
+      const relations = buildResolver({ cache: createCacheReader(cache) });
       assert.equal(
         await relations.check({ resource: 'document:jsonic', permission: 'view', subject: 'user:carl' }),
         true,
@@ -764,7 +765,7 @@ describe('RelationResolver', () => {
 
     it('should never read the cache for keys the static index resolves', async () => {
       const cache = buildCache({});
-      const relations = buildResolver({ cache });
+      const relations = buildResolver({ cache: createCacheReader(cache) });
 
       assert.equal(
         await relations.check({ resource: 'document:readme', relation: 'owner', subject: 'user:olga' }),
@@ -783,7 +784,7 @@ describe('RelationResolver', () => {
         'rel:document:partial:viewer': ['user:ok', 'garbage-without-type'],
       });
       const relations = buildResolver({
-        cache,
+        cache: createCacheReader(cache),
         logger: createLogger({ debug() {}, error: (entry) => errors.push(entry) }),
       });
 
@@ -801,12 +802,14 @@ describe('RelationResolver', () => {
 
     it('should propagate transient cache failures as KerberosCacheError', async () => {
       const relations = buildResolver({
-        cache: {
-          async get() {
-            throw new Error('ECONNRESET');
+        cache: createCacheReader(
+          {
+            async get() {
+              throw new Error('ECONNRESET');
+            },
           },
-        },
-        cacheRetry: { attempts: 1 },
+          { attempts: 1 },
+        ),
       });
 
       await assert.rejects(
@@ -829,7 +832,7 @@ describe('RelationResolver', () => {
           return key === 'rel:document:flaky:viewer' ? ['user:carl'] : undefined;
         },
       };
-      const relations = buildResolver({ cache, cacheRetry: { attempts: 1 } });
+      const relations = buildResolver({ cache: createCacheReader(cache, { attempts: 1 }) });
       const memo = new Map();
 
       await assert.rejects(
@@ -845,7 +848,7 @@ describe('RelationResolver', () => {
 
     it('should share document reads through the memo across list names', async () => {
       const cache = buildCache({ 'rel:document:shared:viewer': ['user:carl'] });
-      const relations = buildResolver({ cache });
+      const relations = buildResolver({ cache: createCacheReader(cache) });
 
       const granted = await relations.list({
         resource: 'document:shared',
@@ -1087,7 +1090,7 @@ describe('RelationResolver', () => {
     });
 
     it('should require the reverse-index contract when a cache is configured', async () => {
-      const cached = buildResolver({ cache: { async get() {} } });
+      const cached = buildResolver({ cache: createCacheReader({ async get() {} }) });
       await assert.rejects(
         () => cached.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
         { code: 'ALX_ERR_REVERSE_INDEX', name: 'KerberosRelationsError', message: /reverseIndex: true/ },
@@ -1100,11 +1103,11 @@ describe('RelationResolver', () => {
         'rel:document:cached:viewer': ['user:carl'],
       };
       const relationsWithReverse = buildResolver({
-        cache: {
+        cache: createCacheReader({
           async get(key) {
             return docs[key];
           },
-        },
+        }),
         reverseIndex: true,
       });
 
@@ -1422,7 +1425,7 @@ describe('Kerberos relations integration', () => {
           return undefined;
         },
       };
-      const relations = new RelationResolver({ schema: buildSchemaShape(), cache });
+      const relations = new RelationResolver({ schema: buildSchemaShape(), cache: createCacheReader(cache) });
       const kerberos = new Kerberos([documentPolicy], [relationDerivedRoles], { relations });
 
       const response = await kerberos.checkResources({
@@ -1461,7 +1464,7 @@ describe('Kerberos relations integration', () => {
           return undefined;
         },
       };
-      const relations = new RelationResolver({ schema: jsonSchema, cache, codec });
+      const relations = new RelationResolver({ schema: jsonSchema, cache: createCacheReader(cache), codec });
       const kerberos = new Kerberos([documentPolicy], [relationDerivedRoles], { relations });
 
       assert.equal(
@@ -1605,12 +1608,12 @@ describe('RelationResolver telemetry', () => {
     const fake = buildFakeTelemetry();
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
-      cache: {
+      cache: createCacheReader({
         async get(key) {
           if (key === 'rel:document:cached:viewer') return ['user:carl'];
           return undefined;
         },
-      },
+      }),
       telemetry: createTelemetry(fake.telemetry),
     });
 
@@ -1703,15 +1706,17 @@ describe('RelationResolver parallel error propagation', () => {
     // error surfaces instead of silently reading as "not granted".
     const relations = new RelationResolver({
       schema: buildSchemaShape(),
-      cache: {
-        async get(key) {
-          if (key === 'rel:rev:user:eve') return [{ resource: 'document:d1', relation: 'viewer' }];
-          if (key === 'rel:document:d1:viewer') return ['user:eve'];
-          if (key === 'rel:document:d1:editor') throw new Error('ECONNRESET');
-          return undefined;
+      cache: createCacheReader(
+        {
+          async get(key) {
+            if (key === 'rel:rev:user:eve') return [{ resource: 'document:d1', relation: 'viewer' }];
+            if (key === 'rel:document:d1:viewer') return ['user:eve'];
+            if (key === 'rel:document:d1:editor') throw new Error('ECONNRESET');
+            return undefined;
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { attempts: 1 },
+      ),
       reverseIndex: true,
     });
 
@@ -1910,13 +1915,13 @@ describe('RelationResolver code-review regressions', () => {
     it('should reject instead of granting read_only when the editor document is corrupt', async () => {
       const relations = new RelationResolver({
         schema: buildSchemaShape(),
-        cache: {
+        cache: createCacheReader({
           async get(key) {
             if (key === 'rel:document:d1:viewer') return ['user:eve'];
             if (key === 'rel:document:d1:editor') return { corrupt: true };
             return undefined;
           },
-        },
+        }),
       });
 
       // eve IS an editor whose document is corrupt — silently treating it as
@@ -1963,12 +1968,12 @@ describe('RelationResolver code-review regressions', () => {
     it('should reject on corrupt reverse documents instead of narrowing the reverse index', async () => {
       const relations = new RelationResolver({
         schema: buildSchemaShape(),
-        cache: {
+        cache: createCacheReader({
           async get(key) {
             if (key === 'rel:rev:user:sara') return { corrupt: true };
             return undefined;
           },
-        },
+        }),
         reverseIndex: true,
       });
 
@@ -2409,7 +2414,9 @@ describe('RelationResolver — sharing unfinished subproblems', () => {
         'group:k2#member@group:k3#member',
         'group:k3#member@user:u',
       ],
-      cache: { get: (key) => new Promise((resolve) => setTimeout(() => resolve(docs[key]), delayed[key] ?? 0)) },
+      cache: createCacheReader({
+        get: (key) => new Promise((resolve) => setTimeout(() => resolve(docs[key]), delayed[key] ?? 0)),
+      }),
       maxDepth: 7,
     });
 

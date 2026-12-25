@@ -32,6 +32,26 @@
       "types": "./cerbos.d.ts",
       "default": "./cerbos.js"
     },
+    "./planning": {
+      "types": "./planning.d.ts",
+      "default": "./planning.js"
+    },
+    "./caching": {
+      "types": "./caching.d.ts",
+      "default": "./caching.js"
+    },
+    "./codec": {
+      "types": "./codec.d.ts",
+      "default": "./codec.js"
+    },
+    "./telemetry": {
+      "types": "./telemetry.d.ts",
+      "default": "./telemetry.js"
+    },
+    "./logging": {
+      "types": "./logging.d.ts",
+      "default": "./logging.js"
+    },
     "./schemas": {
       "types": "./schemas.d.ts",
       "default": "./schemas.js"
@@ -52,7 +72,7 @@
     "test:coverage": "c8 --all --include 'src/**' --check-coverage --lines 95 --statements 95 --branches 90 --functions 95 --reporter text --reporter lcov node --test tests/unit/*.test.js",
     "test:runtime": "node --test tests/runtime/*.test.js",
     "test:types": "tsd",
-    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts schemas.d.ts && tsc -p tests/consumer",
+    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts schemas.d.ts planning.d.ts caching.d.ts codec.d.ts telemetry.d.ts logging.d.ts && tsc -p tests/consumer",
     "test:conformance": "node --test conformance/*.test.js",
     "bench": "node bench/bench.js",
     "bench:coldstart": "node bench/coldstart.js",
@@ -170,6 +190,16 @@
     "cerbos.d.ts",
     "loader.js",
     "loader.d.ts",
+    "planning.js",
+    "planning.d.ts",
+    "caching.js",
+    "caching.d.ts",
+    "codec.js",
+    "codec.d.ts",
+    "telemetry.js",
+    "telemetry.d.ts",
+    "logging.js",
+    "logging.d.ts",
     "schemas.js",
     "schemas.d.ts",
     "bin/",

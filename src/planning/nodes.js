@@ -26,6 +26,7 @@
  */
 
 const { KerberosValidationError } = require('../errors.js');
+const { PlanKind } = require('./plan-kind.js');
 
 /**
  * Builds a prototype-less dispatch table (same rationale as the codec's
@@ -34,13 +35,6 @@ const { KerberosValidationError } = require('../errors.js');
  * modules.
  */
 const createDispatch = (entries) => Object.assign(Object.create(null), entries);
-
-// Runtime enum (typed as `enum PlanKind` in index.d.ts, like `Effect`).
-const PlanKind = Object.freeze({
-  AlwaysAllowed: 'KIND_ALWAYS_ALLOWED',
-  AlwaysDenied: 'KIND_ALWAYS_DENIED',
-  Conditional: 'KIND_CONDITIONAL',
-});
 
 const TRUE = Object.freeze({ t: 'const', v: true });
 const FALSE = Object.freeze({ t: 'const', v: false });
@@ -236,7 +230,6 @@ const countLeaves = (node) => {
 
 module.exports = {
   FALSE,
-  PlanKind,
   TRUE,
   andNode,
   constNode,

@@ -7,7 +7,8 @@
 const { createRequire } = require('node:module');
 const path = require('node:path');
 
-const { Kerberos, createSafeExprCodec } = require('../index.js');
+const { createSafeExprCodec } = require('../caching/codec.js');
+const { Kerberos } = require('../index.js');
 const { promises: loader } = require('../loader/index.js');
 const { UsageError } = require('./usage-error.js');
 

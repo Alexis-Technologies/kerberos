@@ -22,7 +22,8 @@ const { promisify } = require('node:util');
 const jsep = require('jsep');
 
 const { importCerbosPolicies } = require('../cerbos.js');
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
 
 const run = promisify(execFile);
 const codec = createSafeExprCodec({ jsep });

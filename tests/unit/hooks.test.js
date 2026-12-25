@@ -5,6 +5,8 @@ const { Kerberos, Effect, KerberosHookError, KerberosValidationError } = require
 const { RelationResolver } = require('../../relations.js');
 const { ENGINE_HOOKS, RESOLVER_HOOKS, createHookRunner } = require('../../src/hooks.js');
 const { createLogger } = require('../../logging.js');
+const { createCacheReader, createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 const policies = [
   {
@@ -52,7 +54,7 @@ const recorder = (overrides = {}) => {
 };
 
 const engine = (hooks, options = {}) => {
-  return new Kerberos(policies, [], { hooks, getCallId: () => 'call-hooks', ...options });
+  return new Kerberos(policies, [], { planner, hooks, getCallId: () => 'call-hooks', ...options });
 };
 
 const withPatchedWarn = async (callback) => {
@@ -480,7 +482,7 @@ describe('engine hooks — error contract', () => {
 
   it('should behave the same with per-resource hooks over the async driver (cache configured)', async () => {
     const { hooks, names } = recorder();
-    const kerberos = engine(hooks, { cache: { async get() {} }, cacheRetry: { attempts: 1 } });
+    const kerberos = engine(hooks, { cache: createPolicyCache({ async get() {} }, { retry: { attempts: 1 } }) });
     const response = await kerberos.checkResources({
       principal,
       resources: [
@@ -608,12 +610,14 @@ describe('RelationResolver hooks', () => {
       schema,
       tuples,
       hooks,
-      cache: {
-        async get() {
-          throw new Error('cache down');
+      cache: createCacheReader(
+        {
+          async get() {
+            throw new Error('cache down');
+          },
         },
-      },
-      cacheRetry: { attempts: 1 },
+        { attempts: 1 },
+      ),
     });
     const warnings = await withPatchedWarn(async () => {
       for (let i = 0; i < 2; i++) {

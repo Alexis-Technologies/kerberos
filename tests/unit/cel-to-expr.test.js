@@ -5,10 +5,10 @@ const jsep = require('jsep');
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
 
-const { createSafeExprCodec } = require('../../index.js');
 const { celToExpr } = require('../../src/cerbos/translate.js');
 const { parseGoDuration } = require('../../src/cerbos/translate.js');
 const { KerberosImportError } = require('../../src/cerbos/errors.js');
+const { createSafeExprCodec } = require('../../codec.js');
 
 const codec = createSafeExprCodec({ jsep });
 

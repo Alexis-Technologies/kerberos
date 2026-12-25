@@ -12,9 +12,12 @@ const pino = pinoSkip ? null : require('pino');
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('../mocks/index.js');
 const { Effect, Kerberos } = require('../../src/index.js');
 const { createLogger } = require('../../logging.js');
+const { createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 const createKerberosWithLogger = (logger, options = {}) => {
   return new Kerberos([expensePolicy], [commonRolesPolicy], {
+    planner,
     logger: logger === false ? false : createLogger(logger),
     getCallId: () => 'call-123',
     ...options,
@@ -478,8 +481,7 @@ describe('Kerberos logger support', () => {
       };
       const kerberos = new Kerberos([], [], {
         logger: createLogger(logger),
-        cache: deadCache,
-        cacheRetry: { attempts: 1 },
+        cache: createPolicyCache(deadCache, { retry: { attempts: 1 } }),
         onError: 'deny',
       });
 

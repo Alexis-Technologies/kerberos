@@ -1,16 +1,15 @@
 import type {
-  CacheLike,
   Conditions,
   ConditionsSchema,
   KerberosAbortSignal,
-  KerberosCacheRetry,
   KerberosHookCall,
-  KerberosLogger,
-  KerberosTelemetryOptions,
+  KerberosLoggerPart,
+  KerberosTelemetryPart,
   PolicyCodec,
   RequestPrincipal,
   RequestResource,
 } from './index.js';
+import type { KerberosCacheReader } from './caching.js';
 
 /** Which public resolver method a hook or event belongs to. */
 export type RelationRequestKind = 'check' | 'list' | 'lookupSubjects' | 'lookupResources';
@@ -207,20 +206,22 @@ export type RelationResolverOptions = {
   schema: RelationSchemaShape | RelationSchema;
   /** Static tuples — indexed in both directions at construction (zero IO). */
   tuples?: RelationTuple[];
-  /** Dynamic tuples: read-only fallback keyed `rel:<type>:<id>:<relation>`. */
-  cache?: CacheLike;
-  /** Retry/backoff/timeout policy (same shape as the engine's `cacheRetry`, minus `onExhausted` — relation reads never degrade to a miss, since "not found" would widen access in exclusion positions). */
-  cacheRetry?: Omit<KerberosCacheRetry, 'onExhausted'> | null;
+  /**
+   * Tuples that live in a store, under `rel:<type>:<id>:<relation>`:
+   * `createCacheReader(store)` of `@alexify/kerberos/caching`.
+   */
+  cache?: KerberosCacheReader | null;
   /** Compiles `{ $expr }` caveat conditions (eval-free). */
   codec?: PolicyCodec;
-  logger?: KerberosLogger | boolean;
+  /** `createLogger(logger)` of `@alexify/kerberos/logging`; `false` silences the console warnings too. */
+  logger?: KerberosLoggerPart | false | null;
   /**
-   * OpenTelemetry delegation (same shapes as the Kerberos option): one span
+   * `createTelemetry({ api })` of `@alexify/kerberos/telemetry`: one span
    * per public call plus `kerberos.relations.checks` and
    * `kerberos.cache.requests` (kind `relation`) metrics. Guarded — telemetry
    * can never affect resolution.
    */
-  telemetry?: KerberosTelemetryOptions | null;
+  telemetry?: KerberosTelemetryPart | null;
   /** Subject type used when mapping a Kerberos principal (default 'user'). */
   subjectType?: string;
   mapPrincipal?: (principal: RequestPrincipal) => string;
@@ -274,7 +275,7 @@ export type RelationCallOptions = {
   memo?: Map<string, unknown> | null;
   /** Correlation id stamped on the call's telemetry span as `kerberos.call_id` — the engine passes its kerberosCallId through the relations seam automatically. */
   callId?: string | null;
-  /** Passed by the engine; this resolver does not need it, its reads are bounded by `cacheRetry`. */
+  /** Passed by the engine; this resolver does not need it, its reads are bounded by the `retry` of the cache. */
   signal?: KerberosAbortSignal;
 };
 

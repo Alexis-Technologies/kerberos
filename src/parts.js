@@ -66,8 +66,26 @@ const readObservers = (options) => ({
   telemetry: readPart(options, 'telemetry', KINDS.telemetry, TELEMETRY_ADVICE),
 });
 
+// An engine without a cache: every lookup is a hit or a miss in memory.
+const NO_DOCUMENTS = Object.freeze({ enabled: false });
+
+const NO_READER = Object.freeze({ enabled: false });
+
 const connectLogger = (logger) => (logger === null ? SILENT_LOGGER : logger.connect());
 
 const connectTelemetry = (telemetry, host) => (telemetry === null ? SILENT_TELEMETRY : telemetry.connect(host));
 
-module.exports = { KINDS, SILENT_TELEMETRY, connectLogger, connectTelemetry, readObservers, readPart };
+const connectDocuments = (cache, host) => (cache === null ? NO_DOCUMENTS : cache.connect(host));
+
+const connectReader = (cache, host) => (cache === null ? NO_READER : cache.connect(host));
+
+module.exports = {
+  KINDS,
+  SILENT_TELEMETRY,
+  connectDocuments,
+  connectLogger,
+  connectReader,
+  connectTelemetry,
+  readObservers,
+  readPart,
+};

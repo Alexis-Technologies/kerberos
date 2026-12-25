@@ -2,6 +2,8 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
 const { Effect, Kerberos } = require('../../src/index.js');
+const { createPolicyCache } = require('../../caching.js');
+const { planner } = require('../../planning.js');
 
 /**
  * Resource-policy conflict resolution: deny overrides allow WITHIN a principal
@@ -21,7 +23,7 @@ const RULES = [
 const engine = (rules, { derivedRoles = [], ...options } = {}) => {
   const resourcePolicy = { version: 'default', resource: 'ticket', rules };
   if (derivedRoles.length) resourcePolicy.importDerivedRoles = derivedRoles.map((set) => set.name);
-  return new Kerberos([{ resourcePolicy }], derivedRoles, options);
+  return new Kerberos([{ resourcePolicy }], derivedRoles, { planner, ...options });
 };
 
 const decide = async (kerberos, roles, action = 'close', attr = {}) => {
@@ -181,7 +183,7 @@ describe('resource policy conflict resolution', () => {
 
     for (const [label, options] of [
       ['sync driver', {}],
-      ['async driver', { cache: alwaysMiss }],
+      ['async driver', { cache: createPolicyCache(alwaysMiss) }],
     ]) {
       it(`should allow across roles and deny within a role: ${label}`, async () => {
         const kerberos = engine(RULES, options);
@@ -324,7 +326,9 @@ describe('resource policy conflict resolution', () => {
 
     it('should agree between the sync and async drivers', async () => {
       const inMemory = new Kerberos([openReport, reader, writer], []);
-      const cached = new Kerberos([openReport, reader, writer], [], { cache: { get: async () => undefined } });
+      const cached = new Kerberos([openReport, reader, writer], [], {
+        cache: createPolicyCache({ get: async () => undefined }),
+      });
       assert.deepEqual(
         await decideReport(inMemory, ['READER', 'WRITER']),
         await decideReport(cached, ['READER', 'WRITER']),

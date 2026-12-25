@@ -1,7 +1,8 @@
-const { createCacheReader } = require('../caching/cache.js');
-const { createSafeExprCodec } = require('../caching/codec.js');
 const { messageOf } = require('../error-tools.js');
-const { KerberosCodecError } = require('../errors.js');
+const { KerberosCodecError, KerberosConfigError } = require('../errors.js');
+const { isAbsent, readChoice, readRecord } = require('../options.js');
+const { KINDS } = require('../parts.js');
+const { assertStore, openReader, readRetry } = require('./reader.js');
 
 const MAX_STRING_DOCUMENTS = 256;
 const MAX_LAST_VALID = 1000;
@@ -12,12 +13,18 @@ const setBounded = (map, limit, key, value) => {
   map.set(key, value);
 };
 
-const createDeserialize = (codec) => {
-  if (codec === null) return (value) => value;
-  const { deserialize } = codec;
-  if (typeof deserialize === 'function') return (value) => codec.deserialize(value);
-  const safeCodec = createSafeExprCodec(codec);
-  return (value) => safeCodec.deserialize(value);
+const readCodec = ({ codec }) => {
+  if (isAbsent(codec)) return null;
+  if (typeof codec.deserialize === 'function') return codec;
+  throw new KerberosConfigError(
+    'Invalid codec option — pass createSafeExprCodec({ jsep }) from "@alexify/kerberos/codec", or an object with deserialize()',
+  );
+};
+
+const readKeyPrefix = ({ keyPrefix }) => {
+  if (isAbsent(keyPrefix)) return '';
+  if (typeof keyPrefix === 'string') return keyPrefix;
+  throw new KerberosConfigError('Invalid keyPrefix option — expected a string');
 };
 
 /**
@@ -29,7 +36,7 @@ const createDeserialize = (codec) => {
 class CachedDocuments {
   #reader;
 
-  #deserialize;
+  #codec;
 
   #keyPrefix;
 
@@ -49,18 +56,18 @@ class CachedDocuments {
   // cache key → the last instance built from it, only with 'last-valid'.
   #lastValid = new Map();
 
-  constructor(settings, observer, now) {
+  constructor(store, settings, { observer, now }) {
     const onBreakerChange = (state) => observer.breakerChanged(state);
-    this.#reader = createCacheReader(settings.cache, settings.cacheRetry, { now, onBreakerChange });
-    this.#deserialize = createDeserialize(settings.codec);
-    this.#keyPrefix = settings.cacheKeyPrefix;
-    this.#onExhausted = settings.cacheOnExhausted;
+    this.#reader = openReader(store, settings.retry, { now, onBreakerChange });
+    this.#codec = settings.codec;
+    this.#keyPrefix = settings.keyPrefix;
+    this.#onExhausted = settings.onExhausted;
     this.#onCorrupt = settings.onCorruptPolicy;
     this.#observer = observer;
   }
 
   get enabled() {
-    return this.#reader.enabled;
+    return true;
   }
 
   /** The instance `build` makes of the document under the key, or `null` when there is none. */
@@ -101,7 +108,7 @@ class CachedDocuments {
 
   #build(key, value, build) {
     try {
-      const built = build(this.#deserialize(value));
+      const built = build(this.#codec === null ? value : this.#codec.deserialize(value));
       this.#observer.cacheRead(key, 'hit');
       if (typeof value === 'object') this.#objects.set(value, { key, built });
       else setBounded(this.#strings, MAX_STRING_DOCUMENTS, key, { raw: value, built });
@@ -128,4 +135,21 @@ class CachedDocuments {
   }
 }
 
-module.exports = { CachedDocuments };
+/**
+ * The `cache` part of an engine: policies and derived roles in a store, with
+ * everything that says how to read them.
+ */
+const createPolicyCache = (store, options = {}) => {
+  assertStore(store);
+  readRecord(options, ['codec', 'keyPrefix', 'retry', 'onCorruptPolicy'], 'policy cache options');
+  const settings = {
+    codec: readCodec(options),
+    keyPrefix: readKeyPrefix(options),
+    retry: readRetry(options.retry, ['onExhausted']),
+    onExhausted: readChoice(options.retry ?? {}, 'onExhausted', ['throw', 'miss']),
+    onCorruptPolicy: readChoice(options, 'onCorruptPolicy', ['throw', 'last-valid', 'miss']),
+  };
+  return { kind: KINDS.cache, connect: (host) => new CachedDocuments(store, settings, host) };
+};
+
+module.exports = { createPolicyCache };

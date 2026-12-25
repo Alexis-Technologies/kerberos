@@ -7,11 +7,12 @@ const jsep = require('jsep');
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 jsep.addUnaryOp('typeof');
 
-const { createSafeExprCodec, KerberosExprError } = require('../../index.js');
+const { KerberosExprError } = require('../../index.js');
 const { parseYamlDocuments } = require('../../src/cerbos/yaml.js');
 const { celToExpr } = require('../../src/cerbos/translate.js');
 const { KerberosImportError } = require('../../src/cerbos/errors.js');
 const { RelationResolver } = require('../../relations.js');
+const { createSafeExprCodec } = require('../../codec.js');
 
 // Deterministic fuzzing: a seeded PRNG mutates known-good inputs and feeds
 // the results to the security-sensitive surfaces. The properties asserted are

@@ -416,42 +416,6 @@ export type KerberosPolicy<S extends KerberosSchema = AnySchema> =
   | RolePolicy<S>
   | RolePolicyRootSchema<S>;
 export type KerberosDerivedRoles<S extends KerberosSchema = AnySchema> = DerivedRoles<S> | DerivedRolesSchema<S>;
-export type KerberosAuditLogEntry = {
-  callId?: string;
-  reqId?: string;
-  timestamp: string;
-  reqKind: string;
-  principalId: string;
-  principalScope?: string;
-  principalPolicyVersion?: string;
-  resourceKind: string;
-  resourceId: string;
-  resourceScope?: string;
-  resourcePolicyVersion?: string;
-  action: string;
-  effect: Effect | boolean | string;
-  outputs: unknown[];
-  meta?: {
-    actions: Record<string, {
-      matchedPolicy?: string;
-      matchedRule?: string;
-      matchedScope?: string;
-      reason?: KerberosDecisionReason;
-      /** Error class name for `'evaluation-error'` fail-closed denials. */
-      errorName?: string;
-      /** The `ALX_ERR_*` code of that error — what alerts should match. */
-      errorCode?: string;
-    }>;
-    /**
-     * Every active imported derived role. Relation-backed roles are listed
-     * only when a rule of the requested actions references them (only those
-     * are resolved).
-     */
-    effectiveDerivedRoles: string[];
-    resolution?: KerberosResolutionTraceEntry[];
-  } | Record<string, unknown>;
-};
-
 /**
  * Decision-trace reason recorded for denied actions when `includeMeta` is set:
  * - `'policy-miss'` — no policy source produced a decision at all;
@@ -503,129 +467,26 @@ export type KerberosResolutionTraceEntry =
     }
   | KerberosRelationsTraceEntry
   | KerberosDerivedRolesTraceEntry;
-export type KerberosMethodLogEntry = {
-  event: string;
-  reqKind: string;
-  callId?: string;
-  reqId?: string;
-  duration?: number;
-  errorName?: string;
-  errorCode?: string;
-  errorMessage?: string;
-  stack?: string;
-};
-export type KerberosConsoleLogger = {
-  group?(label?: string): void;
-  log?(message?: unknown, ...args: unknown[]): void;
-  table?(tabularData?: unknown, properties?: ReadonlyArray<string>): void;
-  debug?(message?: unknown, ...args: unknown[]): void;
-  error?(message?: unknown, ...args: unknown[]): void;
-  groupEnd?(): void;
-};
-export type KerberosStructuredLogger = {
-  child?(bindings: Record<string, unknown>): KerberosStructuredLogger;
-  info?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-  debug?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-  error?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-};
-export type KerberosLogger = KerberosConsoleLogger | KerberosStructuredLogger;
-
 /**
- * Minimal cache contract. Any caching solution that exposes a `get(key)` method
- * (keyv, cacheable, cache-manager, ...) is accepted. Storage, TTL and multi-host
- * invalidation (CacheSync via qified) are delegated entirely to the cache;
- * Kerberos only ever reads dynamic policies via `get`.
+ * Parts of the engine that live in subpaths, so that a bundle without them stays
+ * small. Each is an opaque value made by its subpath and passed as the option of
+ * the same name; one value may serve several engines and resolvers.
  */
-export type CacheLike = {
-  get(key: string): unknown | Promise<unknown>;
-};
+export type KerberosPart<Kind extends string> = { readonly kind: `kerberos:${Kind}` };
+/** `planner` of `@alexify/kerberos/planning`. */
+export type KerberosPlanner = KerberosPart<'planner'>;
+/** `createPolicyCache()` of `@alexify/kerberos/caching`. */
+export type KerberosPolicyCache = KerberosPart<'cache'>;
+/** `createLogger()` of `@alexify/kerberos/logging`. */
+export type KerberosLoggerPart = KerberosPart<'logger'>;
+/** `createTelemetry()` of `@alexify/kerberos/telemetry`. */
+export type KerberosTelemetryPart = KerberosPart<'telemetry'>;
 
-/**
- * Minimal structural OpenTelemetry contracts. Kerberos never depends on
- * `@opentelemetry/api` (not even as a peer dependency) — following the same
- * delegating philosophy as `logger` and `cache`, the consumer passes either
- * the api module or pre-created tracer/meter instances.
- */
-export type KerberosSpan = {
-  setAttribute?(key: string, value: unknown): unknown;
-  addEvent?(name: string, attributes?: Record<string, unknown>): unknown;
-  recordException?(error: unknown): void;
-  setStatus?(status: { code: number; message?: string }): unknown;
-  end(): void;
-};
-export type KerberosTracer = {
-  startSpan?(name: string, options?: unknown): KerberosSpan;
-  startActiveSpan?<T>(name: string, options: unknown, fn: (span: KerberosSpan) => T): T;
-};
-export type KerberosCounter = { add(value: number, attributes?: Record<string, unknown>): void };
-export type KerberosHistogram = { record(value: number, attributes?: Record<string, unknown>): void };
-export type KerberosMeter = {
-  createCounter(name: string, options?: unknown): KerberosCounter;
-  createHistogram(name: string, options?: unknown): KerberosHistogram;
-};
-export type KerberosTelemetryApi = {
-  trace?: { getTracer(name: string, version?: string): KerberosTracer };
-  metrics?: { getMeter(name: string, version?: string): KerberosMeter };
-};
-
-/**
- * OpenTelemetry integration options.
- *
- * Two usage modes (controlled by which fields you supply):
- *
- * 1. `{ api }` — pass the `@opentelemetry/api` module itself; Kerberos derives
- *    its own tracer and meter with the correct instrumentation scope
- *    (`@alexify/kerberos`). Preferred.
- * 2. `{ tracer, meter }` — pre-created instances (either may be omitted for
- *    tracer-only / meter-only setups).
- *
- * `includeIdentity` (default `true`) controls whether `kerberos.principal.id`
- * and `kerberos.resource.id` are recorded on spans/events — set to `false`
- * when traces are exported to backends where identity data is unwanted.
- */
-export type KerberosTelemetryOptions = {
-  api?: KerberosTelemetryApi;
-  tracer?: KerberosTracer;
-  meter?: KerberosMeter;
-  includeIdentity?: boolean;
-};
-
-/**
- * Pluggable codec used to (de)serialize dynamic policy documents stored in a
- * remote cache.
- *
- * Three usage modes (controlled by which fields you supply):
- *
- * 1. `{ jsep }` — pass a pre-configured jsep instance; Kerberos uses the
- *    built-in AST allowlist interpreter (no `eval` / `new Function`).
- * 2. `{ deserialize }` — fully custom deserialization function.
- * 3. Omit `codec` entirely — cached values are passed to policy constructors
- *    as-is (no `{ $expr }` transformation; assume plain JSON).
- */
+/** An expression as it is stored; nothing else may stand beside `$expr`. */
 export type PolicyExprDescriptor = { $expr: string };
-export type PolicyCodec = {
-  /** Pre-configured jsep callable (with plugins already registered). */
-  jsep?: (expr: string) => unknown;
-  serialize?(policyShape: unknown): unknown;
-  deserialize?(jsonSafe: unknown): unknown;
-  compileExpr?(expr: string): (ctx: Record<string, unknown>) => unknown;
-  isExprDescriptor?(value: unknown): boolean;
-  /**
-   * Semantics of `<`, `<=`, `>`, `>=` inside `{ $expr }` conditions.
-   * `'strict'` (default) follows CEL: two numbers, two strings or two
-   * booleans compare, anything else throws `KerberosExprError` (the request
-   * then follows `onError`). `'js'` restores JavaScript coercion.
-   */
-  relational?: 'strict' | 'js';
-  /** Max distinct cached expression ASTs (FIFO eviction). Default 1000. */
-  maxCachedExprs?: number;
-  /** Max expression string length in characters. Default 4096. */
-  maxExprLength?: number;
-  /** Max AST nesting depth. Default 32. */
-  maxDepth?: number;
-  /** Max length of strings BUILT by expressions (repeat/padStart/padEnd). Default 1_000_000; Infinity disables. */
-  maxBuiltStringLength?: number;
-};
+
+/** What turns a stored document into one the policy classes take; `createSafeExprCodec` of `/codec` makes one. */
+export type PolicyCodec = { deserialize(document: unknown): unknown };
 
 /** What every error class of the package takes besides the message. */
 export interface KerberosErrorOptions<Code extends string = KerberosErrorCode> {
@@ -637,7 +498,7 @@ export interface KerberosErrorOptions<Code extends string = KerberosErrorCode> {
   details?: unknown;
 }
 
-/** One finding of a validation backend, in the `details` of the error it raised. */
+/** One finding about a wrong shape, in the `details` of the error. */
 export interface KerberosIssue {
   /** JSON pointer to the value, or `''` for the root. */
   path: string;
@@ -722,7 +583,7 @@ export class KerberosPolicyError extends Error {
   constructor(message: string, options?: KerberosErrorOptions<KerberosPolicyErrorCode>);
   name: 'KerberosPolicyError';
   readonly code: KerberosPolicyErrorCode;
-  /** `KerberosIssue[]` when a validation backend refused the document. */
+  /** `KerberosIssue[]` when the shape of the document is wrong. */
   readonly details: unknown;
 }
 
@@ -755,7 +616,7 @@ export class KerberosValidationError extends Error {
   constructor(message: string, options?: KerberosErrorOptions<KerberosValidationErrorCode>);
   name: 'KerberosValidationError';
   readonly code: KerberosValidationErrorCode;
-  /** `KerberosIssue[]` when a validation backend refused the arguments. */
+  /** `KerberosIssue[]` when the shape of the arguments is wrong. */
   readonly details: unknown;
 }
 
@@ -1005,67 +866,9 @@ export type KerberosEvents = {
   'cache:hit': (event: KerberosCacheEvent) => void;
   'cache:miss': (event: KerberosCacheEvent) => void;
   'cache:error': (event: KerberosCacheEvent) => void;
-  /** The circuit breaker of `cacheRetry.breaker` changed its state. */
+  /** The circuit breaker of the cache (`retry.breaker`) changed its state. */
   'cache:breaker': (event: KerberosCacheBreakerEvent) => void;
 };
-
-/**
- * Creates the built-in security-first policy codec.
- *
- * Requires a pre-configured `jsep` instance (analogous to how `ajv` is
- * passed to `new Kerberos(...)`). The caller is responsible for registering
- * any jsep plugins before passing the instance.
- *
- * ```ts
- * import jsep from 'jsep';
- * import jsepObject from '@jsep-plugin/object';
- * import jsepTernary from '@jsep-plugin/ternary';
- * import jsepNew from '@jsep-plugin/new';
- *
- * jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
- * jsep.addUnaryOp('typeof');
- *
- * const codec = createSafeExprCodec({ jsep });
- * const kerberos = new Kerberos([], [], { cache, codec: { jsep } });
- * ```
- */
-export function createSafeExprCodec(options: {
-  jsep: (expr: string) => unknown;
-  roots?: string[];
-  /**
-   * Semantics of `<`, `<=`, `>`, `>=`. `'strict'` (default) follows CEL:
-   * number/number, string/string and boolean/boolean compare, every other
-   * pairing throws `KerberosExprError` instead of coercing. `'js'` restores
-   * JavaScript coercion (`"500" < 1000` === true).
-   */
-  relational?: 'strict' | 'js';
-  /** Max distinct cached expression ASTs (FIFO eviction). Default 1000. */
-  maxCachedExprs?: number;
-  /** Max expression string length in characters. Default 4096. */
-  maxExprLength?: number;
-  /** Max AST nesting depth. Default 32. */
-  maxDepth?: number;
-  /** Max length of strings BUILT by expressions (repeat/padStart/padEnd). Default 1_000_000; Infinity disables. */
-  maxBuiltStringLength?: number;
-}): PolicyCodec & {
-  isExprDescriptor(value: unknown): boolean;
-  compileExpr(expr: string): (ctx: Record<string, unknown>) => unknown;
-  serialize(policyShape: unknown): unknown;
-  deserialize(jsonSafe: unknown): unknown;
-};
-
-/**
- * Serializes a policy/derived-roles shape into a JSON-safe document.
- * Throws `KerberosExprError` if any raw JS function is encountered.
- * Pass `{ jsep }` to also validate each `{ $expr }` string via full AST parse.
- */
-export function serializePolicy(shape: unknown, options?: { jsep?: (expr: string) => unknown }): unknown;
-
-/**
- * Deserializes a JSON-safe policy/derived-roles document using the provided codec.
- * Requires `codec.deserialize` (e.g. from `createSafeExprCodec({ jsep })`).
- */
-export function deserializePolicy(json: unknown, codec: PolicyCodec): unknown;
 
 /**
  * ReBAC delegation contract for the `relations` option. Any object with a
@@ -1086,49 +889,19 @@ export type KerberosRelationsResolver<S extends KerberosSchema = AnySchema> = {
   ): Set<string> | string[] | Promise<Set<string> | string[]>;
 };
 
-export type KerberosCacheRetry = {
-  /** Read attempts per key. Default 3; `attempts: 1` disables retrying. */
-  attempts?: number;
-  /** Base backoff delay between attempts (exponential, default 25ms); `delayMs: 0` restores immediate retries. */
-  delayMs?: number;
-  /** Full-jitter randomization of the backoff delay (default true). */
-  jitter?: boolean;
-  /** Bound on each read attempt; a hung `get` counts as a failed attempt. Default 1000 ms; `0` waits without a limit. */
-  timeoutMs?: number;
-  /**
-   * Circuit breaker, off by default. After `threshold` failed reads in a row
-   * (default 5) reads fail at once with `ALX_ERR_UNAVAILABLE` for `resetMs`
-   * (default 30000), then one trial read decides. `true` takes the defaults.
-   */
-  breaker?: boolean | { threshold?: number; resetMs?: number } | null;
-  /**
-   * What to do after the retry budget is exhausted: `'throw'` (default)
-   * surfaces `KerberosCacheError` per the `onError` semantics; `'miss'` counts
-   * the read as a cache miss so evaluation falls through to the remaining
-   * static sources (opt-in degraded mode — a cache outage no longer disables
-   * statically-resolvable decisions). Applies to the engine's policy reads
-   * only.
-   */
-  onExhausted?: 'throw' | 'miss';
-};
-
 export type KerberosOptions<S extends KerberosSchema = AnySchema> = {
-  logger?: KerberosLogger | boolean;
-  telemetry?: KerberosTelemetryOptions;
-  cache?: CacheLike;
-  /** Retry/backoff/timeout policy for cache.get failures. Default { attempts: 3, delayMs: 25, jitter: true, timeoutMs: 1000 }. */
-  cacheRetry?: KerberosCacheRetry | null;
-  /** Prefix prepended to every cache key (policies + derived roles) for per-tenant/per-environment namespacing on shared stores. */
-  cacheKeyPrefix?: string;
   /**
-   * What a cached policy or derived-roles document that cannot be read means.
-   * `'throw'` (default) raises `KerberosCodecError`, which follows `onError`.
-   * `'last-valid'` keeps the last version of the document this engine could
-   * build, as a Cerbos PDP does, and raises only when there is none. `'miss'`
-   * reads it as absent, which drops any DENY it held.
+   * The audit log and the diagnostics: `createLogger(pino())` of
+   * `@alexify/kerberos/logging`, or `createLogger()` for the console. `false`
+   * silences the console warnings about failing observers as well.
    */
-  onCorruptPolicy?: 'throw' | 'last-valid' | 'miss';
-  codec?: PolicyCodec;
+  logger?: KerberosLoggerPart | false | null;
+  /** Spans and metrics: `createTelemetry({ api })` of `@alexify/kerberos/telemetry`. */
+  telemetry?: KerberosTelemetryPart | null;
+  /** Policies that live in a store: `createPolicyCache(store)` of `@alexify/kerberos/caching`. */
+  cache?: KerberosPolicyCache | null;
+  /** What `planResources` needs: `planner` of `@alexify/kerberos/planning`. Without it the method rejects. */
+  planner?: KerberosPlanner | null;
   /** ReBAC resolver used for relation-backed derived roles. */
   relations?: KerberosRelationsResolver<S> | null;
   /**
@@ -1238,26 +1011,7 @@ export const DEFAULT_VERSION: 'default';
 /** The base (empty) scope every scope search chain ends with. */
 export const BASE_SCOPE: '';
 
-/**
- * Wraps a CacheLike into the internal read-only reader used by Kerberos
- * (retry loop + typed KerberosCacheError). Exposed for advanced composition.
- */
-export function createCacheReader(
-  cache: CacheLike | false | null | undefined,
-  retry?: KerberosCacheRetry | null,
-): { enabled: boolean; get(key: string): Promise<unknown> };
-
-/**
- * planResources filter outcome (Cerbos-compatible). Declared as a frozen const
- * object rather than a TypeScript `enum` so that the raw wire strings
- * (`'KIND_CONDITIONAL'`) — which is what a serialized plan actually carries —
- * are assignable to the `PlanKind` type. `PlanKind.Conditional` still works.
- */
-export declare const PlanKind: {
-  readonly AlwaysAllowed: 'KIND_ALWAYS_ALLOWED';
-  readonly AlwaysDenied: 'KIND_ALWAYS_DENIED';
-  readonly Conditional: 'KIND_CONDITIONAL';
-};
+/** What a plan filter is (Cerbos-compatible). The constants are `PlanKind` of the `/planning` subpath. */
 export type PlanKind = 'KIND_ALWAYS_ALLOWED' | 'KIND_ALWAYS_DENIED' | 'KIND_CONDITIONAL';
 
 /**
@@ -1326,37 +1080,7 @@ export type PlanResourcesResponse<S extends KerberosSchema = AnySchema> = {
   };
 };
 
-/**
- * Replaces every `relation` operand of a plan with
- * `in(request.resource.id, [ids])` via the supplied lookup (typically backed
- * by `RelationResolver.lookupResources` from `@alexify/kerberos/relations`),
- * then re-normalizes the filter. Returns a new response object.
- */
-export function expandRelationOperands<S extends KerberosSchema = AnySchema>(
-  planResponse: PlanResourcesResponse<S>,
-  lookup: (args: { name: string; relation: string }) => Promise<Iterable<string>> | Iterable<string>,
-): Promise<PlanResourcesResponse<S>>;
-
 /** One entry of a `checkResources` batch — the kind narrows its `actions`. */
-
-/** A query plan in the `@cerbos/core` SDK encoding (flattened operands) that the official Cerbos ORM adapters accept. */
-export type CerbosSdkQueryPlan = {
-  kind: PlanKind;
-  condition?: unknown;
-};
-
-/**
- * Converts a `planResources` response (or its `filter`) from the HTTP-API
- * operand encoding Kerberos emits into the flattened `@cerbos/core` SDK
- * encoding consumed by `@cerbos/orm-prisma` / `@cerbos/orm-drizzle`.
- * Kerberos-only operators are rejected: materialize `relation` operands with
- * `expandRelationOperands` first; `opaque` plans need post-filtering.
- */
-export declare function toCerbosQueryPlan(planOrFilter: {
-  filter?: unknown;
-  kind?: string;
-  condition?: unknown;
-}): CerbosSdkQueryPlan;
 export type CheckResourcesEntry<S extends KerberosSchema = AnySchema> = {
   [K in ResourceKindOf<S>]: { resource: RequestResource<S, K>; actions: ActionOf<S, K>[] };
 }[ResourceKindOf<S>];

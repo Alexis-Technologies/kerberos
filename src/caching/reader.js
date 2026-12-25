@@ -1,7 +1,8 @@
 const { withTimeout } = require('../async.js');
-const { createBreaker } = require('../breaker.js');
 const { KerberosCacheError, KerberosConfigError } = require('../errors.js');
 const { isAbsent, readBoolean, readDuration, readLimit, readRecord } = require('../options.js');
+const { KINDS } = require('../parts.js');
+const { createBreaker } = require('./breaker.js');
 
 const DEFAULT_ATTEMPTS = 3;
 // Retries back to back do not outlast a network blip and triple the load of a
@@ -12,9 +13,8 @@ const DEFAULT_TIMEOUT_MS = 1000;
 const DEFAULT_BREAKER_THRESHOLD = 5;
 const DEFAULT_BREAKER_RESET_MS = 30_000;
 
+const RETRY_OPTIONS = ['attempts', 'delayMs', 'jitter', 'timeoutMs', 'breaker'];
 const BREAKER_OPTIONS = ['threshold', 'resetMs'];
-
-const DISABLED_READER = Object.freeze({ enabled: false, get: async () => undefined });
 
 // A programming error of the cache adapter is not transient: a retry delays
 // the failure, and it says nothing about the health of the backend.
@@ -28,16 +28,34 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const readBreaker = ({ breaker }) => {
   if (isAbsent(breaker) || breaker === false) return null;
-  const options = readRecord(breaker === true ? {} : breaker, BREAKER_OPTIONS, 'cacheRetry.breaker option');
+  const options = readRecord(breaker === true ? {} : breaker, BREAKER_OPTIONS, 'retry.breaker option');
   return {
     threshold: readLimit(options, 'threshold', DEFAULT_BREAKER_THRESHOLD),
     resetMs: readDuration(options, 'resetMs', DEFAULT_BREAKER_RESET_MS),
   };
 };
 
+/** `extra` names the keys that only the caller of this function knows. */
+const readRetry = (retry, extra = []) => {
+  const options = isAbsent(retry) ? {} : readRecord(retry, [...RETRY_OPTIONS, ...extra], 'retry option');
+  return {
+    attempts: readLimit(options, 'attempts', DEFAULT_ATTEMPTS),
+    delayMs: readDuration(options, 'delayMs', DEFAULT_DELAY_MS),
+    jitter: readBoolean(options, 'jitter', true),
+    timeoutMs: readDuration(options, 'timeoutMs', DEFAULT_TIMEOUT_MS),
+    breaker: readBreaker(options),
+  };
+};
+
+const assertStore = (store) => {
+  // Reading a wrong backend as "no cache" would drop every stored DENY.
+  if (typeof store?.get === 'function') return;
+  throw new KerberosConfigError('Invalid cache store — expected an object with a get(key) method');
+};
+
 /**
- * Wraps any cache that exposes `get(key)` (keyv, cacheable, cache-manager, a
- * `Map`). Storage, TTL and invalidation belong to that cache; Kerberos only
+ * Reads any store that exposes `get(key)` (keyv, cacheable, cache-manager, a
+ * `Map`). Storage, TTL and invalidation belong to that store; Kerberos only
  * reads.
  *
  * - `get` is idempotent, so failed reads are retried (`attempts`, `delayMs`,
@@ -48,21 +66,10 @@ const readBreaker = ({ breaker }) => {
  *
  * What is left surfaces as a `KerberosCacheError`.
  *
- * @returns {{ enabled: boolean, get: (key: string) => unknown }} `get` answers at once when the cache does
+ * @returns {{ enabled: true, get: (key: string) => unknown }} `get` answers at once when the store does
  */
-const createCacheReader = (cache, retry, { now = Date.now, onBreakerChange = ignore } = {}) => {
-  if (isAbsent(cache) || cache === false) return DISABLED_READER;
-  // Reading a wrong backend as "no cache" would drop every stored DENY.
-  if (typeof cache.get !== 'function') {
-    throw new KerberosConfigError('Invalid cache option — expected an object with a get(key) method');
-  }
-
-  const options = retry ?? {};
-  const attempts = readLimit(options, 'attempts', DEFAULT_ATTEMPTS);
-  const delayMs = readDuration(options, 'delayMs', DEFAULT_DELAY_MS);
-  const jitter = readBoolean(options, 'jitter', true);
-  const timeoutMs = readDuration(options, 'timeoutMs', DEFAULT_TIMEOUT_MS);
-  const breaker = readBreaker(options);
+const openReader = (cache, settings, { now = Date.now, onBreakerChange = ignore } = {}) => {
+  const { attempts, delayMs, jitter, timeoutMs, breaker } = settings;
 
   const timedOut = () => new KerberosCacheError(`timed out after ${timeoutMs}ms`, { code: 'ALX_ERR_CACHE_TIMEOUT' });
 
@@ -124,4 +131,11 @@ const createCacheReader = (cache, retry, { now = Date.now, onBreakerChange = ign
   return { enabled: true, get };
 };
 
-module.exports = { createCacheReader };
+/** The `cache` part of a relation resolver: tuple documents in a store. */
+const createCacheReader = (store, retry) => {
+  assertStore(store);
+  const settings = readRetry(retry);
+  return { kind: KINDS.cacheReader, connect: (host) => openReader(store, settings, host) };
+};
+
+module.exports = { assertStore, createCacheReader, openReader, readRetry };

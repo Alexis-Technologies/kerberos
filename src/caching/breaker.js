@@ -1,4 +1,4 @@
-const { KerberosCacheError } = require('./errors.js');
+const { KerberosCacheError } = require('../errors.js');
 
 /**
  * Circuit breaker: after `threshold` failures in a row calls are refused at

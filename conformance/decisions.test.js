@@ -4,7 +4,7 @@ const { before, describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 const path = require('node:path');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
 const jsep = require('jsep');
 const jsepObject = require('@jsep-plugin/object');
 const jsepTernary = require('@jsep-plugin/ternary');
@@ -13,6 +13,7 @@ const jsepNew = require('@jsep-plugin/new');
 const { loadCorpus } = require('./lib/load.js');
 const { loadSuites } = require('./lib/suite.js');
 const pdp = require('./lib/pdp.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
 
 const POLICY_DIR = path.join(__dirname, 'policies');
 const SUITE_DIR = path.join(__dirname, 'suites');
