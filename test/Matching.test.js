@@ -118,3 +118,39 @@ describe('resource-kind sanitization', () => {
     });
   }
 });
+
+describe('matchesPattern against the RegExp it replaced', () => {
+  // The old implementation, with `**` crossing line breaks as gobwas/glob does.
+  // It backtracks, so it stays here, on short inputs, as the reference.
+  const escape = (text) => text.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^:]*');
+  const reference = (pattern) => new RegExp(`^${pattern.split('**').map(escape).join('[^]*')}$`);
+
+  // Deterministic, so a failure can be repeated.
+  const createRandom = (seed) => {
+    let state = seed;
+    return (limit) => {
+      state = (state * 1103515245 + 12345) % 2147483648;
+      return state % limit;
+    };
+  };
+
+  it('should agree on every random pattern and value', () => {
+    const random = createRandom(20261225);
+    const pick = (alphabet, length) => {
+      let text = '';
+      for (let i = random(length); i > 0; i--) text += alphabet[random(alphabet.length)];
+      return text;
+    };
+    let compared = 0;
+    for (let i = 0; i < 60000; i++) {
+      const pattern = pick('ab:.***', 9);
+      const value = pick('ab:.\n', 10);
+      if (!pattern.includes('*') || pattern === '*') continue;
+      compared++;
+      const expected = reference(pattern).test(value);
+      assert.equal(matchesPattern(pattern, value), expected, JSON.stringify({ pattern, value }));
+      assert.equal(compileMatcher([pattern]).matches(value), expected, JSON.stringify({ pattern, value }));
+    }
+    assert.ok(compared > 30000);
+  });
+});

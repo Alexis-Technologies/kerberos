@@ -1,0 +1,18 @@
+# Edges of the glob matcher: line breaks, runs of stars, and patterns with more
+# than one star, which a backtracking matcher answers in exponential time.
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: globedges
+  rules:
+    - actions: ['*']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+
+    - actions: ['admin:**', 'user:*', 'x***y']
+      effect: EFFECT_DENY
+      roles: ['*']
+
+    - actions: ['a*a*a*a*a*a*a*a*b', 'c**c**c**c**c**c**d']
+      effect: EFFECT_DENY
+      roles: ['*']

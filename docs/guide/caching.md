@@ -21,7 +21,7 @@ flowchart TD
     C -->|yes| GET["cache.get(key)<br/>retries per cacheRetry"]
     GET -->|"document"| DES["codec → constructor<br/>memoized per raw value"]
     DES -->|built| ADD
-    DES -->|corrupt| MORE
+    DES -->|corrupt| BAD(["KerberosCodecError<br/>(onCorruptPolicy)"])
     GET -->|empty| MORE
     GET -->|"retries exhausted"| FAIL(["KerberosCacheError"])
     ADD --> MORE{{"more scopes?"}}

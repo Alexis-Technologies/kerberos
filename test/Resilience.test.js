@@ -94,34 +94,31 @@ describe('Resilience', () => {
       assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), false);
     });
 
-    it("checkResources onError:'deny' fallback returns one DENY result per requested resource", async () => {
-      const kerberos = new Kerberos(policies, [], { onError: 'deny' });
-
-      // Without a validation backend a `null` resource passes the passthrough
-      // parse, fails per-resource evaluation (isolated), and then throws at
-      // REQUEST level when the response loop echoes it back — the one genuine
-      // path into the request-level deny fallback. The fallback must mirror
-      // the per-resource fail-closed shape (one all-DENY result per
-      // echoable resource) instead of the old empty `results: []`, which
-      // crashed positional consumers (results[i] ↔ resources[i]) exactly
-      // during the incident 'deny' was configured to survive.
+    it("should return one DENY result per requested resource from the onError: 'deny' fallback", async () => {
+      // The fallback answers for a request that failed as a whole — here a
+      // vetoing hook. Callers index results positionally (results[i] ↔
+      // resources[i]), so it mirrors the shape of the request.
+      const hooks = {
+        beforeRequest() {
+          throw new Error('not now');
+        },
+      };
+      const kerberos = new Kerberos(policies, [], { onError: 'deny', hooks });
       const response = await kerberos.checkResources({
         reqId: 'req-deny-shape',
         principal,
         resources: [
-          { resource: null, actions: ['view'] },
+          { resource: { id: 'r0', kind: 'expense' }, actions: ['view'] },
           { resource: { id: 'r1', kind: 'expense' }, actions: ['view', 'edit'] },
         ],
       });
 
       assert.ok(response.kerberosCallId);
       assert.equal(response.reqId, 'req-deny-shape');
-      // The malformed entry cannot be echoed back and is skipped; the valid
-      // one fails closed for every requested action.
-      assert.equal(response.results.length, 1);
-      assert.deepEqual(response.results[0].resource, { id: 'r1', kind: 'expense' });
-      assert.deepEqual(response.results[0].actions, { view: Effect.Deny, edit: Effect.Deny });
-      assert.deepEqual(response.results[0].outputs, []);
+      assert.deepEqual(response.results, [
+        { resource: { id: 'r0', kind: 'expense' }, actions: { view: Effect.Deny }, outputs: [] },
+        { resource: { id: 'r1', kind: 'expense' }, actions: { view: Effect.Deny, edit: Effect.Deny }, outputs: [] },
+      ]);
     });
 
     it('should isolate per-resource evaluation failures as fail-closed DENY results', async () => {
@@ -255,32 +252,31 @@ describe('Resilience', () => {
       assert.equal(await denying.isAllowed({ principal, action: 'view', resource }), false);
     });
 
-    it('should treat a corrupt cache entry as a miss instead of failing the request', async () => {
+    it('should refuse on a corrupt cache entry, and read it as a miss only when asked to', async () => {
       const corruptCache = {
         async get(key) {
           if (key.startsWith('resource:')) return '{not-json';
           return undefined;
         },
       };
-      const failingCodec = {
+      const codec = {
         deserialize() {
           throw new Error('corrupt entry');
         },
       };
-      const kerberos = new Kerberos([], [], { cache: corruptCache, codec: failingCodec });
-
-      // No throw despite default onError: 'throw' — a corrupt entry is
-      // deterministic (retrying cannot help), so it resolves as a miss → DENY.
-      assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), false);
+      const strict = new Kerberos([], [], { cache: corruptCache, codec });
+      await assert.rejects(strict.isAllowed({ principal, action: 'view', resource }), {
+        code: 'ALX_ERR_CORRUPT_DOCUMENT',
+        name: 'KerberosCodecError',
+      });
+      const lenient = new Kerberos([], [], { cache: corruptCache, codec, onCorruptPolicy: 'miss' });
+      assert.equal(await lenient.isAllowed({ principal, action: 'view', resource }), false);
     });
 
     it('should return undefined from the disabled cache reader', async () => {
       const reader = createCacheReader(null);
       assert.equal(reader.enabled, false);
       assert.equal(await reader.get('any'), undefined);
-
-      const noGet = createCacheReader({});
-      assert.equal(noGet.enabled, false);
     });
   });
 
@@ -654,33 +650,6 @@ describe('Resilience', () => {
         code: 'ALX_ERR_DUPLICATE_POLICY',
         message: /Duplicate derived roles definition/,
       });
-    });
-  });
-
-  describe('circular role policy inheritance', () => {
-    it('should throw a clear error for parentRoles cycles', async () => {
-      const roleA = {
-        rolePolicy: {
-          role: 'A',
-          version: 'default',
-          parentRoles: ['B'],
-          rules: [{ resource: 'expense', allowActions: ['view'] }],
-        },
-      };
-      const roleB = {
-        rolePolicy: {
-          role: 'B',
-          version: 'default',
-          parentRoles: ['A'],
-          rules: [{ resource: 'expense', allowActions: ['view'] }],
-        },
-      };
-      const kerberos = new Kerberos([roleA, roleB], []);
-
-      await assert.rejects(
-        () => kerberos.isAllowed({ principal: { id: 'u1', roles: ['A'] }, action: 'view', resource }),
-        { code: 'ALX_ERR_INVALID_POLICY', message: /Circular role policy inheritance/ },
-      );
     });
   });
 

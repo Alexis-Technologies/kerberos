@@ -233,14 +233,14 @@ export type RelationResolverOptions = ValidationOptions & {
    */
   maxResults?: number;
   /**
-   * What to do when a lookup result exceeds `maxResults`: `'ignore'` (default)
-   * returns the first `maxResults` entries silently (historical behavior);
-   * `'throw'` raises `KerberosRelationsError` instead — recommended whenever
-   * lookup results feed a query-plan filter, where a silently narrowed list
-   * would drop authorized rows. Truncation is always recorded on the call's
+   * What to do when a lookup result exceeds `maxResults`: `'throw'` (default)
+   * raises `KerberosRelationsError` (`ALX_ERR_RELATION_TRUNCATED`), `'ignore'`
+   * returns the first `maxResults` entries. A cut list must not feed a
+   * query-plan filter: it drops rows the subject may see, and under a DENY lets
+   * through rows it may not. Truncation is always recorded on the call's
    * telemetry span as `kerberos.result.truncated`.
    */
-  onTruncated?: 'ignore' | 'throw';
+  onTruncated?: 'throw' | 'ignore';
   /**
    * Caps the concurrent candidate-verification checks of `lookupResources`
    * (the fan-out that scales with tuple volume). Unbounded by default.

@@ -1,0 +1,12 @@
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: doc
+  importDerivedRoles: ['one', 'two']
+  rules:
+    - actions: ['*']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+    - actions: ['delete']
+      effect: EFFECT_DENY
+      derivedRoles: ['banned']

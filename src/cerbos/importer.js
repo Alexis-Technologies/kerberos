@@ -211,6 +211,7 @@ const TRANSLATORS = {
           );
           const condition = translateCondition(rule.condition, at);
           const output = translateOutput(rule.output, `${at}.output`);
+          if (!rule.roles && !rule.derivedRoles) unsupported('a rule without `roles` or `derivedRoles`', at);
           return {
             ...(rule.name && { name: rule.name }),
             actions: rule.actions,
@@ -294,12 +295,15 @@ const TRANSLATORS = {
   derivedRoles(body, where, drop) {
     assertKeys(body, new Set(['name', 'definitions', 'variables', 'constants']), where, drop);
     if (!Array.isArray(body.definitions)) unsupported('derivedRoles without a definitions list', where);
+    const names = new Set();
     return {
       name: body.name,
       ...shared(body, where),
       definitions: body.definitions.map((def, i) => {
         const at = `${where}.definitions[${i}]`;
         assertKeys(def, new Set(['name', 'parentRoles', 'condition']), at, drop);
+        if (names.has(def.name)) unsupported(`a second definition of \`${def.name}\``, at);
+        names.add(def.name);
         const condition = translateCondition(def.condition, at);
         return {
           name: def.name,

@@ -36,17 +36,18 @@ docker run --rm -v "$PWD/conformance/policies:/policies:ro" \
 
 ## Layout
 
-| Path                 | What it is                                                                                                                     |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `policies/*.yaml`    | The shared corpus, in Cerbos policy format (`apiVersion: api.cerbos.dev/v1`). Served verbatim to a real PDP.                   |
-| `suites/*_test.yaml` | Decision expectations, in Cerbos's [`TestSuite`](https://api.cerbos.dev/latest/cerbos/policy/v1/TestSuite.schema.json) format. |
-| `suites/*_plan.yaml` | Query-plan expectations, shaped after Cerbos's internal `QueryPlannerTestSuite` golden files.                                  |
-| `importer.test.js`   | Re-runs every suite against an engine built via the public `/cerbos` importer (real YAML parsing + CEL translation).           |
-| `lib/load.js`        | Maps Cerbos policy documents onto Kerberos policies (test-harness structural mapper, not the importer).                        |
-| `lib/suite.js`       | Expands suite fixtures into flat cases.                                                                                        |
-| `lib/canonical.js`   | Canonicalizes plan filters before comparison.                                                                                  |
-| `lib/pdp.js`         | Live-PDP HTTP client.                                                                                                          |
-| `DIVERGENCES.md`     | Where the two engines genuinely differ, and why.                                                                               |
+| Path                 | What it is                                                                                                                        |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `policies/*.yaml`    | The shared corpus, in Cerbos policy format (`apiVersion: api.cerbos.dev/v1`). Served verbatim to a real PDP.                      |
+| `suites/*_test.yaml` | Decision expectations, in Cerbos's [`TestSuite`](https://api.cerbos.dev/latest/cerbos/policy/v1/TestSuite.schema.json) format.    |
+| `suites/*_plan.yaml` | Query-plan expectations, shaped after Cerbos's internal `QueryPlannerTestSuite` golden files.                                     |
+| `invalid/*/`         | Policies both engines must refuse, one mistake per directory (`invalid.test.js`; set `CERBOS_IMAGE` to run `cerbos compile` too). |
+| `importer.test.js`   | Re-runs every suite against an engine built via the public `/cerbos` importer (real YAML parsing + CEL translation).              |
+| `lib/load.js`        | Maps Cerbos policy documents onto Kerberos policies (test-harness structural mapper, not the importer).                           |
+| `lib/suite.js`       | Expands suite fixtures into flat cases.                                                                                           |
+| `lib/canonical.js`   | Canonicalizes plan filters before comparison.                                                                                     |
+| `lib/pdp.js`         | Live-PDP HTTP client.                                                                                                             |
+| `DIVERGENCES.md`     | Where the two engines genuinely differ, and why.                                                                                  |
 
 ## The shared expression subset
 

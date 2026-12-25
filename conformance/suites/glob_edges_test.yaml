@@ -1,0 +1,53 @@
+---
+name: GlobEdgesConformance
+description: >-
+  A star matches a line break like any other character, a run of three stars
+  crosses segments, and many stars in one pattern stay cheap.
+
+principals:
+  anyone:
+    id: u1
+    roles: ['USER']
+
+resources:
+  thing:
+    id: g1
+    kind: globedges
+    attr: {}
+
+tests:
+  - name: stars and line breaks
+    input:
+      principals: [anyone]
+      resources: [thing]
+      actions: ['admin:x', "admin:x\ny", "user:x\ny", 'user:x:y', 'x:1:y', 'admins']
+    expected:
+      - principal: anyone
+        resource: thing
+        actions:
+          'admin:x': EFFECT_DENY
+          "admin:x\ny": EFFECT_DENY
+          "user:x\ny": EFFECT_DENY
+          'user:x:y': EFFECT_ALLOW
+          'x:1:y': EFFECT_DENY
+          'admins': EFFECT_ALLOW
+
+  - name: many stars
+    input:
+      principals: [anyone]
+      resources: [thing]
+      actions:
+        [
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab',
+          'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+          'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:d',
+        ]
+    expected:
+      - principal: anyone
+        resource: thing
+        actions:
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa': EFFECT_ALLOW
+          'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaab': EFFECT_DENY
+          'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc': EFFECT_ALLOW
+          'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc:d': EFFECT_DENY

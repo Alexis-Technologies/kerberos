@@ -7,8 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+These cases allowed an action, or let a row into a filter, where 4.3 had to
+refuse. Each was reproduced on 4.3.0, and those that exist in Cerbos were
+compared with a live 0.55.0 PDP.
+
+- **An `async` condition always held**, because a promise is truthy. It is
+  refused with `ALX_ERR_ASYNC_CONDITION`, as is a variable that is a promise.
+- **A misspelled rule was skipped.** Without a validation backend a DENY with
+  `effect: 'DENY'`, or with `role` instead of `roles`, never fired.
+- **A misspelled derived role was skipped**: an import that resolves nowhere, or
+  a name no imported set defines, dropped the DENY that used it.
+- **A corrupt cached policy was read as missing**, and the walk went on to the
+  parent scope. See `onCorruptPolicy`.
+- **A query plan used only the last of two definitions of one derived role**,
+  while a check used both. Two definitions are refused.
+- **`lookupResources` cut its result at `maxResults` without a word**, and a
+  lookup that returned no list was read as an empty one. Under a DENY, both let
+  forbidden rows into the filter.
+- **A `relations` resolver that rejected with `undefined`** was read as "not
+  granted".
+- **Unknown options were ignored**, so `{ onerror: 'deny' }` or a `cache`
+  without `get()` switched a protection off.
+- **`**` did not match a line break**, so `admin:**` missed `"admin:x\ny"`.
+- **A glob with many stars backtracked.** Five in one pattern took about ten
+  seconds on a 200-character action. Matching is linear now.
+- **The action `__proto__` was missing from the response** of
+  `checkResources`, where reading it gives a truthy object.
+- **`codec.maxBuiltStringLength` was not passed on** by the engine.
+
 ### Added
 
+- **`onCorruptPolicy`**: `'throw'` (default), `'last-valid'` or `'miss'`.
+- **`conformance/invalid/`**: policies that both Kerberos and Cerbos must refuse.
 - **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
   why the call failed, so callers no longer match message text. The codes are a
   union in the types (`KerberosErrorCode`) and a table in the documentation.
@@ -21,6 +53,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed (breaking)
 
+- **Malformed policies, options and arguments are refused** at construction or at
+  the call, with or without a validation backend. A `{ $expr }` that was not
+  compiled is one of them.
+- **A `{ $expr }` condition must be a boolean.** A truthy value of another type
+  throws `ALX_ERR_EXPR_TYPE`; a falsy one still means "not satisfied". Plain
+  functions keep JavaScript truthiness.
+- **`onTruncated` defaults to `'throw'`** in `RelationResolver`.
+- **Role policies that inherit from each other no longer throw.** Every policy of
+  the cycle applies, as in Cerbos.
+- **A failing `getCallId` no longer fails the request.** It gets a generated id.
 - **What user code throws is wrapped.** An exception of a condition or variable
   is the `cause` of a `KerberosPolicyError` (`ALX_ERR_CONDITION_FAILED`), and a
   failure of a custom `relations` resolver the `cause` of a

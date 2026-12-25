@@ -76,7 +76,7 @@ The planner works on the codec's `{ $expr }` ASTs, so **plannable conditions are
 
 - **Author conditions as `{ $expr: '…' }`**, not JS functions — a plain function is a black box and plans as `opaque`.
 - **Prefer `===` over `==`** — both map to `eq`, but SQL `=` has no JS coercion semantics.
-- **Compare booleans explicitly** (`R.attr.isPublic === true`): a bare `R.attr.isPublic` leaf is planned as `eq(attr, true)`, which diverges for truthy non-boolean values.
+- **Keep boolean attributes boolean.** A bare `R.attr.isPublic` plans as `eq(attr, true)`. In a check, a truthy value of another type (`1`, `"yes"`) throws `KerberosExprError` (`ALX_ERR_EXPR_TYPE`), so the two never disagree about an ALLOW — but the row still passes a translated filter whose DENY reads the attribute. Validate the attribute (`schemas`), or compare explicitly (`R.attr.isPublic === true`).
 - **`.includes` means list membership** — use it on array attrs (a residual receiver is assumed to be a list; a constant *string* receiver would mean substring semantics and plans as `opaque`).
 - Not plannable (always sound, degrade to `opaque`): `??`, `**`, bitwise ops, `typeof`, ternaries whose test reads unknown attrs, method calls other than `.includes`, `Math`/`Date` over unknown values, object/`new` expressions over unknown values.
 - **Filters are guaranteed JSON-safe.** A folded constant that JSON transport would corrupt (`undefined` vanishes, `NaN`/`Infinity` become `null`, `Date` objects become strings, `BigInt` throws) is never emitted into an operand — the condition degrades to `opaque` instead. Comparing against possibly-missing principal attrs (`R.attr.owner === P.attr.dept` with no `dept`) therefore plans as `opaque`, not as a broken operand.
@@ -104,7 +104,7 @@ const expanded = await expandRelationOperands(plan, ({ relation }) =>
 // (an empty id list folds the branch to FALSE — possibly the whole plan to KIND_ALWAYS_DENIED)
 ```
 
-The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, like the engine's `relations` seam. Without expansion, treat `relation` like `opaque`: post-check the rows. Mind the cardinality: a principal with access to a very large set of resources materializes a very large `in`-list — for those cases a post-check (or a resolver-side limit) can beat expansion.
+The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, like the engine's `relations` seam. It must return a list (an empty one when there are no ids): anything else throws `KerberosRelationsError`, because under a DENY "no ids" means "every row". Without expansion, treat `relation` like `opaque`: post-check the rows. Mind the cardinality: a principal with access to a very large set of resources materializes a very large `in`-list — for those cases a post-check (or a resolver-side limit) can beat expansion.
 
 ## Using the official Cerbos ORM adapters
 

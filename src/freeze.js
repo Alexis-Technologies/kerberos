@@ -1,3 +1,5 @@
+const { setOwn } = require('./own-property.js');
+
 /**
  * Recursively freezes a plain object/array tree in place. Functions and
  * already-frozen nodes are left untouched (user-supplied condition/variable
@@ -45,12 +47,7 @@ function cloneShapeTree(value) {
     if (proto !== Object.prototype && proto !== null) return value;
     const out = {};
     for (const key of Object.keys(value)) {
-      const cloned = cloneShapeTree(value[key]);
-      if (key === '__proto__') {
-        Object.defineProperty(out, key, { value: cloned, enumerable: true, writable: true, configurable: true });
-      } else {
-        out[key] = cloned;
-      }
+      setOwn(out, key, cloneShapeTree(value[key]));
     }
     return out;
   }

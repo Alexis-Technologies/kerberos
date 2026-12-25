@@ -1069,16 +1069,16 @@ describe('RelationResolver', () => {
       );
     });
 
-    it('truncates to maxResults deterministically', async () => {
-      const limited = buildResolver({ maxResults: 1 });
+    it("should truncate to maxResults deterministically under onTruncated: 'ignore'", async () => {
+      const limited = buildResolver({ maxResults: 1, onTruncated: 'ignore' });
       assert.deepEqual(
         await limited.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
         ['document:public'],
       );
     });
 
-    it("onTruncated: 'throw' fails loudly instead of silently narrowing the result", async () => {
-      const strict = buildResolver({ maxResults: 1, onTruncated: 'throw' });
+    it("onTruncated: 'throw' (the default) fails loudly instead of silently narrowing the result", async () => {
+      const strict = buildResolver({ maxResults: 1 });
       await assert.rejects(
         () => strict.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }),
         { code: 'ALX_ERR_RELATION_TRUNCATED', name: 'KerberosRelationsError', message: /truncated to maxResults=1/ },
@@ -2226,7 +2226,7 @@ describe('RelationResolver contract hardening', () => {
 describe('RelationResolver lookup edge cases', () => {
   const { RelationResolver } = require('../src/Relations/index.js');
 
-  it('truncates lookupSubjects deterministically at maxResults', async () => {
+  it("should truncate lookupSubjects deterministically under onTruncated: 'ignore'", async () => {
     const relations = new RelationResolver({
       schema: {
         relationSchema: {
@@ -2235,6 +2235,7 @@ describe('RelationResolver lookup edge cases', () => {
       },
       tuples: ['doc:d1#viewer@user:a', 'doc:d1#viewer@user:b', 'doc:d1#viewer@user:c'],
       maxResults: 2,
+      onTruncated: 'ignore',
     });
 
     assert.deepEqual(await relations.lookupSubjects({ resource: 'doc:d1', permission: 'view' }), ['user:a', 'user:b']);

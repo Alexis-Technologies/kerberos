@@ -421,7 +421,7 @@ describe('planResources', () => {
       assert.deepStrictEqual(plan.filter, { kind: DENIED });
     });
 
-    it('throws on circular role policy inheritance (runtime parity)', async () => {
+    it('should apply every policy of a role inheritance cycle (runtime parity)', async () => {
       const kerberos = new Kerberos(
         [
           {
@@ -437,16 +437,18 @@ describe('planResources', () => {
               role: 'B',
               version: 'default',
               parentRoles: ['A'],
-              rules: [{ resource: 'document', allowActions: ['view'] }],
+              rules: [{ resource: 'document', allowActions: ['edit'] }],
             },
           },
+          openDocumentPolicy,
         ],
         [],
       );
-      await assert.rejects(planOf(kerberos, { principal: { id: 'u1', roles: ['A'] } }), {
-        code: 'ALX_ERR_INVALID_POLICY',
-        message: /Circular role policy inheritance/,
-      });
+      // A allows view, B allows edit: together neither is left.
+      const principal = { id: 'u1', roles: ['A'] };
+      assert.deepEqual((await planOf(kerberos, { principal })).filter, { kind: DENIED });
+      const resource = { id: 'd1', kind: 'document', attr: {} };
+      assert.equal(await kerberos.isAllowed({ principal, resource, action: 'view' }), false);
     });
   });
 

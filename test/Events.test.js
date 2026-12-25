@@ -258,7 +258,9 @@ describe('engine events — cache and relations', () => {
       cacheRetry: { attempts: 1 },
     });
     const corrupted = subscribeAll(corrupt, ENGINE_EVENTS);
-    assert.equal(await corrupt.isAllowed({ principal, action: 'view', resource }), false);
+    await assert.rejects(corrupt.isAllowed({ principal, action: 'view', resource }), {
+      code: 'ALX_ERR_CORRUPT_DOCUMENT',
+    });
     assert.equal(
       corrupted.events.find((event) => event.name === 'cache:error').payload.errorName,
       'KerberosCodecError',

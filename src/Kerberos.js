@@ -25,13 +25,16 @@ const {
 } = require('./lifecycle.js');
 const {
   KerberosCodecError,
-  KerberosConfigError,
   KerberosHookError,
   KerberosPolicyError,
   KerberosRelationsError,
   KerberosValidationError,
 } = require('./errors.js');
 const { isKerberosError, messageOf, toValidationError } = require('./error-tools.js');
+const { readEngineOptions } = require('./engine-options.js');
+const { getOwn, setOwn } = require('./own-property.js');
+const { assertDerivedRoles } = require('./policy-checks.js');
+const { assertCheckResourcesArgs, assertIsAllowedArgs, assertPlanResourcesArgs } = require('./request-checks.js');
 const { createLimiter, settleAll, withTimeout } = require('./async.js');
 const { createSafeExprCodec } = require('./caching/codec.js');
 const { sanitizeResourceKind } = require('./matching.js');
@@ -315,6 +318,15 @@ class Kerberos {
   // turning a cache outage into a total authorization outage.
   #cacheOnExhausted = 'throw';
 
+  // What a cached policy that cannot be read means: 'throw' (default) fails the
+  // evaluation, 'last-valid' keeps the last instance that could be built (what
+  // a Cerbos PDP does when a policy file breaks under it), 'miss' reads it as
+  // absent — which drops a DENY it may have held.
+  #onCorruptPolicy = 'throw';
+
+  // cache key → last instance built from it, filled under 'last-valid' only.
+  #lastValid = new Map();
+
   // Prepended to every cache key (policies + derived roles) so multiple
   // tenants/environments can share one store without colliding — derived-roles
   // names are otherwise a single global namespace.
@@ -360,6 +372,8 @@ class Kerberos {
 
   static #MAX_MEMOIZED_STRING_DOCS = 256;
 
+  static #MAX_LAST_VALID_DOCS = 1000;
+
   /** @type {{ check: Function, list?: Function } | null} */
   #relations = null;
 
@@ -396,131 +410,28 @@ class Kerberos {
    * @param {unknown[]} derivedRoles
    * @param {object} [options]
    */
-  constructor(
-    policies,
-    derivedRoles,
-    {
-      logger,
-      telemetry,
-      audit,
-      cache,
-      cacheRetry,
-      cacheKeyPrefix,
-      codec,
-      onError,
-      relations,
-      relationsTimeoutMs,
-      maxConcurrency,
-      schemas,
-      z,
-      ajv,
-      typebox,
-      getCallId,
-      hooks,
-      hooksTimeoutMs,
-      maxListeners,
-    } = {
-      logger: false,
-      telemetry: null,
-      audit: null,
-      cache: null,
-      cacheRetry: null,
-      cacheKeyPrefix: '',
-      codec: null,
-      onError: 'throw',
-      relations: null,
-      relationsTimeoutMs: 0,
-      maxConcurrency: null,
-      schemas: null,
-      z: null,
-      ajv: null,
-      typebox: null,
-      getCallId: null,
-      hooks: null,
-      hooksTimeoutMs: 0,
-      maxListeners: null,
-    },
-  ) {
-    this.#getCallId = Kerberos.generateCallId;
-
-    if (onError !== undefined && onError !== null && onError !== 'throw' && onError !== 'deny') {
-      throw new KerberosConfigError(`Invalid onError option "${onError}" — expected 'throw' or 'deny'`);
-    }
-    this.#onError = onError ?? 'throw';
-
-    const onExhausted = cacheRetry?.onExhausted;
-    if (onExhausted !== undefined && onExhausted !== null && onExhausted !== 'throw' && onExhausted !== 'miss') {
-      throw new KerberosConfigError(
-        `Invalid cacheRetry.onExhausted option "${onExhausted}" — expected 'throw' or 'miss'`,
-      );
-    }
-    this.#cacheOnExhausted = onExhausted ?? 'throw';
-
-    if (cacheKeyPrefix !== undefined && cacheKeyPrefix !== null && typeof cacheKeyPrefix !== 'string') {
-      throw new KerberosConfigError('Invalid cacheKeyPrefix option — expected a string');
-    }
-    this.#cacheKeyPrefix = cacheKeyPrefix ?? '';
-
-    if (relationsTimeoutMs !== undefined && relationsTimeoutMs !== null) {
-      if (typeof relationsTimeoutMs !== 'number' || !Number.isFinite(relationsTimeoutMs) || relationsTimeoutMs < 0) {
-        throw new KerberosConfigError('Invalid relationsTimeoutMs option — expected a non-negative finite number');
-      }
-      this.#relationsTimeoutMs = relationsTimeoutMs;
-    }
-
-    if (hooksTimeoutMs !== undefined && hooksTimeoutMs !== null) {
-      if (typeof hooksTimeoutMs !== 'number' || !Number.isFinite(hooksTimeoutMs) || hooksTimeoutMs < 0) {
-        throw new KerberosConfigError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
-      }
-      this.#hooksTimeoutMs = hooksTimeoutMs;
-    }
-
-    if (maxListeners !== undefined && maxListeners !== null) {
-      if (typeof maxListeners !== 'number' || !Number.isInteger(maxListeners) || maxListeners < 0) {
-        throw new KerberosConfigError(
-          'Invalid maxListeners option — expected a non-negative integer (0 disables the warning)',
-        );
-      }
-    }
-
-    if (audit !== undefined && audit !== null) {
-      if (typeof audit !== 'object') {
-        throw new KerberosConfigError('Invalid audit option — expected an object like { includeMeta: true }');
-      }
-      this.#auditIncludeMeta = audit.includeMeta === true;
-    }
-
-    if (maxConcurrency !== undefined && maxConcurrency !== null) {
-      if (typeof maxConcurrency !== 'number' || Number.isNaN(maxConcurrency) || maxConcurrency < 1) {
-        throw new KerberosConfigError('Invalid maxConcurrency option — expected a number >= 1');
-      }
-      this.#maxConcurrency = maxConcurrency;
-    }
-
-    // ReBAC delegation seam: any object with `check` (and optionally `list`)
-    // works — a SQL/ORM-backed resolver or the built-in Zanzibar-lite one from
-    // `@alexify/kerberos/relations`.
-    if (relations !== undefined && relations !== null) {
-      if (typeof relations.check !== 'function') {
-        throw new KerberosConfigError(
-          'Invalid relations option — expected an object with a check(args, options) method',
-        );
-      }
-      this.#relations = relations;
-    }
-
-    this.#ajv = ajv ?? null;
-    this.#typebox = typebox ?? null;
+  constructor(policies, derivedRoles, options = {}) {
+    const settings = readEngineOptions(options);
+    const { cacheRetry, codec, getCallId, hooks, maxListeners, schemas, z } = settings;
+    this.#getCallId = getCallId;
+    this.#onError = settings.onError;
+    this.#onCorruptPolicy = settings.onCorruptPolicy;
+    this.#cacheOnExhausted = settings.cacheOnExhausted;
+    this.#cacheKeyPrefix = settings.cacheKeyPrefix;
+    this.#relationsTimeoutMs = settings.relationsTimeoutMs;
+    this.#hooksTimeoutMs = settings.hooksTimeoutMs;
+    this.#auditIncludeMeta = settings.auditIncludeMeta;
+    this.#maxConcurrency = settings.maxConcurrency;
+    this.#relations = settings.relations;
+    this.#ajv = settings.ajv;
+    this.#typebox = settings.typebox;
 
     if (this.#ajv) registerAjvKeywords(this.#ajv);
 
     // Attribute-schema enforcement (Cerbos `schemas` parity): compiled once
     // here; null when unset or `enforcement: 'none'` — the evaluation drivers
     // skip the whole feature on a single falsy check.
-    this.#schemas =
-      schemas === undefined || schemas === null
-        ? null
-        : loadAttributeSchemas().createAttributeSchemaRegistry(schemas, this.#ajv);
+    this.#schemas = schemas === null ? null : loadAttributeSchemas().createAttributeSchemaRegistry(schemas, this.#ajv);
 
     // Backend dispatch happens ONCE (priority mirrors resolveValidationAdapter:
     // Zod → TypeBox+Ajv → JSON Schema+Ajv), then every validator wires through
@@ -555,9 +466,10 @@ class Kerberos {
     for (const policy of rolePolicies.values()) this.#policyIds.role.add(policy.role);
     this.#derivedRoles = this.#getDerivedRolesMap(derivedRoles);
 
-    this.#logger = createLoggerWriter(logger);
-    this.#telemetry = createTelemetryWriter(telemetry);
-    this.#cache = createCacheReader(cache, cacheRetry);
+    this.#logger = createLoggerWriter(settings.logger);
+    this.#telemetry = createTelemetryWriter(settings.telemetry);
+    this.#cache = createCacheReader(settings.cache, cacheRetry);
+    if (!this.#cache.enabled) this.#assertImports();
     // Built after the telemetry writer so swallowed-sink failures count from
     // the very first request. The hook runner validates its option (TypeError
     // on unknown/non-function hooks) — like `onError` above; the hook clock
@@ -575,25 +487,17 @@ class Kerberos {
     });
     this.#events = createEventHub({
       allowed: ENGINE_EVENTS,
-      maxListeners: maxListeners ?? undefined,
+      maxListeners,
       onLeak: createLeakReporter('Kerberos.js'),
       onSwallowed: (error) => this.#observabilityFailure(error, 'events'),
     });
 
     if (codec?.deserialize) {
       this.#codecDeserialize = (value) => codec.deserialize(value);
-    } else if (codec?.jsep) {
-      const builtinCodec = createSafeExprCodec({
-        jsep: codec.jsep,
-        relational: codec.relational,
-        maxCachedExprs: codec.maxCachedExprs,
-        maxExprLength: codec.maxExprLength,
-        maxDepth: codec.maxDepth,
-      });
+    } else if (codec) {
+      const builtinCodec = createSafeExprCodec(codec);
       this.#codecDeserialize = (value) => builtinCodec.deserialize(value);
     }
-
-    if (typeof getCallId === 'function') this.#getCallId = getCallId;
   }
 
   #policyOptions() {
@@ -693,18 +597,50 @@ class Kerberos {
         }
         this.#builtFromCacheStrings.set(key, { raw: value, built });
       }
+      if (this.#onCorruptPolicy === 'last-valid') this.#keepLastValid(key, built);
       return built;
     } catch (error) {
-      // A corrupt/malformed entry is deterministic (retrying cannot help), so
-      // it is logged and treated as a cache miss instead of failing the
-      // request — the affected policy simply does not resolve.
+      // Deterministic, so never retried — and never read as "no policy": the
+      // document may hold a DENY, and the walk would go on to an ALLOW of the
+      // parent scope.
       const codecError = new KerberosCodecError(
         `Failed to deserialize cached policy for key "${key}": ${messageOf(error)}`,
         { cause: error },
       );
       this.#recordCacheResult(key, 'error', codecError);
       this.#logMethodError('CacheDeserialize', null, null, codecError);
-      return null;
+      if (this.#onCorruptPolicy === 'miss') return null;
+      const lastValid = this.#lastValid.get(key);
+      if (lastValid !== undefined) return lastValid;
+      throw codecError;
+    }
+  }
+
+  #keepLastValid(key, built) {
+    if (!this.#lastValid.has(key) && this.#lastValid.size >= Kerberos.#MAX_LAST_VALID_DOCS) {
+      this.#lastValid.delete(this.#lastValid.keys().next().value);
+    }
+    this.#lastValid.set(key, built);
+  }
+
+  /**
+   * Without a cache every import must resolve now: a set that is missing, or a
+   * rule naming a role nobody defines, would read as "not active" and drop a
+   * DENY. With a cache a set may be stored there, so the same check runs per
+   * request (`#getImportedDerivedRoles`).
+   */
+  #assertImports() {
+    for (const policy of this.#resourcePolicies.values()) {
+      const sets = [];
+      for (const name of policy.importDerivedRoles) {
+        const set = this.#derivedRoles.get(name);
+        if (!set) {
+          const message = `${policy.srcBase} imports derived roles "${name}", which are not defined`;
+          throw new KerberosPolicyError(message, { code: 'ALX_ERR_UNRESOLVED_DERIVED_ROLE' });
+        }
+        sets.push(set);
+      }
+      for (const rule of policy.rules ?? []) assertDerivedRoles(policy, rule.derivedRoles ?? [], sets);
     }
   }
 
@@ -813,15 +749,12 @@ class Kerberos {
     if (policy.importDerivedRoles.length === 0) return NO_DERIVED_ROLES;
     const setActivations = [];
     const relationCandidates = [];
-    let referenced = null;
-    for (const name of policy.importDerivedRoles) {
-      const role = await this.#resolveDerivedRolesSetByName(name, lookups, trace);
-      if (!role) continue;
-      setActivations.push(Kerberos.#activationFor(role, req, activations));
-      if (role.hasRelationDefinitions) {
-        referenced ??= policy.referencedDerivedRoles(req.actions);
-        for (const candidate of role.getRelationCandidates(req, referenced)) relationCandidates.push(candidate);
-      }
+    const sets = await this.#resolveDerivedRolesSets(policy, req.actions, lookups, trace);
+    for (const set of sets) {
+      setActivations.push(Kerberos.#activationFor(set, req, activations));
+      if (!set.hasRelationDefinitions) continue;
+      const referenced = policy.referencedDerivedRoles(req.actions);
+      for (const candidate of set.getRelationCandidates(req, referenced)) relationCandidates.push(candidate);
     }
 
     let grantedRoles = null;
@@ -965,8 +898,11 @@ class Kerberos {
   // KerberosValidationError, which ALWAYS propagates to the caller regardless
   // of the `onError` option — a malformed request is a programming error, not
   // an authorization deny.
-  #parseArgs(validator, label, args) {
-    if (!validator) return args;
+  #parseArgs({ validator, label, assertShape }, args) {
+    if (!validator) {
+      assertShape(args, label);
+      return args;
+    }
     try {
       return validator.parse(args);
     } catch (error) {
@@ -1258,42 +1194,17 @@ class Kerberos {
       return { rowsByScope, roleChains };
     }
 
-    // Transitive parents (DFS, cycle → throw like the old evaluator did).
-    const ancestorsOf = new Map();
-    const resolveAncestors = async (role, path) => {
-      if (ancestorsOf.has(role)) return ancestorsOf.get(role);
-      const ancestors = new Set();
-      ancestorsOf.set(role, ancestors);
-      for (const { policy } of chains.get(role) ?? []) {
-        for (const parentRole of policy.parentRoles) {
-          if (path.has(parentRole)) {
-            throw new KerberosPolicyError(`Circular role policy inheritance detected for role "${parentRole}"`);
-          }
-          ancestors.add(parentRole);
-          if (!chains.has(parentRole)) {
-            chains.set(parentRole, await this.#getRolePolicyChain(parentRole, req, null, lookups));
-          }
-          path.add(parentRole);
-          for (const transitive of await resolveAncestors(parentRole, path)) ancestors.add(transitive);
-          path.delete(parentRole);
-        }
-      }
-      return ancestors;
-    };
-
-    for (const role of uniqueRoles) {
-      await resolveAncestors(role, new Set([role]));
-    }
-
     for (const role of uniqueRoles) {
       roleChains.set(role, chains.get(role));
-      for (const name of [role, ...ancestorsOf.get(role)]) {
-        for (const { policy, scope } of chains.get(name) ?? []) {
-          let atScope = rowsByScope.get(scope);
-          if (!atScope) rowsByScope.set(scope, (atScope = new Map()));
-          let bucket = atScope.get(role);
-          if (!bucket) atScope.set(role, (bucket = []));
-          bucket.push(policy);
+      // The role and its transitive parents. A Set visits what is added to it
+      // while it is walked, so roles that inherit from each other end the walk
+      // with both policies applied, as in Cerbos.
+      const closure = new Set([role]);
+      for (const name of closure) {
+        if (!chains.has(name)) chains.set(name, await this.#getRolePolicyChain(name, req, null, lookups));
+        for (const { policy, scope } of chains.get(name)) {
+          Kerberos.#addRoleRow(rowsByScope, scope, role, policy);
+          for (const parentRole of policy.parentRoles) closure.add(parentRole);
         }
       }
     }
@@ -1339,12 +1250,14 @@ class Kerberos {
     return scopes;
   }
 
-  async #resolveDerivedRolesSets(policy, lookups, trace) {
+  async #resolveDerivedRolesSets(policy, actions, lookups, trace) {
     const sets = [];
     for (const name of policy.importDerivedRoles) {
       const set = await this.#resolveDerivedRolesSetByName(name, lookups, trace);
       if (set) sets.push(set);
     }
+    // Checked at construction already when nothing can come from a cache.
+    if (this.#cache.enabled) assertDerivedRoles(policy, policy.referencedDerivedRoles(actions), sets);
     return sets;
   }
 
@@ -1355,7 +1268,7 @@ class Kerberos {
     const resourceChain = await this.#getResourcePolicyChain(req, trace, lookups);
     const chain = [];
     for (const { policy, scope } of resourceChain) {
-      const derivedRolesSets = await this.#resolveDerivedRolesSets(policy, lookups, trace);
+      const derivedRolesSets = await this.#resolveDerivedRolesSets(policy, req.actions, lookups, trace);
       chain.push({ policy, scope, derivedRolesSets });
     }
     return chain;
@@ -1481,7 +1394,7 @@ class Kerberos {
     const actionsMeta = {};
     for (const action of req.actions) {
       effects.set(action, Effect.Deny);
-      actionsMeta[action] = { reason: 'invalid-attributes' };
+      setOwn(actionsMeta, action, { reason: 'invalid-attributes' });
     }
     const meta = { actions: actionsMeta, effectiveDerivedRoles: [] };
     if (trace) meta.resolution = trace;
@@ -1511,7 +1424,8 @@ class Kerberos {
       for (const action of remaining) {
         if (result.effects.has(action)) {
           effects.set(action, result.effects.get(action));
-          if (result.meta.actions[action]) actionsMeta[action] = result.meta.actions[action];
+          const meta = getOwn(result.meta.actions, action);
+          if (meta) setOwn(actionsMeta, action, meta);
         } else {
           next.push(action);
         }
@@ -1528,20 +1442,22 @@ class Kerberos {
     for (const action of req.actions) {
       if (principalResult.effects.has(action)) {
         effects.set(action, principalResult.effects.get(action));
-        if (principalResult.meta.actions[action]) actionsMeta[action] = principalResult.meta.actions[action];
+        const meta = getOwn(principalResult.meta.actions, action);
+        if (meta) setOwn(actionsMeta, action, meta);
         continue;
       }
 
       if (layerResult?.effects.has(action)) {
         effects.set(action, layerResult.effects.get(action));
-        if (layerResult.meta.actions[action]) actionsMeta[action] = layerResult.meta.actions[action];
+        const meta = getOwn(layerResult.meta.actions, action);
+        if (meta) setOwn(actionsMeta, action, meta);
         continue;
       }
 
       // No policy source produced a decision for this action → default DENY.
       // With tracing on, record WHY: no applicable policy existed at all.
       effects.set(action, Effect.Deny);
-      if (trace) actionsMeta[action] = { reason: 'policy-miss' };
+      if (trace) setOwn(actionsMeta, action, { reason: 'policy-miss' });
     }
 
     const meta = {
@@ -1591,6 +1507,14 @@ class Kerberos {
     return false;
   }
 
+  static #addRoleRow(rowsByScope, scope, role, policy) {
+    let atScope = rowsByScope.get(scope);
+    if (!atScope) rowsByScope.set(scope, (atScope = new Map()));
+    const bucket = atScope.get(role);
+    if (bucket) bucket.push(policy);
+    else atScope.set(role, [policy]);
+  }
+
   static #anyChainResolved(chains) {
     for (const chain of chains.values()) if (chain.length > 0) return true;
     return false;
@@ -1623,40 +1547,23 @@ class Kerberos {
     // case): no rows, and no parent closure to walk.
     if (!Kerberos.#anyChainResolved(chains)) return rowsByScope;
 
-    const ancestorsOf = new Map();
-    const resolveAncestors = (role, path) => {
-      if (ancestorsOf.has(role)) return ancestorsOf.get(role);
-      const ancestors = new Set();
-      ancestorsOf.set(role, ancestors);
-      for (const { policy } of chains.get(role) ?? []) {
-        for (const parentRole of policy.parentRoles) {
-          if (path.has(parentRole)) {
-            throw new KerberosPolicyError(`Circular role policy inheritance detected for role "${parentRole}"`);
-          }
-          ancestors.add(parentRole);
-          if (!chains.has(parentRole)) {
-            chains.set(
-              parentRole,
-              this.#resolvePolicyChainFromMemory('role', this.#rolePolicies, parentRole, version, req.R.scope, null),
-            );
-          }
-          path.add(parentRole);
-          for (const transitive of resolveAncestors(parentRole, path)) ancestors.add(transitive);
-          path.delete(parentRole);
-        }
-      }
-      return ancestors;
-    };
-    for (const role of uniqueRoles) resolveAncestors(role, new Set([role]));
-
     for (const role of uniqueRoles) {
-      for (const name of [role, ...ancestorsOf.get(role)]) {
-        for (const { policy, scope } of chains.get(name) ?? []) {
-          let atScope = rowsByScope.get(scope);
-          if (!atScope) rowsByScope.set(scope, (atScope = new Map()));
-          let bucket = atScope.get(role);
-          if (!bucket) atScope.set(role, (bucket = []));
-          bucket.push(policy);
+      const closure = new Set([role]);
+      for (const name of closure) {
+        if (!chains.has(name)) {
+          const chain = this.#resolvePolicyChainFromMemory(
+            'role',
+            this.#rolePolicies,
+            name,
+            version,
+            req.R.scope,
+            null,
+          );
+          chains.set(name, chain);
+        }
+        for (const { policy, scope } of chains.get(name)) {
+          Kerberos.#addRoleRow(rowsByScope, scope, role, policy);
+          for (const parentRole of policy.parentRoles) closure.add(parentRole);
         }
       }
     }
@@ -1667,23 +1574,16 @@ class Kerberos {
     if (policy.importDerivedRoles.length === 0) return NO_DERIVED_ROLES;
     const setActivations = [];
     const relationCandidates = [];
-    let referenced = null;
     for (const name of policy.importDerivedRoles) {
-      const role = this.#derivedRoles.get(name);
-      if (!role) {
-        // Mirrors the async driver: an import that resolves nowhere (no cache
-        // configured here) is traced as unmatched.
-        trace?.push({ source: 'derivedRoles', name, matched: false });
-        continue;
-      }
+      // Present: the constructor refuses an import that does not resolve.
+      const set = this.#derivedRoles.get(name);
       trace?.push({ source: 'derivedRoles', name, matched: true });
-      setActivations.push(Kerberos.#activationFor(role, req, activations));
+      setActivations.push(Kerberos.#activationFor(set, req, activations));
       // Evaluated with or without tracing, so a gate that throws fails the
       // request the same way whether or not includeMeta is set.
-      if (role.hasRelationDefinitions) {
-        referenced ??= policy.referencedDerivedRoles(req.actions);
-        for (const candidate of role.getRelationCandidates(req, referenced)) relationCandidates.push(candidate);
-      }
+      if (!set.hasRelationDefinitions) continue;
+      const referenced = policy.referencedDerivedRoles(req.actions);
+      for (const candidate of set.getRelationCandidates(req, referenced)) relationCandidates.push(candidate);
     }
 
     // The sync driver runs only when no `relations` resolver is configured —
@@ -1804,7 +1704,7 @@ class Kerberos {
   #effectsToResponse(effects, effectAsBoolean) {
     const actions = {};
     for (const [action, effect] of effects) {
-      actions[action] = effectAsBoolean ? effect === Effect.Allow : effect;
+      setOwn(actions, action, effectAsBoolean ? effect === Effect.Allow : effect);
     }
     return actions;
   }
@@ -1818,7 +1718,7 @@ class Kerberos {
    */
   async #runRequest(reqKind, reqId, handler, denyFallback) {
     const startedAt = getNow();
-    const callId = this.#getCallId();
+    const callId = this.#newCallId();
     // Per-request lifecycle record shared with the handler (src/lifecycle.js).
     // `ctx` is set by #beginRequest once the arguments validated (hooks
     // enabled) and doubles as the "beforeRequest ran, so afterRequest is owed"
@@ -1864,6 +1764,18 @@ class Kerberos {
     });
   }
 
+  // `getCallId` is user code outside the decision: when it throws, the request
+  // gets a generated id and the failure is reported like that of any observer.
+  #newCallId() {
+    if (this.#getCallId === null) return generateCallId();
+    try {
+      return this.#getCallId();
+    } catch (error) {
+      this.#observabilityFailure(error, 'getCallId');
+      return generateCallId();
+    }
+  }
+
   // Called by each handler right after its LAST argument validation, only
   // when hooks are enabled: builds the frozen request context every hook of
   // this request shares and runs beforeRequest (a throw vetoes the request).
@@ -1872,7 +1784,7 @@ class Kerberos {
   // post-validation invariants) and becomes what the handler evaluates; a
   // replacement that fails validation is the hook's failure (KerberosHookError,
   // onError contract, pairing invariant). Resolves to the arguments to use.
-  async #beginRequest(run, args, validator, label, check = null) {
+  async #beginRequest(run, args, contract, check = null) {
     run.args = args;
     const replacement = await beginRun(run, this.#hooks, {
       reqKind: run.reqKind,
@@ -1885,7 +1797,7 @@ class Kerberos {
     if (replacement === null || typeof replacement !== 'object' || Array.isArray(replacement)) return args;
     let enriched;
     try {
-      enriched = this.#parseArgs(validator, label, replacement);
+      enriched = this.#parseArgs(contract, replacement);
       if (check !== null) check(enriched);
     } catch (error) {
       throw new KerberosHookError(`The beforeRequest hook returned invalid arguments: ${error.message}`, {
@@ -1944,7 +1856,7 @@ class Kerberos {
   // edit the response.
   static #resourceHookResult({ effects, outputs, meta, validationErrors }) {
     const actions = {};
-    for (const [action, effect] of effects) actions[action] = effect;
+    for (const [action, effect] of effects) setOwn(actions, action, effect);
     const result = { actions: Object.freeze(actions), outputs: [...outputs.values()] };
     if (validationErrors?.length) result.validationErrors = validationErrors;
     if (meta) result.meta = meta;
@@ -1955,7 +1867,7 @@ class Kerberos {
   // marker the `decision` event and the audit entry carry.
   static #failedResourceHookResult(requestedActions, error) {
     const actions = {};
-    for (const action of requestedActions) actions[action] = Effect.Deny;
+    for (const action of requestedActions) setOwn(actions, action, Effect.Deny);
     return Object.freeze({
       actions: Object.freeze(actions),
       outputs: [],
@@ -1972,14 +1884,14 @@ class Kerberos {
     for (let i = 0; i < input.length; i++) {
       const { req, result } = input[i];
       const actions = {};
-      for (const [action, effect] of result.effects) actions[action] = effect;
+      for (const [action, effect] of result.effects) setOwn(actions, action, effect);
       const payload = runFields(run);
       payload.index = i;
       payload.principal = principalIdentity(req.P);
       payload.resource = resourceIdentity(req.R);
       payload.actions = actions;
       if (run.enriched) payload.enriched = true;
-      const first = result.meta?.actions?.[req.actions[0]];
+      const first = result.meta ? getOwn(result.meta.actions, req.actions[0]) : undefined;
       if (first?.reason === 'evaluation-error') {
         payload.reason = 'evaluation-error';
         payload.errorName = first.errorName;
@@ -2036,14 +1948,17 @@ class Kerberos {
       reqKind,
       args?.reqId,
       async (callId, otel, run) => {
-        const validated = this.#parseArgs(this.#isAllowedArgsValidator, 'Invalid isAllowed arguments', args);
+        const contract = {
+          validator: this.#isAllowedArgsValidator,
+          label: 'Invalid isAllowed arguments',
+          assertShape: assertIsAllowedArgs,
+        };
+        const validated = this.#parseArgs(contract, args);
         // The fail-closed audit entry needs the request shape even when the
         // failure is a vetoing beforeRequest — captured before the hook and
         // updated to the enriched arguments after it.
         auditContext = { args: validated };
-        const parsedArgs = this.#hooks.enabled
-          ? await this.#beginRequest(run, validated, this.#isAllowedArgsValidator, 'Invalid isAllowed arguments')
-          : validated;
+        const parsedArgs = this.#hooks.enabled ? await this.#beginRequest(run, validated, contract) : validated;
         auditContext.args = parsedArgs;
 
         // The public static Kerberos.parseRequest keeps full validation for
@@ -2125,17 +2040,18 @@ class Kerberos {
       reqKind,
       args?.reqId,
       async (callId, otel, run) => {
-        const validated = this.#parseArgs(this.#checkResourcesArgsValidator, 'Invalid checkResources arguments', args);
+        const contract = {
+          validator: this.#checkResourcesArgsValidator,
+          label: 'Invalid checkResources arguments',
+          assertShape: assertCheckResourcesArgs,
+        };
+        const validated = this.#parseArgs(contract, args);
         // An enrichment may replace principal/resources but not the batch
         // shape: callers index results positionally (results[i] ↔
         // resources[i]), so the replacement must keep the resource count.
         const parsedArgs = this.#hooks.enabled
-          ? await this.#beginRequest(
-              run,
-              validated,
-              this.#checkResourcesArgsValidator,
-              'Invalid checkResources arguments',
-              (enriched) => Kerberos.#assertSameBatchShape(validated, enriched),
+          ? await this.#beginRequest(run, validated, contract, (enriched) =>
+              Kerberos.#assertSameBatchShape(validated, enriched),
             )
           : validated;
 
@@ -2219,9 +2135,9 @@ class Kerberos {
             const deniedEffects = new Map();
             const actionsMeta = {};
             for (const action of req.actions) {
-              deniedActions[action] = effectAsBoolean ? false : Effect.Deny;
+              setOwn(deniedActions, action, effectAsBoolean ? false : Effect.Deny);
               deniedEffects.set(action, Effect.Deny);
-              actionsMeta[action] = { reason: 'evaluation-error', errorName: error?.name };
+              setOwn(actionsMeta, action, { reason: 'evaluation-error', errorName: error?.name });
             }
             const errorMeta = { actions: actionsMeta, effectiveDerivedRoles: [] };
             const failedResult = {
@@ -2272,7 +2188,7 @@ class Kerberos {
           const deniedActions = {};
           if (Array.isArray(entry.actions)) {
             for (const action of entry.actions) {
-              if (typeof action === 'string') deniedActions[action] = effectAsBoolean ? false : Effect.Deny;
+              if (typeof action === 'string') setOwn(deniedActions, action, effectAsBoolean ? false : Effect.Deny);
             }
           }
           results.push({ resource: this.#buildResponseResource(resource), actions: deniedActions, outputs: [] });
@@ -2358,19 +2274,18 @@ class Kerberos {
       reqKind,
       args?.reqId,
       async (callId, otel, run) => {
-        const validated = this.#parseArgs(this.#planResourcesArgsValidator, 'Invalid planResources arguments', args);
+        const contract = {
+          validator: this.#planResourcesArgsValidator,
+          label: 'Invalid planResources arguments',
+          assertShape: assertPlanResourcesArgs,
+        };
+        const validated = this.#parseArgs(contract, args);
         // The action invariants throw KerberosValidationError, which must
         // never be preceded by beforeRequest — checked before the hook (and
         // again on an enrichment, where a violation is the hook's failure).
         Kerberos.#planActions(validated);
         const parsedArgs = this.#hooks.enabled
-          ? await this.#beginRequest(
-              run,
-              validated,
-              this.#planResourcesArgsValidator,
-              'Invalid planResources arguments',
-              Kerberos.#planActions,
-            )
+          ? await this.#beginRequest(run, validated, contract, Kerberos.#planActions)
           : validated;
         const hasAction = parsedArgs.action !== undefined;
         const actions = Kerberos.#planActions(parsedArgs);

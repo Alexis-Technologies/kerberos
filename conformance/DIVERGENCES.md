@@ -143,6 +143,25 @@ Fail-closed applies to conditions that are actually **evaluated**, and since 4.3
 
 _Enforcement: corpus (`suites/conderr_test.yaml`, recorded via `cerbosActions`; `suites/lazy_eval_test.yaml`)._
 
+### Conditions that are not boolean — Cerbos skips the rule, Kerberos refuses
+
+CEL has no truthiness: a condition whose value is `"abc"` or `1` compiles, and at runtime Cerbos treats it as not satisfied. Up to 4.3 Kerberos read the same value as true, so an ALLOW gated on a wrongly-typed attribute allowed. Since 4.4 a truthy `{ $expr }` value that is not `true` raises `KerberosExprError`, like a wrongly-typed comparison. A falsy value (`undefined`, `null`, `0`, `''`) means "not satisfied" in both engines. Verified on 0.55.0:
+
+| rule gated on a bare `R.attr.flag` | value       | Cerbos         | Kerberos      |
+| ---------------------------------- | ----------- | -------------- | ------------- |
+| ALLOW                              | `"no"`, `1` | `EFFECT_DENY`  | `EFFECT_DENY` |
+| DENY, over a general ALLOW         | `"no"`, `1` | `EFFECT_ALLOW` | `EFFECT_DENY` |
+
+A plain JavaScript condition keeps the JavaScript meaning of truthy, except that a promise is refused.
+
+_Enforcement: corpus (`suites/nonbool_test.yaml`, the DENY row recorded via `cerbosActions`) + `test/FailClosed.test.js`._
+
+### A policy that breaks while the engine runs
+
+A Cerbos PDP refuses to start with a policy that does not compile, and when a policy file breaks under a running PDP it keeps the last valid state ("maintaining last valid state" in its log; verified on 0.55.0). Kerberos refuses static policies at construction in the same way. For a policy stored in a cache the default differs: the evaluation fails with `KerberosCodecError`, which follows `onError`. `onCorruptPolicy: 'last-valid'` gives the behaviour of the PDP.
+
+_Enforcement: documented + `test/FailClosed.test.js`._
+
 ### Plan operators
 
 Kerberos emits two operators Cerbos has no counterpart for:
@@ -184,6 +203,18 @@ Cerbos walks the scope chain per action and role and stops at the first scope th
 Kerberos up to 4.2 evaluated every policy of the chain before walking it. That emitted outputs of scopes the walk never reached, and let an erroring condition in such a scope fail the whole request with `evaluation-error`. Since 4.3 a resource policy is evaluated per (scope, action) only when the walk reaches it, and a role policy only when a bucket needs its verdict — the same as Cerbos. Outputs of unreached scopes are no longer emitted, which is a visible change for anyone reading `outputs` across a scope chain.
 
 _Enforcement: corpus (`suites/lazy_eval_test.yaml`, decisions — the runner does not compare outputs), plus `test/LazyScopes.test.js` (outputs and errors, both drivers)._
+
+### Policies both engines refuse — aligned in 4.4
+
+Up to 4.3 Kerberos accepted policies Cerbos does not load: a rule with neither `roles` nor `derivedRoles`, an unknown derived-roles import, a derived role nobody defines, a derived role defined twice (in one set, or in two sets one policy imports). A DENY rule with such a mistake was skipped, which allowed the action. Each is now refused with a code. The importer refuses what one document shows (the rule and the definition repeated in one set); the engine refuses all of them when it is constructed, or on the request when the documents come from a cache.
+
+_Enforcement: `conformance/invalid/`, one mistake per directory; with `CERBOS_IMAGE` set, `cerbos compile` must fail on each too._
+
+### Role policies that inherit from each other — aligned in 4.4
+
+Cerbos loads role policies whose `parentRoles` form a cycle and applies all of them. Kerberos used to throw on every request that reached one.
+
+_Enforcement: corpus (`suites/rolecycle_test.yaml`)._
 
 ## Documentation audit (Cerbos 0.55.0)
 

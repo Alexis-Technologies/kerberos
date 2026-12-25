@@ -1,4 +1,4 @@
-const { KerberosCacheError } = require('../errors.js');
+const { KerberosCacheError, KerberosConfigError } = require('../errors.js');
 const { withTimeout } = require('../async.js');
 
 const DEFAULT_RETRY_ATTEMPTS = 3;
@@ -52,9 +52,11 @@ function createDisabledCacheReader() {
  * @returns {{ enabled: boolean, get: (key: string) => Promise<unknown> }}
  */
 function createCacheReader(cache, retry) {
-  if (!cache) return createDisabledCacheReader();
-  if (typeof cache !== 'object' && typeof cache !== 'function') return createDisabledCacheReader();
-  if (!hasMethod(cache, 'get')) return createDisabledCacheReader();
+  if (cache === undefined || cache === null || cache === false) return createDisabledCacheReader();
+  // Reading a wrong backend as "no cache" would drop every stored DENY.
+  if (!hasMethod(cache, 'get')) {
+    throw new KerberosConfigError('Invalid cache option — expected an object with a get(key) method');
+  }
 
   const attempts = Math.max(1, retry?.attempts ?? DEFAULT_RETRY_ATTEMPTS);
   const delayMs = Math.max(0, retry?.delayMs ?? DEFAULT_RETRY_DELAY_MS);

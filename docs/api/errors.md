@@ -37,8 +37,11 @@ try {
 | `ALX_ERR_INVALID_OPTION` | `KerberosConfigError`, `KerberosValidationError` | A constructor option is missing, has the wrong type or is out of range. The validation class: an attribute-schema validator returned something other than a list. |
 | `ALX_ERR_INVALID_LISTENER` | `KerberosConfigError` | An unknown event name, or a listener that is not a function. |
 | `ALX_ERR_INVALID_ARGUMENT` | `KerberosConfigError`, `KerberosRelationsError` | A helper or a resolver method was called with the wrong arguments. |
-| `ALX_ERR_INVALID_POLICY` | `KerberosPolicyError` | A policy or derived-roles document is malformed. |
+| `ALX_ERR_INVALID_POLICY` | `KerberosPolicyError` | A policy or derived-roles document is malformed: an unknown effect or key, a rule that reaches nobody, an expression that was not compiled. |
 | `ALX_ERR_DUPLICATE_POLICY` | `KerberosPolicyError` | Two policies share a name, version and scope, or two derived-roles sets a name. |
+| `ALX_ERR_DUPLICATE_DERIVED_ROLE` | `KerberosPolicyError` | A derived role has two definitions, in one set or in two sets that one policy imports. |
+| `ALX_ERR_UNRESOLVED_DERIVED_ROLE` | `KerberosPolicyError` | A policy imports a set, or a rule names a role, that nobody defines. |
+| `ALX_ERR_ASYNC_CONDITION` | `KerberosPolicyError` | A condition or a variable returned a promise. |
 | `ALX_ERR_CONDITION_FAILED` | `KerberosPolicyError` | A condition or variable function threw. `cause` is what it threw. |
 | `ALX_ERR_VALIDATION` | `KerberosValidationError` | The arguments of a method are malformed. |
 | `ALX_ERR_SCOPE_TOO_DEEP` | `KerberosValidationError` | A scope has more than 16 segments. |
@@ -50,13 +53,13 @@ try {
 | `ALX_ERR_EXPR_SYNTAX` | `KerberosExprError` | An expression cannot be parsed. |
 | `ALX_ERR_EXPR_FORBIDDEN` | `KerberosExprError` | An expression uses a name, operator, method or node outside the allowlist, or a raw function was serialized. |
 | `ALX_ERR_EXPR_LIMIT` | `KerberosExprError` | An expression, or a string it builds, exceeds a codec limit. |
-| `ALX_ERR_EXPR_TYPE` | `KerberosExprError` | An operand has the wrong type: a comparison across types, a property of `null`, a method on a map. |
+| `ALX_ERR_EXPR_TYPE` | `KerberosExprError` | A value has the wrong type: a comparison across types, a property of `null`, a method on a map, a condition that is truthy but not `true`. |
 | `ALX_ERR_RELATION_SCHEMA` | `KerberosRelationsError` | The relation schema is invalid. |
 | `ALX_ERR_RELATION_TUPLE` | `KerberosRelationsError` | A tuple, or an entry of a relation document, is malformed or not allowed by the schema. |
 | `ALX_ERR_RELATION_DEPTH` | `KerberosRelationsError` | Resolving went deeper than `maxDepth`: the graph is recursive or too deep. |
-| `ALX_ERR_RELATION_TRUNCATED` | `KerberosRelationsError` | A lookup found more than `maxResults` and `onTruncated` is `'throw'`. |
+| `ALX_ERR_RELATION_TRUNCATED` | `KerberosRelationsError` | A lookup found more than `maxResults` (unless `onTruncated` is `'ignore'`). |
 | `ALX_ERR_RELATION_TIMEOUT` | `KerberosRelationsError` | The `relations` resolver did not answer within `relationsTimeoutMs`. |
-| `ALX_ERR_RELATION_LOOKUP` | `KerberosRelationsError` | The `relations` resolver failed. `cause` is its error. |
+| `ALX_ERR_RELATION_LOOKUP` | `KerberosRelationsError` | The `relations` resolver, or the lookup given to `expandRelationOperands`, failed or returned no list. `cause` is its error. |
 | `ALX_ERR_REVERSE_INDEX` | `KerberosRelationsError` | `lookupResources` over cached tuples without `reverseIndex: true`. |
 | `ALX_ERR_CAVEAT_FAILED` | `KerberosRelationsError` | The condition of a caveat threw. |
 | `ALX_ERR_HOOK_FAILED` | `KerberosHookError` | A hook threw or returned invalid arguments. |

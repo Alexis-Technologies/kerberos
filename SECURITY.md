@@ -35,6 +35,14 @@ deliberately different from a networked authorization server:
   store, but an attacker who can write policies can still grant or deny
   permissions. Protect the store (Redis/Mongo/Postgres) accordingly and use
   the `serializePolicy` helper to validate documents before writing them.
+- **A policy that cannot be read is not a missing policy.** A cached document
+  that fails to deserialize or to build raises `KerberosCodecError` instead of
+  counting as a miss: it may hold a DENY, and the walk would go on to an ALLOW
+  of the parent scope. `onCorruptPolicy` changes that. In the same way a policy
+  with an unknown effect or key, a derived role nobody defines, an unknown
+  engine option and an `async` condition are refused rather than skipped.
+- **Glob patterns are matched in linear time.** A stored policy with many `*`
+  in one pattern cannot stall the process.
 - **Call IDs are correlation identifiers, not security tokens.** In insecure
   browser contexts (plain HTTP) where `crypto.randomUUID` is unavailable, IDs
   fall back to a `Math.random`-based pseudo UUID.
@@ -82,10 +90,11 @@ Kerberos targets users who know what they are doing; safety layers are
 explicit, composable opt-ins rather than built-in overhead:
 
 - **Validation** is provided by the validation backend you pass (`z`, `ajv`,
-  or `ajv` + `typebox`). Without a backend, policy shapes are accepted as-is
-  for zero construction overhead — malformed policies then fail at evaluation
-  time. If you load policies from anywhere you do not fully control, configure
-  a validation backend.
+  or `ajv` + `typebox`). Without a backend the engine still refuses
+  what would change a decision unnoticed (an unknown effect or key, a rule that
+  reaches nobody, a derived role nobody defines, malformed arguments); the rest
+  of a shape is accepted as-is. If you load policies from anywhere you do not
+  fully control, configure a validation backend.
 - **Dynamic-policy safety** is provided by using `codec` together with
   `cache`. Passing `cache` without a codec hands cached values to policy
   constructors unmodified — do that only when you fully trust the store.

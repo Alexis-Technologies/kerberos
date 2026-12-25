@@ -146,6 +146,8 @@ jobs:
       - run: pnpm test:conformance
         env:
           CERBOS_URL: http://localhost:3592
+          # `cerbos compile` must refuse every policy of conformance/invalid too.
+          CERBOS_IMAGE: ghcr.io/cerbos/cerbos:0.55.0
 
       - if: always()
         run: docker logs cerbos || true

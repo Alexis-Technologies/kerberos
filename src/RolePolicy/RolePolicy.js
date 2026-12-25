@@ -4,6 +4,8 @@ const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('..
 const { createKeyedSelector } = require('../ruleIndex.js');
 
 const { Effect } = require('../schemas');
+const { setOwn } = require('../own-property.js');
+const { assertRolePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policyParsers.js');
 
 /**
@@ -37,6 +39,7 @@ class RolePolicy {
 
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(RolePolicy.parseShape(shape, options));
+    assertRolePolicy(this.#shape?.rolePolicy);
     if (this.#shape.rolePolicy.constants) {
       this.#shape.rolePolicy.constants = RolePolicy.parseConstants(this.#shape.rolePolicy.constants, options);
     }
@@ -97,6 +100,11 @@ class RolePolicy {
 
   get shape() {
     return this.#shape;
+  }
+
+  #actionMeta(meta) {
+    if (this.scope) meta.matchedScope = this.scope;
+    return meta;
   }
 
   /**
@@ -221,8 +229,7 @@ class RolePolicy {
       }
 
       if (isAllowed) {
-        meta.actions[action] = { matchedPolicy: metaSrcBase, matchedRule };
-        if (this.scope) meta.actions[action].matchedScope = this.scope;
+        setOwn(meta.actions, action, this.#actionMeta({ matchedPolicy: metaSrcBase, matchedRule }));
         effects.set(action, Effect.Allow);
         continue;
       }
@@ -230,11 +237,8 @@ class RolePolicy {
       if (!matchedResource) continue;
 
       // Allowlist deny — record WHY for decision tracing.
-      meta.actions[action] = {
-        matchedPolicy: metaSrcBase,
-        reason: conditionFailed ? 'condition-not-met' : 'rule-miss',
-      };
-      if (this.scope) meta.actions[action].matchedScope = this.scope;
+      const reason = conditionFailed ? 'condition-not-met' : 'rule-miss';
+      setOwn(meta.actions, action, this.#actionMeta({ matchedPolicy: metaSrcBase, reason }));
       effects.set(action, Effect.Deny);
     }
 

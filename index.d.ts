@@ -794,6 +794,9 @@ export type KerberosConfigErrorCode =
 export type KerberosPolicyErrorCode =
   | 'ALX_ERR_INVALID_POLICY'
   | 'ALX_ERR_DUPLICATE_POLICY'
+  | 'ALX_ERR_DUPLICATE_DERIVED_ROLE'
+  | 'ALX_ERR_UNRESOLVED_DERIVED_ROLE'
+  | 'ALX_ERR_ASYNC_CONDITION'
   | 'ALX_ERR_CONDITION_FAILED';
 
 export type KerberosValidationErrorCode =
@@ -1233,6 +1236,14 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   cacheRetry?: KerberosCacheRetry | null;
   /** Prefix prepended to every cache key (policies + derived roles) for per-tenant/per-environment namespacing on shared stores. */
   cacheKeyPrefix?: string;
+  /**
+   * What a cached policy or derived-roles document that cannot be read means.
+   * `'throw'` (default) raises `KerberosCodecError`, which follows `onError`.
+   * `'last-valid'` keeps the last version of the document this engine could
+   * build, as a Cerbos PDP does, and raises only when there is none. `'miss'`
+   * reads it as absent, which drops any DENY it held.
+   */
+  onCorruptPolicy?: 'throw' | 'last-valid' | 'miss';
   codec?: PolicyCodec;
   /** ReBAC resolver used for relation-backed derived roles. */
   relations?: KerberosRelationsResolver<S> | null;

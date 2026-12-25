@@ -12,7 +12,8 @@
  * folds the branch to FALSE, which can collapse the whole plan.
  */
 
-const { KerberosConfigError } = require('../errors.js');
+const { KerberosConfigError, KerberosRelationsError } = require('../errors.js');
+const { isKerberosError, messageOf } = require('../error-tools.js');
 const {
   andNode,
   constNode,
@@ -26,28 +27,39 @@ const {
   toFilter,
 } = require('./nodes.js');
 
+const lookupError = (node, problem, options = {}) =>
+  new KerberosRelationsError(`The lookup of relation "${node.relation}" ${problem}`, {
+    ...options,
+    code: 'ALX_ERR_RELATION_LOOKUP',
+  });
+
+const ask = async (lookup, node) => {
+  try {
+    return await lookup({ name: node.name, relation: node.relation });
+  } catch (error) {
+    if (isKerberosError(error)) throw error;
+    throw lookupError(node, `failed: ${messageOf(error)}`, { cause: error });
+  }
+};
+
+// Any iterable of ids works (array, Set, generator); strings are scalars, not
+// id lists.
+const isList = (value) => typeof value === 'object' && value !== null && typeof value[Symbol.iterator] === 'function';
+
 async function resolveRelationIds(lookup, node) {
-  const resolved = await lookup({ name: node.name, relation: node.relation });
+  const resolved = await ask(lookup, node);
   // A lookup may return an `{ ids, truncated }` envelope to signal an
   // INCOMPLETE id list (e.g. a resolver that capped at maxResults). Baking a
-  // truncated list into an `in(...)` operand would silently drop authorized
-  // rows from the translated query, so a truncated lookup degrades to
-  // `opaque` — the plan's documented "statically unplannable, post-filter"
-  // contract. Plain iterables (array, Set, generator) keep working unchanged.
-  const isEnvelope =
-    resolved !== null &&
-    typeof resolved === 'object' &&
-    typeof resolved[Symbol.iterator] !== 'function' &&
-    ('ids' in resolved || 'truncated' in resolved);
-  const truncated = isEnvelope && Boolean(resolved.truncated);
+  // truncated list into an `in(...)` operand would drop authorized rows from
+  // the translated query, and under a DENY let forbidden ones through, so a
+  // truncated lookup degrades to `opaque` — the plan's documented "statically
+  // unplannable, post-filter" contract.
+  const isEnvelope = typeof resolved === 'object' && resolved !== null && !isList(resolved);
+  if (isEnvelope && resolved.truncated) return { list: [], truncated: true };
   const ids = isEnvelope ? resolved.ids : resolved;
-  const list = [];
-  // Any iterable of ids works (array, Set, generator); strings are scalars,
-  // not id lists.
-  if (ids !== null && ids !== undefined && typeof ids !== 'string' && typeof ids[Symbol.iterator] === 'function') {
-    for (const id of ids) list.push(id);
-  }
-  return { list, truncated };
+  // "Not a list" is not "no ids": under a DENY an empty list allows every row.
+  if (!isList(ids)) throw lookupError(node, 'returned no list of ids — return an empty list when there are none');
+  return { list: [...ids], truncated: false };
 }
 
 async function expandLogical(node, expandOne) {

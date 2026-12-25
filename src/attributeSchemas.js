@@ -25,6 +25,7 @@
 
 const { KerberosConfigError, KerberosValidationError } = require('./errors.js');
 const { ajvIssues, zodIssues } = require('./error-tools.js');
+const { readRecord } = require('./options.js');
 
 const ENFORCEMENT_LEVELS = new Set(['none', 'warn', 'reject']);
 
@@ -89,9 +90,7 @@ function compileDefinition(ref, definition, ajv) {
  */
 function createAttributeSchemaRegistry(options, ajv) {
   if (options === undefined || options === null) return null;
-  if (typeof options !== 'object') {
-    throw new KerberosConfigError('Invalid schemas option — expected an object like { enforcement, definitions }');
-  }
+  readRecord(options, ['enforcement', 'definitions'], 'schemas option');
   const enforcement = options.enforcement ?? 'reject';
   if (!ENFORCEMENT_LEVELS.has(enforcement)) {
     throw new KerberosConfigError(`Invalid schemas.enforcement "${enforcement}" — expected 'none', 'warn' or 'reject'`);

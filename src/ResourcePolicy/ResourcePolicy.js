@@ -5,6 +5,8 @@ const { evaluateDecisionLayer } = require('../decision.js');
 const { createRuleIndex } = require('../ruleIndex.js');
 
 const { ALL_ROLES, Effect } = require('../schemas');
+const { getOwn, setOwn } = require('../own-property.js');
+const { assertResourcePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policyParsers.js');
 
 /**
@@ -52,6 +54,7 @@ class ResourcePolicy {
    */
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(ResourcePolicy.parseShape(shape, options));
+    assertResourcePolicy(this.#shape?.resourcePolicy);
     if (this.#shape.resourcePolicy.constants) {
       this.#shape.resourcePolicy.constants = ResourcePolicy.parseConstants(
         this.#shape.resourcePolicy.constants,
@@ -337,8 +340,7 @@ class ResourcePolicy {
     // against, even undecided ones (the engine-level walk reserves that for
     // deciding policies).
     for (const action of req.actions) {
-      meta.actions[action] = { matchedPolicy: this.srcBase, ...meta.actions[action] };
-      if (meta.actions[action].matchedScope === '') delete meta.actions[action].matchedScope;
+      setOwn(meta.actions, action, { matchedPolicy: this.srcBase, ...getOwn(meta.actions, action) });
     }
     return { effects, outputs, meta };
   }

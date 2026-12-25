@@ -20,7 +20,8 @@
  * documented as "author boolean attrs explicitly in plannable policies".
  */
 
-const { EXPR_META, evalExprAst } = require('../caching/codec.js');
+const { evalExprAst } = require('../caching/codec.js');
+const { EXPR_META, assertBooleanResult } = require('../caching/expr-value.js');
 const { andNode, constNode, createDispatch, exprNode, notNode, opaqueNode, orNode, toOperand } = require('./nodes.js');
 
 const BLOCKED_KEYS = new Set(['__proto__', 'prototype', 'constructor']);
@@ -48,6 +49,8 @@ const JS_TO_CERBOS_BINARY = createDispatch({
 const BOOLEAN_RESULT_OPS = new Set(['and', 'or', 'not', 'eq', 'ne', 'lt', 'le', 'gt', 'ge', 'in']);
 
 const OPAQUE = Object.freeze({ k: 'opaque' });
+
+const ignore = () => {};
 
 function constPV(value) {
   return { k: 'const', v: value };
@@ -183,7 +186,10 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
       const R = createThrowingResource(knownR);
       const req = { P: principal, R, principal, resource: R, actions, constants: C, C };
       try {
-        plan = constPV(fn(req));
+        const value = fn(req);
+        // The runtime refuses a promise; as a constant it would be truthy.
+        if (typeof value?.then === 'function') value.then(undefined, ignore);
+        plan = typeof value?.then === 'function' ? OPAQUE : constPV(value);
       } catch {
         plan = OPAQUE;
       }
@@ -515,7 +521,12 @@ function createExprPlanner({ principal, resource, actions, constants, variables 
     currentSrc = meta.expr;
     currentRelational = meta.relational;
     try {
-      return planBool(meta.ast);
+      const node = planBool(meta.ast);
+      if (node.t !== 'const' || !node.v) return node;
+      // Always satisfied, so its value is known: the runtime's rule applies to it.
+      const value = planValue(meta.ast);
+      if (value.k === 'const') assertBooleanResult(value.v);
+      return node;
     } finally {
       currentSrc = outerSrc;
       currentRelational = outerRelational;

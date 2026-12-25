@@ -27,6 +27,16 @@ const {
 } = require('../lifecycle.js');
 const { KerberosCodecError, KerberosConfigError, KerberosHookError, KerberosRelationsError } = require('../errors.js');
 const { messageOf, toValidationError } = require('../error-tools.js');
+const {
+  assertBackends,
+  readCacheRetry,
+  readChoice,
+  readDuration,
+  readFunction,
+  readLimit,
+  readMaxListeners,
+  readRecord,
+} = require('../options.js');
 const { resolveValidationAdapter } = require('../validation');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
@@ -47,6 +57,30 @@ const DEFAULT_MAX_DEPTH = 50;
 const DEFAULT_MAX_RESULTS = 1000;
 
 const SUBJECT_WILDCARD_ID = '*';
+
+const RESOLVER_OPTIONS = [
+  'schema',
+  'tuples',
+  'cache',
+  'cacheRetry',
+  'codec',
+  'logger',
+  'telemetry',
+  'subjectType',
+  'mapPrincipal',
+  'mapResource',
+  'reverseIndex',
+  'maxDepth',
+  'maxResults',
+  'maxConcurrency',
+  'onTruncated',
+  'hooks',
+  'hooksTimeoutMs',
+  'maxListeners',
+  'z',
+  'ajv',
+  'typebox',
+];
 
 const tupleError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_TUPLE' });
 const argumentError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
@@ -286,74 +320,30 @@ class RelationResolver {
    * @param {object} options
    */
   constructor(options = {}) {
-    const {
-      schema,
-      tuples,
-      cache,
-      cacheRetry,
-      codec,
-      logger,
-      telemetry,
-      subjectType = 'user',
-      mapPrincipal,
-      mapResource,
-      reverseIndex = false,
-      maxDepth,
-      maxResults,
-      maxConcurrency,
-      onTruncated,
-      hooks,
-      hooksTimeoutMs,
-      maxListeners,
-      z,
-      ajv,
-      typebox,
-    } = options;
-
-    if (maxConcurrency !== undefined && maxConcurrency !== null) {
-      if (typeof maxConcurrency !== 'number' || Number.isNaN(maxConcurrency) || maxConcurrency < 1) {
-        throw new KerberosConfigError('Invalid maxConcurrency option — expected a number >= 1');
-      }
+    readRecord(options, RESOLVER_OPTIONS, 'resolver options');
+    assertBackends(options);
+    const { schema, tuples, codec, subjectType = 'user', reverseIndex = false, hooks, z, ajv, typebox } = options;
+    if (typeof reverseIndex !== 'boolean') {
+      throw new KerberosConfigError('Invalid reverseIndex option — expected true or false');
     }
-
-    if (onTruncated !== undefined && onTruncated !== null && onTruncated !== 'ignore' && onTruncated !== 'throw') {
-      throw new KerberosConfigError(`Invalid onTruncated option "${onTruncated}" — expected 'ignore' or 'throw'`);
-    }
-
-    // Same contract (and TypeError, like the engine) as the `hooks` option.
-    if (hooksTimeoutMs !== undefined && hooksTimeoutMs !== null) {
-      if (typeof hooksTimeoutMs !== 'number' || !Number.isFinite(hooksTimeoutMs) || hooksTimeoutMs < 0) {
-        throw new KerberosConfigError('Invalid hooksTimeoutMs option — expected a non-negative finite number');
-      }
-      this.#hooksTimeoutMs = hooksTimeoutMs;
-    }
-    if (maxListeners !== undefined && maxListeners !== null) {
-      if (typeof maxListeners !== 'number' || !Number.isInteger(maxListeners) || maxListeners < 0) {
-        throw new KerberosConfigError(
-          'Invalid maxListeners option — expected a non-negative integer (0 disables the warning)',
-        );
-      }
-    }
+    this.#hooksTimeoutMs = readDuration(options, 'hooksTimeoutMs', 0);
 
     this.#schema = schema instanceof RelationSchema ? schema : new RelationSchema(schema, { z, ajv, typebox, codec });
     for (const type of this.#schema.definitions.keys()) this.#validKinds.add(type);
     this.#limits = {
-      maxDepth: maxDepth ?? DEFAULT_MAX_DEPTH,
-      maxResults: maxResults ?? DEFAULT_MAX_RESULTS,
-      // 'throw' turns a maxResults truncation of lookupSubjects /
-      // lookupResources into a typed error instead of a silently narrowed
-      // result — for authorization filtering (query-plan expansion), a loud
-      // failure beats missing authorized rows. Default 'ignore' preserves the
-      // historical cap-and-return behavior.
-      onTruncated: onTruncated ?? 'ignore',
+      maxDepth: readLimit(options, 'maxDepth', DEFAULT_MAX_DEPTH),
+      maxResults: readLimit(options, 'maxResults', DEFAULT_MAX_RESULTS),
+      // A list cut at `maxResults` is not the answer: as a filter it drops rows
+      // the subject may see, and under a DENY it lets through rows it may not.
+      // 'ignore' returns the cut list.
+      onTruncated: readChoice(options, 'onTruncated', ['throw', 'ignore']),
       // Bounds the candidate-verification fan-out of lookupResources (the one
-      // wave that scales with tuple volume, not schema size). Infinity =
-      // historical unbounded behavior.
-      maxConcurrency: Number.isFinite(maxConcurrency) ? maxConcurrency : Infinity,
+      // wave that scales with tuple volume, not schema size).
+      maxConcurrency: readLimit(options, 'maxConcurrency', Infinity),
     };
-    this.#reader = createCacheReader(cache, cacheRetry);
-    this.#log = createLoggerWriter(logger);
-    this.#telemetry = createTelemetryWriter(telemetry);
+    this.#reader = createCacheReader(options.cache, readCacheRetry(options));
+    this.#log = createLoggerWriter(options.logger);
+    this.#telemetry = createTelemetryWriter(options.telemetry);
     // The runner validates the option (TypeError on unknown/non-function
     // hooks, like the engine's — not KerberosRelationsError).
     this.#reportSinkFailure = createSinkFailureReporter({
@@ -371,15 +361,15 @@ class RelationResolver {
     });
     this.#events = createEventHub({
       allowed: RESOLVER_EVENTS,
-      maxListeners: maxListeners ?? undefined,
+      maxListeners: readMaxListeners(options),
       onLeak: createLeakReporter('Kerberos.js relations'),
       onSwallowed: (error) => this.#observabilityFailure(error, 'events'),
     });
-    this.#includeIdentity = telemetry?.includeIdentity !== false;
+    this.#includeIdentity = options.telemetry?.includeIdentity !== false;
     this.#subjectType = subjectType;
-    if (typeof mapPrincipal === 'function') this.#mapPrincipal = mapPrincipal;
-    if (typeof mapResource === 'function') this.#mapResource = mapResource;
-    this.#reverseIndex = reverseIndex === true;
+    this.#mapPrincipal = readFunction(options, 'mapPrincipal');
+    this.#mapResource = readFunction(options, 'mapResource');
+    this.#reverseIndex = reverseIndex;
 
     this.#checkArgsValidator = resolveValidationAdapter({
       z,

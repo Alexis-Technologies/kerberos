@@ -1,0 +1,14 @@
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: doc
+  rules:
+    - actions: ['*']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+    - actions: ['delete']
+      effect: EFFECT_DENY
+      roles: ['*']
+      condition:
+        match:
+          expr: evil(R)

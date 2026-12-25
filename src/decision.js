@@ -31,6 +31,7 @@
 
 const { Effect } = require('./schemas');
 const { matchesPattern } = require('./matching.js');
+const { setOwn } = require('./own-property.js');
 
 /**
  * Does `rule` (already known to have fired) reach principal role `role`?
@@ -201,8 +202,9 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
 
     if (winningAllow) {
       effects.set(action, Effect.Allow);
-      actionsMeta[action] = { matchedPolicy: winningAllow.matchedPolicy, matchedRule: winningAllow.matchedRule };
-      if (winningAllow.scope) actionsMeta[action].matchedScope = winningAllow.scope;
+      const meta = { matchedPolicy: winningAllow.matchedPolicy, matchedRule: winningAllow.matchedRule };
+      if (winningAllow.scope) meta.matchedScope = winningAllow.scope;
+      setOwn(actionsMeta, action, meta);
       continue;
     }
 
@@ -214,12 +216,12 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
       if (firstDenyMeta.matchedRule) meta.matchedRule = firstDenyMeta.matchedRule;
       if (firstDenyMeta.reason) meta.reason = firstDenyMeta.reason;
       if (firstDenyMeta.scope) meta.matchedScope = firstDenyMeta.scope;
-      actionsMeta[action] = meta;
+      setOwn(actionsMeta, action, meta);
     } else {
       // Nothing fired anywhere: default deny, explained.
       const meta = { reason: conditionFailed ? 'condition-not-met' : 'rule-miss' };
       if (mostSpecificSrcBase) meta.matchedPolicy = mostSpecificSrcBase;
-      actionsMeta[action] = meta;
+      setOwn(actionsMeta, action, meta);
     }
   }
 

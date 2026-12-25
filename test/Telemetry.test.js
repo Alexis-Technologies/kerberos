@@ -39,6 +39,27 @@ const policies = [
   },
 ];
 
+const brokenPolicies = [
+  {
+    resourcePolicy: {
+      version: 'default',
+      resource: 'expense',
+      rules: [
+        {
+          actions: ['view'],
+          effect: Effect.Allow,
+          roles: ['USER'],
+          condition: {
+            match() {
+              throw new Error('condition boom');
+            },
+          },
+        },
+      ],
+    },
+  },
+];
+
 const principal = { id: 'sally', roles: ['USER'] };
 const resource = { id: 'expense1', kind: 'expense' };
 
@@ -76,9 +97,8 @@ describe('Telemetry', () => {
       assert.equal(await kerberos.isAllowed({ principal, action: 'delete', resource }), false);
     });
 
-    it('should ignore non-object telemetry values', async () => {
-      const kerberos = new Kerberos(policies, [], { telemetry: true });
-      assert.equal(await kerberos.isAllowed({ principal, action: 'view', resource }), true);
+    it('should refuse telemetry that is not an object', () => {
+      assert.throws(() => new Kerberos(policies, [], { telemetry: true }), { code: 'ALX_ERR_INVALID_OPTION' });
     });
 
     it('should disable telemetry when neither tracer nor meter resolves', async () => {
@@ -170,13 +190,13 @@ describe('Telemetry', () => {
     it("should set ERROR status and still return the fallback when onError is 'deny'", async () => {
       const { exporter, tracer } = createTraceSetup();
       const { reader, exporter: metricExporter, meter } = createMetricSetup();
-      const kerberos = new Kerberos(policies, [], {
+      const kerberos = new Kerberos(brokenPolicies, [], {
         logger: silentLogger,
         onError: 'deny',
         telemetry: { tracer, meter },
       });
 
-      const result = await kerberos.isAllowed({});
+      const result = await kerberos.isAllowed({ principal, action: 'view', resource });
       assert.equal(result, false);
 
       const [span] = exporter.getFinishedSpans();
@@ -286,7 +306,7 @@ describe('Telemetry', () => {
     it('should propagate authorization errors through a working tracer untouched', async () => {
       const { tracer } = createTraceSetup();
       const kerberos = new Kerberos(policies, [], { telemetry: { tracer } });
-      await assert.rejects(() => kerberos.isAllowed({}), TypeError);
+      await assert.rejects(() => kerberos.isAllowed({}), { code: 'ALX_ERR_VALIDATION' });
     });
 
     it('should fall back to startSpan when the tracer lacks startActiveSpan', async () => {

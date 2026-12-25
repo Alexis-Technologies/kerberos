@@ -1,5 +1,7 @@
 const { parseOutputsShape } = require('./validation');
 
+const ignore = () => {};
+
 /**
  * Evaluates policy outputs for activated rules.
  */
@@ -53,7 +55,10 @@ class Outputs {
       // callers don't surface spurious `{ val: null }` outputs.
       if (!outputFunction) return null;
 
-      return { src, val: outputFunction(req) ?? null };
+      const val = outputFunction(req) ?? null;
+      if (typeof val?.then !== 'function') return { src, val };
+      val.then(undefined, ignore);
+      return { src, val: { error: 'Output function evaluation failed', message: 'returned a promise' } };
     } catch (error) {
       // If output function fails, add error information
       return { src, val: { error: 'Output function evaluation failed', message: error.message } };

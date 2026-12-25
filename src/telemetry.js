@@ -1,3 +1,6 @@
+const { getOwn } = require('./own-property.js');
+const { readRecord } = require('./options.js');
+
 // OpenTelemetry status code for errors. The numeric values are frozen by the
 // OTel specification (0 = UNSET, 1 = OK, 2 = ERROR), so hardcoding avoids any
 // dependency on the @opentelemetry/api module for constants.
@@ -81,7 +84,8 @@ function createDisabledTelemetryWriter() {
  * @param {{ api?: object, tracer?: object, meter?: object, includeIdentity?: boolean } | null | undefined} telemetry
  */
 function createTelemetryWriter(telemetry) {
-  if (!telemetry || typeof telemetry !== 'object') return createDisabledTelemetryWriter();
+  if (telemetry === undefined || telemetry === null || telemetry === false) return createDisabledTelemetryWriter();
+  readRecord(telemetry, ['api', 'tracer', 'meter', 'includeIdentity'], 'telemetry option');
 
   let tracer = null;
   let meter = null;
@@ -246,7 +250,7 @@ function createTelemetryWriter(telemetry) {
         for (const { req, result } of input) {
           for (const action of req.actions) {
             const effect = normalizeEffect(result.effects.get(action));
-            const actionMeta = result.meta?.actions?.[action];
+            const actionMeta = result.meta ? getOwn(result.meta.actions, action) : undefined;
             decisionCount += 1;
 
             decisionsCounter?.add(1, { 'kerberos.effect': effect, 'kerberos.resource.kind': req.R.kind });

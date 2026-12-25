@@ -1,3 +1,5 @@
+const { KerberosConfigError } = require('./errors.js');
+
 const LEGACY_EXCLUDED_FOR_TABLE = new Set([
   'principalRoles',
   'principalScope',
@@ -213,9 +215,8 @@ function createStructuredLoggerWriter(logger) {
 }
 
 function createLoggerWriter(logger) {
-  if (!logger) return createDisabledLoggerWriter();
+  if (logger === undefined || logger === null || logger === false) return createDisabledLoggerWriter();
   if (logger === true) return createLegacyLoggerWriter(console);
-  if (typeof logger !== 'object') return createDisabledLoggerWriter();
   // Console-likes (console itself, custom table/group loggers) → legacy writer.
   if (isConsoleLikeLogger(logger)) return createLegacyLoggerWriter(logger);
   // Structured loggers (Pino, winston, consola, bunyan) → structured writer,
@@ -224,7 +225,10 @@ function createLoggerWriter(logger) {
   // A bare `console.log`-only shim (no table/group, no info/debug): preserve the
   // legacy behavior of emitting the summary line rather than silently dropping it.
   if (hasMethod(logger, 'log')) return createLegacyLoggerWriter(logger);
-  return createDisabledLoggerWriter();
+  // An audit log that silently goes nowhere is found when it is needed.
+  throw new KerberosConfigError(
+    'Invalid logger option — expected true, false or an object with info(), debug() or log()',
+  );
 }
 
 module.exports = {

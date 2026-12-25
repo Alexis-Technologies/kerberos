@@ -1,11 +1,12 @@
 const { KerberosConfigError, KerberosExprError } = require('../errors.js');
 const { messageOf } = require('../error-tools.js');
+const { setOwn } = require('../own-property.js');
+const { EXPR_META, describeOperand, wrongType } = require('./expr-value.js');
 
 const syntaxError = (message, cause) =>
   new KerberosExprError(message, cause === undefined ? {} : { cause, code: 'ALX_ERR_EXPR_SYNTAX' });
 const forbidden = (message) => new KerberosExprError(message, { code: 'ALX_ERR_EXPR_FORBIDDEN' });
 const overLimit = (message) => new KerberosExprError(message, { code: 'ALX_ERR_EXPR_LIMIT' });
-const wrongType = (message) => new KerberosExprError(message, { code: 'ALX_ERR_EXPR_TYPE' });
 
 // Keys that can be used to reach the prototype chain / function constructors.
 // Blocked regardless of how they are written (dot, computed, split, unicode),
@@ -74,13 +75,6 @@ const UNARY_OPS = createDispatch({
 // conformance/DIVERGENCES.md. Pass `relational: 'js'` to restore the
 // JavaScript semantics.
 const COMPARABLE_TYPES = new Set(['number', 'string', 'boolean']);
-
-function describeOperand(value) {
-  if (value === null) return 'null';
-  if (Array.isArray(value)) return 'list';
-  const type = typeof value;
-  return type === 'object' ? 'map' : type;
-}
 
 function assertComparable(operator, left, right) {
   // A MISSING attribute is not a type confusion, and JavaScript already gives
@@ -227,12 +221,6 @@ const GLOBAL_FUNCTIONS = {
 const ALLOWED_GLOBALS = { Math, Date };
 
 const DEFAULT_ROOTS = ['P', 'R', 'V', 'C'];
-
-// Compiled `{ $expr }` closures carry their source/AST under this symbol so the
-// query planner (src/planning/) can partially evaluate them. Non-enumerable,
-// and both the meta wrapper and the AST itself are frozen (the AST deeply, at
-// parse time) — the shared cached AST cannot be mutated through this seam.
-const EXPR_META = Symbol('kerberos.exprMeta');
 
 // Safe-by-default resource limits for expressions loaded from a remote store.
 // All three are overridable via createSafeExprCodec options (set a limit to
@@ -610,15 +598,7 @@ function deepTransform(value, handlers) {
   if (value && typeof value === 'object') {
     const out = {};
     for (const key of Object.keys(value)) {
-      const transformed = deepTransform(value[key], handlers);
-      // An own `__proto__` key in untrusted cached JSON must be copied as a plain
-      // data property instead of mutating the output object's prototype.
-      // `defineProperty` bypasses the `__proto__` setter.
-      if (key === '__proto__') {
-        Object.defineProperty(out, key, { value: transformed, enumerable: true, writable: true, configurable: true });
-      } else {
-        out[key] = transformed;
-      }
+      setOwn(out, key, deepTransform(value[key], handlers));
     }
     return out;
   }

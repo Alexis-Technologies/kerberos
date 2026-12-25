@@ -1,15 +1,24 @@
 const { parseVariablesShape } = require('./validation');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
+const { setOwn } = require('../own-property.js');
+
+const ignore = () => {};
 
 const evaluate = (name, variable, req) => {
+  let value = null;
   try {
-    return variable(req);
+    value = variable(req);
   } catch (error) {
     if (isKerberosError(error)) throw error;
     const options = { code: 'ALX_ERR_CONDITION_FAILED', cause: error };
     throw new KerberosPolicyError(`Variable "${name}" failed: ${messageOf(error)}`, options);
   }
+  if (typeof value?.then !== 'function') return value;
+  // A promise is truthy, so a condition over it would always hold.
+  value.then(undefined, ignore);
+  const message = `Variable "${name}" returned a promise. Variables are synchronous: load the data first and pass it in attr`;
+  throw new KerberosPolicyError(message, { code: 'ALX_ERR_ASYNC_CONDITION' });
 };
 
 /**
@@ -52,14 +61,7 @@ class Variables {
     for (const name in this.#shape) {
       if (!Object.prototype.hasOwnProperty.call(this.#shape, name)) continue;
       const value = evaluate(name, this.#shape[name], req);
-      // A variable literally named `__proto__` must become an own entry on `V`
-      // rather than mutating the prototype of the request context. `defineProperty`
-      // bypasses the `__proto__` setter and stores it as a plain data property.
-      if (name === '__proto__') {
-        Object.defineProperty(result, name, { value, enumerable: true, writable: true, configurable: true });
-      } else {
-        result[name] = value;
-      }
+      setOwn(result, name, value);
     }
     return result;
   }

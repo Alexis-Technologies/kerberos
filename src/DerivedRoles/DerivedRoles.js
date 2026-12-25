@@ -2,8 +2,8 @@ const { parseDerivedRolesShape } = require('./validation');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
 const { Conditions } = require('../Conditions');
-const { KerberosPolicyError } = require('../errors.js');
 const { compileMatcher } = require('../matching.js');
+const { assertDefinitions } = require('../policy-checks.js');
 const { parseConstants, parseVariables } = require('../policyParsers.js');
 
 /**
@@ -37,9 +37,11 @@ class DerivedRoles {
 
   #shape = null;
 
-  // Condition-backed definitions grouped by name (a set may define one name
-  // more than once), and their unique names in definition order — the lazy
-  // activation below evaluates by name.
+  /** @type {ReadonlySet<string>} */
+  #names = new Set();
+
+  // Condition-backed definitions by name, and their names in definition order —
+  // the lazy activation below evaluates by name.
   #conditionDefsByName = new Map();
 
   #conditionNames = [];
@@ -52,27 +54,12 @@ class DerivedRoles {
    */
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(DerivedRoles.parseShape(shape, options));
+    this.#names = assertDefinitions(this.#shape);
     if (this.#shape.constants) this.#shape.constants = DerivedRoles.parseConstants(this.#shape.constants, options);
     if (this.#shape.variables) this.#shape.variables = DerivedRoles.parseVariables(this.#shape.variables, options);
     if (this.#shape.definitions?.length) {
       const defs = [];
       for (const def of this.#shape.definitions) {
-        // A definition is either condition-backed (classic, condition
-        // required) or relation-backed (`relation:` present, condition and
-        // parentRoles become optional gates). Enforced here so the invariant
-        // holds even without a validation backend.
-        if (!def.condition && !def.relation) {
-          throw new KerberosPolicyError(
-            `Derived role definition "${def.name}" must declare a "condition" or a "relation"`,
-          );
-        }
-        // Same rule as every validation backend: a condition-backed
-        // definition is gated on its parent roles, so they are required.
-        if (!def.relation && !(Array.isArray(def.parentRoles) && def.parentRoles.length)) {
-          throw new KerberosPolicyError(
-            `Derived role definition "${def.name}" requires either "relation" or both "parentRoles" and "condition"`,
-          );
-        }
         // Never materialize an absent condition (e.g. as null): shapes may be
         // reused across instances, and a written `condition: null` would fail
         // the optional-field validation on the next construction.
@@ -88,12 +75,8 @@ class DerivedRoles {
         if (parsedDef.relation) {
           this.#hasRelationDefinitions = true;
         } else {
-          const sameName = this.#conditionDefsByName.get(parsedDef.name);
-          if (sameName) sameName.push(parsedDef);
-          else {
-            this.#conditionDefsByName.set(parsedDef.name, [parsedDef]);
-            this.#conditionNames.push(parsedDef.name);
-          }
+          this.#conditionDefsByName.set(parsedDef.name, parsedDef);
+          this.#conditionNames.push(parsedDef.name);
         }
       }
       this.#shape.definitions = defs;
@@ -109,6 +92,11 @@ class DerivedRoles {
 
   get name() {
     return this.#shape.name;
+  }
+
+  /** Every name this set defines, condition-backed or relation-backed. */
+  get names() {
+    return this.#names;
   }
 
   get roles() {
@@ -178,9 +166,8 @@ class DerivedRoles {
 
   /**
    * Lazy counterpart of {@link getActivated} for one request: `resolve(name)`
-   * evaluates that name's condition-backed definitions on first use and
-   * memoizes the answer — `{ parentRoles }` when one of them activates (the
-   * last active definition wins, as in `getActivated`), `null` otherwise.
+   * evaluates that name's condition-backed definition on first use and
+   * memoizes the answer — `{ parentRoles }` when it activates, `null` otherwise.
    * The engine only resolves the names a rule actually asks about, so a
    * definition no rule needs is never evaluated. `names` lists every
    * condition-backed name in definition order.
@@ -204,12 +191,12 @@ class DerivedRoles {
         let result = results.get(name);
         if (result !== undefined) return result;
         result = null;
-        const defs = defsByName.get(name);
-        if (defs) {
+        const def = defsByName.get(name);
+        if (def) {
           context ??= this.#buildEvalContext(req);
-          for (const def of defs) {
-            if (!def.parentRolesMatcher.matchesAny(context.principalRoles)) continue;
-            if (def.condition.isFulfilled(context.reqWithVariables)) result = { parentRoles: def.parentRoles };
+          const isReached = def.parentRolesMatcher.matchesAny(context.principalRoles);
+          if (isReached && def.condition.isFulfilled(context.reqWithVariables)) {
+            result = { parentRoles: def.parentRoles };
           }
         }
         results.set(name, result);

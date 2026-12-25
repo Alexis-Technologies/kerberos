@@ -110,7 +110,12 @@ function emitRequestEnd(events, fieldsOf, run, durationMs) {
 
 // Observability sinks whose failures are swallowed + counted + warned once
 // per sink (kerberos.observability.failures{kerberos.observability.sink}).
-const SINK_LABELS = Object.freeze({ logger: 'audit logger', hooks: 'lifecycle hook', events: 'event listener' });
+const SINK_LABELS = Object.freeze({
+  logger: 'audit logger',
+  hooks: 'lifecycle hook',
+  events: 'event listener',
+  getCallId: 'getCallId function',
+});
 
 /**
  * Builds the `(sinkError, sink) => void` reporter behind every guarded

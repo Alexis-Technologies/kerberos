@@ -2,6 +2,8 @@ const { parsePrincipalPolicyShape } = require('./validation');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
 const { Effect } = require('../schemas');
+const { setOwn } = require('../own-property.js');
+const { assertPrincipalPolicy } = require('../policy-checks.js');
 const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('../matching.js');
 const { createKeyedSelector } = require('../ruleIndex.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policyParsers.js');
@@ -37,6 +39,7 @@ class PrincipalPolicy {
 
   constructor(shape, options = {}) {
     this.#shape = cloneShapeTree(PrincipalPolicy.parseShape(shape, options));
+    assertPrincipalPolicy(this.#shape?.principalPolicy);
     if (this.#shape.principalPolicy.constants) {
       this.#shape.principalPolicy.constants = PrincipalPolicy.parseConstants(
         this.#shape.principalPolicy.constants,
@@ -103,6 +106,11 @@ class PrincipalPolicy {
 
   get shape() {
     return this.#shape;
+  }
+
+  #actionMeta(meta) {
+    if (this.scope) meta.matchedScope = this.scope;
+    return meta;
   }
 
   /**
@@ -178,8 +186,7 @@ class PrincipalPolicy {
 
       if (!matched) continue;
 
-      meta.actions[action] = { matchedPolicy: metaSrcBase, matchedRule };
-      if (this.scope) meta.actions[action].matchedScope = this.scope;
+      setOwn(meta.actions, action, this.#actionMeta({ matchedPolicy: metaSrcBase, matchedRule }));
 
       if (hasDeny) effects.set(action, Effect.Deny);
       else if (hasAllow) effects.set(action, Effect.Allow);

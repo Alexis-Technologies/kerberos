@@ -436,8 +436,9 @@ describe('Coverage: logging.js writer direct unit tests', () => {
     assert.equal(debugOnly.enabled, true);
   });
 
-  it('disables logging for objects that are neither legacy nor structured', () => {
-    const disabled = createLoggerWriter({ foo() {} });
+  it('should disable logging only when asked to, and refuse an object it cannot log with', () => {
+    assert.throws(() => createLoggerWriter({ foo() {} }), { code: 'ALX_ERR_INVALID_OPTION' });
+    const disabled = createLoggerWriter(false);
     assert.equal(disabled.enabled, false);
     disabled.write([], 'IsAllowed', 'call-1');
     disabled.debug({}, 'msg');
@@ -763,9 +764,9 @@ describe('Coverage: validation/index.js + ajv.js + caching/cache.js', () => {
     }
   });
 
-  it('createCacheReader disables itself for non-object caches and caches without a get() method', () => {
+  it('should refuse a cache without a get() method instead of running without it', () => {
     assert.equal(createCacheReader(false).enabled, false);
-    assert.equal(createCacheReader('not-an-object').enabled, false);
-    assert.equal(createCacheReader({}).enabled, false);
+    assert.throws(() => createCacheReader('not-an-object'), { code: 'ALX_ERR_INVALID_OPTION' });
+    assert.throws(() => createCacheReader({}), { code: 'ALX_ERR_INVALID_OPTION' });
   });
 });
