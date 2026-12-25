@@ -1,4 +1,4 @@
-function buildUserRolePolicy({ version = 'default', scope } = {}) {
+const buildUserRolePolicy = ({ version = 'default', scope } = {}) => {
   return {
     rolePolicy: {
       role: 'USER',
@@ -41,9 +41,9 @@ function buildUserRolePolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
-function buildScopedUserRolePolicy({ version = 'default', scope = 'acme.corp' } = {}) {
+const buildScopedUserRolePolicy = ({ version = 'default', scope = 'acme.corp' } = {}) => {
   return {
     rolePolicy: {
       role: 'USER',
@@ -58,9 +58,9 @@ function buildScopedUserRolePolicy({ version = 'default', scope = 'acme.corp' } 
       ],
     },
   };
-}
+};
 
-function buildManagerRolePolicy({ version = 'default', scope } = {}) {
+const buildManagerRolePolicy = ({ version = 'default', scope } = {}) => {
   return {
     rolePolicy: {
       role: 'MANAGER',
@@ -75,9 +75,9 @@ function buildManagerRolePolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
-function buildLimitedManagerRolePolicy({ version = 'default', scope } = {}) {
+const buildLimitedManagerRolePolicy = ({ version = 'default', scope } = {}) => {
   return {
     rolePolicy: {
       role: 'LIMITED_MANAGER',
@@ -93,7 +93,7 @@ function buildLimitedManagerRolePolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
 const userRolePolicy = buildUserRolePolicy();
 const scopedUserRolePolicy = buildScopedUserRolePolicy();

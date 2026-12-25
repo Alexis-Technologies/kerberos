@@ -13,15 +13,15 @@ const { z } = require('zod');
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('../mocks/index.js');
 const { Effect, Kerberos } = require('../../src/index.js');
 
-function createKerberosWithLogger(logger, options = {}) {
+const createKerberosWithLogger = (logger, options = {}) => {
   return new Kerberos([expensePolicy], [commonRolesPolicy], {
     logger,
     getCallId: () => 'call-123',
     ...options,
   });
-}
+};
 
-function withPatchedConsole(overrides, callback) {
+const withPatchedConsole = async (overrides, callback) => {
   const originalConsole = {};
 
   for (const [methodName, replacement] of Object.entries(overrides)) {
@@ -29,16 +29,14 @@ function withPatchedConsole(overrides, callback) {
     console[methodName] = replacement;
   }
 
-  return Promise.resolve()
-    .then(callback)
-    .finally(() => {
-      for (const [methodName, originalMethod] of Object.entries(originalConsole)) {
-        console[methodName] = originalMethod;
-      }
-    });
-}
+  try {
+    return await callback();
+  } finally {
+    Object.assign(console, originalConsole);
+  }
+};
 
-function createPinoCollector(level = 'info') {
+const createPinoCollector = (level = 'info') => {
   const lines = [];
   const destination = new Writable({
     write(chunk, _encoding, callback) {
@@ -70,14 +68,14 @@ function createPinoCollector(level = 'info') {
         .map((line) => JSON.parse(line));
     },
   };
-}
+};
 
-function splitLifecycleAndAuditEntries(entries) {
+const splitLifecycleAndAuditEntries = (entries) => {
   return {
     lifecycleEntries: entries.filter((entry) => typeof entry.event === 'string'),
     auditEntries: entries.filter((entry) => typeof entry.event !== 'string'),
   };
-}
+};
 
 describe('Kerberos logger support', () => {
   it('should preserve legacy table and json logging for logger: true', async () => {
@@ -399,7 +397,7 @@ describe('Kerberos logger support', () => {
   describe('audit completeness (wave-2)', () => {
     // Plain structured capture logger: info/debug/error only (no .log/.table),
     // so createLoggerWriter routes it to the structured writer.
-    function createCaptureLogger() {
+    const createCaptureLogger = () => {
       const info = [];
       const debug = [];
       const errors = [];
@@ -409,7 +407,7 @@ describe('Kerberos logger support', () => {
         error: (entry, msg) => errors.push({ ...entry, msg }),
         captured: { info, debug, errors },
       };
-    }
+    };
 
     const throwingPolicy = {
       resourcePolicy: {

@@ -13,39 +13,39 @@ export const HIGHLIGHT = 'kerberos';
 const trim = (value) => String(Number(value.toPrecision(3)));
 
 /** 779878 → "780k", 16685662 → "16.7M", 1219 → "1,219". */
-export function compact(value) {
+export const compact = (value) => {
   const abs = Math.abs(value);
   if (abs >= 1e6) return `${trim(value / 1e6)}M`;
   if (abs >= 1e4) return `${trim(value / 1e3)}k`;
   return Math.round(value).toLocaleString('en-US');
-}
+};
 
 /** Full integer with thousands separators, for tables. */
 export const grouped = (value) => Math.round(value).toLocaleString('en-US');
 
 /** The time one call takes at `perSecond` calls per second. */
-export function perCall(perSecond) {
+export const perCall = (perSecond) => {
   const seconds = 1 / perSecond;
   if (seconds >= 1e-3) return `${trim(seconds * 1e3)} ms`;
   if (seconds >= 1e-6) return `${trim(seconds * 1e6)} µs`;
   return `${trim(seconds * 1e9)} ns`;
-}
+};
 
-export function formatValue(value, unit) {
+export const formatValue = (value, unit) => {
   if (unit === 'ms') return `${value < 10 ? value.toFixed(1) : Math.round(value)} ms`;
   if (unit === 'KB') return `${value.toFixed(1)} KB`;
   if (unit === '×') return `×${value < 10 ? value.toFixed(1) : Math.round(value)}`;
   return compact(value);
-}
+};
 
 // ─── Scales ─────────────────────────────────────────────────────────────────
 
-function niceStep(raw) {
+const niceStep = (raw) => {
   const magnitude = 10 ** Math.floor(Math.log10(raw));
   const residual = raw / magnitude;
-  const nice = residual <= 1 ? 1 : residual <= 2 ? 2 : residual <= 5 ? 5 : 10;
-  return nice * magnitude;
-}
+  for (const nice of [1, 2, 5]) if (residual <= nice) return nice * magnitude;
+  return 10 * magnitude;
+};
 
 /**
  * `{ ticks: [{ value, label, at }], at(value) }` where `at` maps a value to
@@ -53,7 +53,7 @@ function niceStep(raw) {
  * decades around the data (bars then encode orders of magnitude, which the
  * charts say in their subtitle).
  */
-export function createScale(values, kind, unit) {
+export const createScale = (values, kind, unit) => {
   const max = Math.max(...values);
   if (kind === 'log') {
     const min = Math.min(...values.filter((value) => value > 0));
@@ -75,29 +75,29 @@ export function createScale(values, kind, unit) {
     ticks.push({ value, label, at: at(value) });
   }
   return { kind, at, ticks };
-}
+};
 
 // ─── Captions ───────────────────────────────────────────────────────────────
 
 const day = (iso) => iso.slice(0, 10);
 
-export function machineCaption(machine) {
+export const machineCaption = (machine) => {
   const parts = [machine.cpu, `${machine.cores} cores`, `Node ${machine.node}`];
   if (machine.docker) parts.push(`Docker ${machine.docker}`);
   return parts.join(' · ');
-}
+};
 
-export function compareCaption(compare) {
+export const compareCaption = (compare) => {
   const { method } = compare;
   return `${machineCaption(compare.machine)} · median of ${method.samples} × ${method.sampleMs / 1000} s samples, each library in a fresh process · ${day(compare.generatedAt)}`;
-}
+};
 
 // ─── Cross-library comparison ───────────────────────────────────────────────
 
 const byValueDesc = (a, b) => b.value - a.value;
 const byValueAsc = (a, b) => a.value - b.value;
 
-function libraryRow(library, value, extra) {
+const libraryRow = (library, value, extra) => {
   return {
     id: library.id,
     label: library.name,
@@ -106,26 +106,26 @@ function libraryRow(library, value, extra) {
     highlight: library.id === HIGHLIGHT,
     ...extra,
   };
-}
+};
 
-function versionNote(library) {
+const versionNote = (library) => {
   const parts = [];
   if (library.package) parts.push(`${library.package}@${library.version}`);
   if (library.image) parts.push(library.runtime === 'service' ? library.image : `compiled with ${library.image}`);
   return parts.join(' · ');
-}
+};
 
 /** The engine's version as a reader would quote it: a sidecar's image tag, otherwise the npm package version. */
-export function engineVersion(library) {
+export const engineVersion = (library) => {
   if (library.runtime === 'service' && library.image) return library.image.split(':').pop();
   return `v${library.version}`;
-}
+};
 
-export function compareScenarios(compare) {
+export const compareScenarios = (compare) => {
   return compare.scenarios.map(({ id, title, description, unit }) => ({ id, title, description, unit }));
-}
+};
 
-export function compareModel(compare, scenarioId, scale = 'log') {
+export const compareModel = (compare, scenarioId, scale = 'log') => {
   const scenario = compare.scenarios.find((candidate) => candidate.id === scenarioId) ?? compare.scenarios[0];
   const perWhat = scenario.unit === 'batches/s' ? 'per batch' : 'per decision';
   const rows = compare.libraries
@@ -158,9 +158,9 @@ export function compareModel(compare, scenarioId, scale = 'log') {
     scale,
     groups,
   };
-}
+};
 
-export function coldStartModel(compare) {
+export const coldStartModel = (compare) => {
   const rows = compare.libraries
     .filter((library) => compare.coldStart[library.id])
     .map((library) => {
@@ -182,9 +182,9 @@ export function coldStartModel(compare) {
     scale: 'linear',
     groups: [{ id: 'all', label: null, rows }],
   };
-}
+};
 
-export function sizeModel(size) {
+export const sizeModel = (size) => {
   const rows = size.libraries
     .map((library) => {
       const wasm = library.policyWasm?.gzip ?? 0;
@@ -214,32 +214,30 @@ export function sizeModel(size) {
     scale: 'linear',
     groups: [{ id: 'all', label: null, rows }],
   };
-}
+};
 
 // ─── Kerberos releases ──────────────────────────────────────────────────────
 
 const SCALING = 'scaling — ';
 
-function compareVersions(a, b) {
+const compareVersions = (a, b) => {
   const pa = a.split('.').map(Number);
   const pb = b.split('.').map(Number);
   for (let i = 0; i < 3; i++) if (pa[i] !== pb[i]) return pa[i] - pb[i];
   return 0;
-}
+};
 
 /** Releases in bench/results/engine.json, oldest first. */
-export function releaseVersions(engine) {
-  return Object.keys(engine.releases).sort(compareVersions);
-}
+export const releaseVersions = (engine) => Object.keys(engine.releases).sort(compareVersions);
 
-export function latestRelease(engine) {
+export const latestRelease = (engine) => {
   const versions = releaseVersions(engine);
   const version = versions[versions.length - 1];
   return { version, ...engine.releases[version] };
-}
+};
 
 /** The current release's hot paths (the scaling sweeps go to `releaseModel`), grouped by API. */
-export function engineModel(engine) {
+export const engineModel = (engine) => {
   const release = latestRelease(engine);
   const groups = [];
   for (const scenario of release.scenarios) {
@@ -264,10 +262,10 @@ export function engineModel(engine) {
     scale: 'linear',
     groups,
   };
-}
+};
 
 /** Speed-up of every scaling sweep between the two newest releases that both have it. */
-export function releaseModel(engine) {
+export const releaseModel = (engine) => {
   const versions = releaseVersions(engine);
   const current = versions[versions.length - 1];
   const previous = [...versions]
@@ -307,8 +305,6 @@ export function releaseModel(engine) {
     current,
     groups: [{ id: 'all', label: null, rows }],
   };
-}
+};
 
-export function allRows(model) {
-  return model.groups.flatMap((group) => group.rows);
-}
+export const allRows = (model) => model.groups.flatMap((group) => group.rows);

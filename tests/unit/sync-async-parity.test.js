@@ -37,7 +37,7 @@ const alwaysMissCache = {
   },
 };
 
-function buildEngines(policies, derivedRoles) {
+const buildEngines = (policies, derivedRoles) => {
   return {
     syncEngine: new Kerberos(policies, derivedRoles, { getCallId: () => 'call-parity' }),
     asyncEngine: new Kerberos(policies, derivedRoles, {
@@ -46,15 +46,15 @@ function buildEngines(policies, derivedRoles) {
       getCallId: () => 'call-parity',
     }),
   };
-}
+};
 
-async function assertParity(policies, derivedRoles, checkArgs) {
+const assertParity = async (policies, derivedRoles, checkArgs) => {
   const { syncEngine, asyncEngine } = buildEngines(policies, derivedRoles);
   for (const includeMeta of [false, true]) {
     const args = { ...checkArgs, includeMeta };
     assert.deepEqual(await syncEngine.checkResources(args), await asyncEngine.checkResources(args));
   }
-}
+};
 
 describe('sync/async evaluation driver parity', () => {
   it('should match on the canonical expense fixtures (roles + derived roles + outputs)', async () => {

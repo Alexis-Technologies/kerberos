@@ -150,10 +150,8 @@ class PrincipalPolicy {
       // A Deny rule pins the matched rule (Deny wins), otherwise the latest
       // fulfilled Allow rule is recorded.
       let matchedRule = null;
-      let matchedRuleIsDeny = false;
       let matched = false;
       let hasDeny = false;
-      let hasAllow = false;
 
       for (const i of ruleIndices) {
         const rule = rules[i];
@@ -165,22 +163,15 @@ class PrincipalPolicy {
           const isConditionFulfilled = actionRule.condition ? actionRule.condition.isFulfilled(reqWithVariables) : true;
           const metaSrc = `${metaSrcBase}#${actionRule.name || `UNNAMED_RULE_${i + 1}_${j + 1}`}`;
 
-          if (actionRule.output) {
-            const output = actionRule.output.build(reqWithVariables, isConditionFulfilled, metaSrc);
-            if (output) outputs.set(output.src, output);
-          }
+          const output = actionRule.output?.build(reqWithVariables, isConditionFulfilled, metaSrc);
+          if (output) outputs.set(output.src, output);
 
           if (!isConditionFulfilled) continue;
 
           matched = true;
-          if (actionRule.effect === Effect.Deny) {
-            hasDeny = true;
-            matchedRule = metaSrc;
-            matchedRuleIsDeny = true;
-          } else if (actionRule.effect === Effect.Allow) {
-            hasAllow = true;
-            if (!matchedRuleIsDeny) matchedRule = metaSrc;
-          }
+          const isDeny = actionRule.effect === Effect.Deny;
+          if (isDeny || !hasDeny) matchedRule = metaSrc;
+          if (isDeny) hasDeny = true;
         }
       }
 
@@ -188,8 +179,7 @@ class PrincipalPolicy {
 
       setOwn(meta.actions, action, this.#actionMeta({ matchedPolicy: metaSrcBase, matchedRule }));
 
-      if (hasDeny) effects.set(action, Effect.Deny);
-      else if (hasAllow) effects.set(action, Effect.Allow);
+      effects.set(action, hasDeny ? Effect.Deny : Effect.Allow);
     }
 
     return { effects, outputs, meta };

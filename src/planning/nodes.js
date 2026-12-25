@@ -115,8 +115,8 @@ const notNode = (child) => {
 };
 
 const buildLogicalOperand = (node) => {
-  const operands = new Array(node.children.length);
-  for (let i = 0; i < node.children.length; i++) operands[i] = toOperand(node.children[i]);
+  const operands = [];
+  for (const child of node.children) operands.push(toOperand(child));
   return { expression: { operator: node.t, operands } };
 };
 
@@ -153,8 +153,8 @@ const toFilter = (node) => {
 };
 
 const fromOperandList = (operands) => {
-  const nodes = new Array(operands.length);
-  for (let i = 0; i < operands.length; i++) nodes[i] = fromOperand(operands[i]);
+  const nodes = [];
+  for (const operand of operands) nodes.push(fromOperand(operand));
   return nodes;
 };
 

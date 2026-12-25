@@ -30,7 +30,7 @@ const resourceMock = {
 };
 
 const variableSchema = {
-  isPublished: ({ R }) => R.attr.publishedAt != null && R.attr.publishedAt?.length > 0,
+  isPublished: ({ R }) => R.attr.publishedAt?.length > 0,
   label: ({ R }) => (R.attr.publishedAt ? 'Published' : 'Unpublished'),
   teams: () => ['red', 'blue'],
   lookup: () => ({ red: 9001, blue: 0 }),
@@ -58,7 +58,7 @@ describe('Variables', () => {
   it('should return variables with a missing value', () => {
     const variables = new Variables({
       ...variableSchema,
-      missing: ({ R }) => R.attr.missing != null,
+      missing: ({ R }) => R.attr.missing !== undefined,
     });
 
     assert.deepStrictEqual(variables.get(reqMock), {

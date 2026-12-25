@@ -12,14 +12,14 @@ const TESTS = path.join(__dirname, '..', 'fixtures', 'policy-tests');
 const { loadPolicyBundle } = require('../../loader.js');
 const { run: runCli } = require('../../src/cli/run.js');
 
-function run(args, options = {}) {
+const run = (args, options = {}) => {
   try {
     const stdout = execFileSync(process.execPath, [CLI, ...args], { encoding: 'utf8', ...options });
     return { status: 0, stdout, stderr: '' };
   } catch (error) {
     return { status: error.status, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
   }
-}
+};
 
 describe('kerberos CLI — test command', () => {
   it('should run a passing suite and exit 0', () => {

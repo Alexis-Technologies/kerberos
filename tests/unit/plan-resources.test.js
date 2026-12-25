@@ -31,15 +31,13 @@ const ALLOWED = PlanKind.AlwaysAllowed;
 const DENIED = PlanKind.AlwaysDenied;
 const CONDITIONAL = PlanKind.Conditional;
 
-function dynamicPolicy(shape) {
-  return deserializePolicy(shape, codec);
-}
+const dynamicPolicy = (shape) => deserializePolicy(shape, codec);
 
-async function planOf(kerberos, overrides = {}) {
+const planOf = async (kerberos, overrides = {}) => {
   const args = { principal: user, resource: docKind, action: 'view', ...overrides };
   if (overrides.actions) delete args.action;
   return kerberos.planResources(args);
-}
+};
 
 describe('planResources', () => {
   describe('resource layer', () => {

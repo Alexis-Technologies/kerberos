@@ -13,7 +13,7 @@ const { getOwn } = require('../own-property.js');
 const { UsageError } = require('./usage-error.js');
 
 const SUITE_FILE = /_test\.(ya?ml|json)$/i;
-const EXPECTATION_KEYS = ['principal', 'principals', 'resource', 'resources', 'actions'];
+const EXPECTATION_KEYS = new Set(['principal', 'principals', 'resource', 'resources']);
 
 const byName = (a, b) => a.name.localeCompare(b.name, 'en');
 
@@ -76,7 +76,7 @@ const readFixtures = (kind, expectation, fixtures, where) => {
 
 const assertExpectation = ({ actions, ...rest }, where) => {
   for (const key of Object.keys(rest)) {
-    if (!EXPECTATION_KEYS.includes(key)) throw new UsageError(`${where}: unsupported expectation key \`${key}\``);
+    if (!EXPECTATION_KEYS.has(key)) throw new UsageError(`${where}: unsupported expectation key \`${key}\``);
   }
   if (!actions || Object.keys(actions).length === 0) throw new UsageError(`${where}: expectation carries no actions`);
 };

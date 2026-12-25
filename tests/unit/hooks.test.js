@@ -38,7 +38,7 @@ const principal = { id: 'sally', roles: ['USER'] };
 const resource = { id: 'expense1', kind: 'expense' };
 const brokenResource = { id: 'b1', kind: 'broken' };
 
-function recorder(overrides = {}) {
+const recorder = (overrides = {}) => {
   const calls = [];
   const hooks = {};
   for (const name of ENGINE_HOOKS) {
@@ -49,13 +49,13 @@ function recorder(overrides = {}) {
     };
   }
   return { calls, hooks, names: () => calls.map((call) => call[0]) };
-}
+};
 
-function engine(hooks, options = {}) {
+const engine = (hooks, options = {}) => {
   return new Kerberos(policies, [], { hooks, getCallId: () => 'call-hooks', ...options });
-}
+};
 
-async function withPatchedWarn(callback) {
+const withPatchedWarn = async (callback) => {
   const warnings = [];
   const originalWarn = console.warn;
   console.warn = (message) => warnings.push(message);
@@ -65,7 +65,7 @@ async function withPatchedWarn(callback) {
     console.warn = originalWarn;
   }
   return warnings;
-}
+};
 
 describe('createHookRunner', () => {
   it('should return the disabled runner for null/undefined/empty/all-null hooks', async () => {
@@ -517,7 +517,7 @@ describe('RelationResolver hooks', () => {
   };
   const tuples = [{ resource: 'doc:d1', relation: 'viewer', subject: 'user:sally' }];
 
-  function resolverRecorder(overrides = {}) {
+  const resolverRecorder = (overrides = {}) => {
     const calls = [];
     const hooks = {};
     for (const name of RESOLVER_HOOKS) {
@@ -528,7 +528,7 @@ describe('RelationResolver hooks', () => {
       };
     }
     return { calls, hooks, names: () => calls.map((call) => call[0]) };
-  }
+  };
 
   it('should run beforeRequest/afterRequest around every public method with kind + callId', async () => {
     const { calls, hooks, names } = resolverRecorder();

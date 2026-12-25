@@ -35,6 +35,26 @@ const { FALSE, andNode, constNode, notNode, orNode, relationNode } = require('./
 const { createExprPlanner } = require('./partial-eval.js');
 const { matchesPattern, sanitizeResourceKind } = require('../matching.js');
 
+// A definition covers bucket `r` when its parentRoles glob-match r (bare `*`
+// matches every bucket; relation-backed definitions without parentRoles are
+// ungated). Coverage implies activation: r is one of the principal's roles.
+const definitionCoversBucket = (def, bucket) => {
+  if (!Array.isArray(def.parentRoles) || def.parentRoles.length === 0) return true;
+  for (const pattern of def.parentRoles) {
+    if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
+  }
+  return false;
+};
+
+/** Does this rule's roles field reach the bucket? Static (globs, bare `*`). */
+const rolesReachBucket = (roles, bucket) => {
+  if (!Array.isArray(roles)) return false;
+  for (const pattern of roles) {
+    if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
+  }
+  return false;
+};
+
 /**
  * Builds the query plan for one request.
  *
@@ -115,17 +135,6 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
 
   // ---- derived roles (per resource-chain policy) ---------------------------
 
-  // A definition covers bucket `r` when its parentRoles glob-match r (bare `*`
-  // matches every bucket; relation-backed definitions without parentRoles are
-  // ungated). Coverage implies activation: r is one of the principal's roles.
-  const definitionCoversBucket = (def, bucket) => {
-    if (!Array.isArray(def.parentRoles) || def.parentRoles.length === 0) return true;
-    for (const pattern of def.parentRoles) {
-      if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
-    }
-    return false;
-  };
-
   const derivedRoleNodes = new Map();
   const derivedRoleMaps = new Map();
   const definitionsOf = (set) => {
@@ -178,16 +187,16 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
     return node;
   };
 
-  // ---- role-policy rows ----------------------------------------------------
-
-  /** Does this rule's roles field reach the bucket? Static (globs, bare `*`). */
-  const rolesReachBucket = (roles, bucket) => {
-    if (!Array.isArray(roles)) return false;
-    for (const pattern of roles) {
-      if (pattern === '*' || (bucket !== null && matchesPattern(pattern, bucket))) return true;
-    }
-    return false;
+  /** When a rule reaches the bucket: always, never, or while one of its derived roles is active. */
+  const gateNode = (rule, bucket, entryIndex, sets) => {
+    if (rolesReachBucket(rule.roles, bucket)) return constNode(true);
+    if (!Array.isArray(rule.derivedRoles)) return FALSE;
+    const parts = [];
+    for (const name of rule.derivedRoles) parts.push(derivedRoleNode(entryIndex, sets, name, bucket));
+    return orNode(parts);
   };
+
+  // ---- role-policy rows ----------------------------------------------------
 
   // The allowlist node of one role policy for one action (conditions residual;
   // rules glob-match the kind and the action). The synthetic deny row is its
@@ -225,16 +234,7 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
         for (const index of policy.ruleIndicesFor(action)) {
           const rule = rules[index];
 
-          let gate = FALSE;
-          if (rolesReachBucket(rule.roles, bucket)) {
-            gate = constNode(true);
-          } else if (Array.isArray(rule.derivedRoles)) {
-            const derivedParts = [];
-            for (const name of rule.derivedRoles) {
-              derivedParts.push(derivedRoleNode(i, derivedRolesSets, name, bucket));
-            }
-            gate = orNode(derivedParts);
-          }
+          const gate = gateNode(rule, bucket, i, derivedRolesSets);
           if (gate === FALSE) continue;
 
           const node = andNode([gate, planner.planCondition(rule.condition)]);
@@ -258,8 +258,8 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
   };
 
   const layerNode = (action) => {
-    const parts = new Array(buckets.length);
-    for (let i = 0; i < buckets.length; i++) parts[i] = bucketAllowedNode(action, buckets[i]);
+    const parts = [];
+    for (const bucket of buckets) parts.push(bucketAllowedNode(action, bucket));
     return orNode(parts);
   };
 
@@ -274,11 +274,11 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
   // where ALL requested actions are allowed). One pass fills both the
   // per-action map and the conjunction input.
   const perAction = new Map();
-  const actionNodes = new Array(actions.length);
-  for (let i = 0; i < actions.length; i++) {
-    const node = planAction(actions[i]);
-    perAction.set(actions[i], node);
-    actionNodes[i] = node;
+  const actionNodes = [];
+  for (const action of actions) {
+    const node = planAction(action);
+    perAction.set(action, node);
+    actionNodes.push(node);
   }
   return { node: andNode(actionNodes), perAction };
 };

@@ -12,12 +12,12 @@ const { KerberosImportError, importCerbosPolicies, celToExpr, parseYamlDocuments
 
 const codec = createSafeExprCodec({ jsep });
 
-function buildEngine({ policies, derivedRoles }) {
+const buildEngine = ({ policies, derivedRoles }) => {
   return new Kerberos(
     policies.map((policy) => deserializePolicy(policy, codec)),
     derivedRoles.map((roles) => deserializePolicy(roles, codec)),
   );
-}
+};
 
 const EXPENSE_POLICY = `
 ---

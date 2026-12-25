@@ -4,7 +4,7 @@
  * `casl-per-request` builds the ability inside the timed call, which is the
  * realistic path when abilities are not cached between requests.
  */
-function defineRules(scenario, principal, { AbilityBuilder, createMongoAbility }) {
+const defineRules = (scenario, principal, { AbilityBuilder, createMongoAbility }) => {
   const { can, build } = new AbilityBuilder(createMongoAbility);
   if (principal.roles.includes('USER')) {
     if (scenario.id === 'rbac') can('view', 'post');
@@ -12,9 +12,9 @@ function defineRules(scenario, principal, { AbilityBuilder, createMongoAbility }
     else if (scenario.id === 'rules') for (const action of scenario.ruleActions) can(action, 'report');
   }
   return build();
-}
+};
 
-function createAdapter({ id, variant, perRequest, coldStart }) {
+const createAdapter = ({ id, variant, perRequest, coldStart }) => {
   return {
     id,
     name: 'CASL',
@@ -47,7 +47,7 @@ function createAdapter({ id, variant, perRequest, coldStart }) {
       };
     },
   };
-}
+};
 
 module.exports = {
   prebuilt: createAdapter({ id: 'casl', variant: 'ability built once per user', perRequest: false, coldStart: true }),

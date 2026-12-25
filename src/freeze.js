@@ -32,8 +32,8 @@ const deepFreeze = (node) => {
  */
 const cloneShapeTree = (value) => {
   if (Array.isArray(value)) {
-    const out = new Array(value.length);
-    for (let i = 0; i < value.length; i++) out[i] = cloneShapeTree(value[i]);
+    const out = [];
+    for (let i = 0; i < value.length; i++) out.push(cloneShapeTree(value[i]));
     return out;
   }
   if (value && typeof value === 'object') {

@@ -28,7 +28,7 @@ const PRINCIPAL_SCHEMA = {
   required: ['department'],
 };
 
-function buildEngine({ enforcement = 'reject', schemas, policies, options = {} } = {}) {
+const buildEngine = ({ enforcement = 'reject', schemas, policies, options = {} } = {}) => {
   return new Kerberos(
     policies ?? [
       {
@@ -53,7 +53,7 @@ function buildEngine({ enforcement = 'reject', schemas, policies, options = {} }
       ...options,
     },
   );
-}
+};
 
 const goodPrincipal = { id: 'u1', roles: ['USER'], attr: { department: 'finance' } };
 const goodResource = { kind: 'expense', id: 'e1', attr: { amount: 100 } };

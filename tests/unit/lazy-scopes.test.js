@@ -14,7 +14,7 @@ const output = (label) => ({
   when: { ruleActivated: () => `${label}:activated`, conditionNotMet: () => `${label}:not-met` },
 });
 
-function policies({ baseCondition, acmeCondition } = {}) {
+const policies = ({ baseCondition, acmeCondition } = {}) => {
   return [
     {
       resourcePolicy: {
@@ -55,7 +55,7 @@ function policies({ baseCondition, acmeCondition } = {}) {
       },
     },
   ];
-}
+};
 
 // Always-miss cache: forces the async driver with the same policies.
 const drivers = {

@@ -447,6 +447,25 @@ class CelParser {
     }
   }
 
+  /** The items of a list or a map literal; a trailing comma is allowed. */
+  parseItems(open, close, parseItem) {
+    this.expect(open);
+    const items = [];
+    while (!this.atPunct(close)) {
+      items.push(parseItem.call(this));
+      if (!this.atPunct(',')) break;
+      this.next();
+    }
+    this.expect(close);
+    return items;
+  }
+
+  parseEntry() {
+    const key = this.parseExpr();
+    this.expect(':');
+    return { key, value: this.parseExpr() };
+  }
+
   parsePrimary() {
     const token = this.peek();
     if (!token) this.fail('unexpected end of expression');
@@ -458,47 +477,8 @@ class CelParser {
         this.expect(')');
         return inner;
       }
-      if (token.value === '[') {
-        this.next();
-        const elements = [];
-        if (this.atPunct(']')) {
-          this.next();
-          return { type: 'list', elements };
-        }
-        for (;;) {
-          elements.push(this.parseExpr());
-          if (this.atPunct(',')) {
-            this.next();
-            if (this.atPunct(']')) break; // trailing comma
-            continue;
-          }
-          break;
-        }
-        this.expect(']');
-        return { type: 'list', elements };
-      }
-      if (token.value === '{') {
-        this.next();
-        const entries = [];
-        if (this.atPunct('}')) {
-          this.next();
-          return { type: 'map', entries };
-        }
-        for (;;) {
-          const key = this.parseExpr();
-          this.expect(':');
-          const value = this.parseExpr();
-          entries.push({ key, value });
-          if (this.atPunct(',')) {
-            this.next();
-            if (this.atPunct('}')) break; // trailing comma
-            continue;
-          }
-          break;
-        }
-        this.expect('}');
-        return { type: 'map', entries };
-      }
+      if (token.value === '[') return { type: 'list', elements: this.parseItems('[', ']', this.parseExpr) };
+      if (token.value === '{') return { type: 'map', entries: this.parseItems('{', '}', this.parseEntry) };
       if (token.value === '.') {
         this.fail('leading-dot absolute names (`.name`) are not supported', this.peek(), UNSUPPORTED);
       }

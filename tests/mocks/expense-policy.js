@@ -1,6 +1,6 @@
 const { Effect } = require('../../src/index.js');
 
-function buildExpensePolicy({ version = 'default', scope } = {}) {
+const buildExpensePolicy = ({ version = 'default', scope } = {}) => {
   return {
     resourcePolicy: {
       version,
@@ -114,7 +114,7 @@ function buildExpensePolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
 const expensePolicy = buildExpensePolicy();
 const expenseScopedPolicy = buildExpensePolicy({ version: '20210210', scope: 'acme.corp' });

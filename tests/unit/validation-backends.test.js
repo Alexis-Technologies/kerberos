@@ -29,9 +29,7 @@ const {
   userRolePolicy,
 } = require('../mocks/index.js');
 
-function createAjv() {
-  return registerAjvKeywords(new Ajv({ allErrors: true, strict: false }));
-}
+const createAjv = () => registerAjvKeywords(new Ajv({ allErrors: true, strict: false }));
 
 describe('Validation backends', () => {
   it('should validate Constants with Ajv JSON Schema support', () => {

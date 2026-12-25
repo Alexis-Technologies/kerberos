@@ -11,7 +11,7 @@ const jsep = jsepModule.default || jsepModule;
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
 
 // The canonical folder/document/group example used across the suite.
-function buildSchemaShape() {
+const buildSchemaShape = () => {
   return {
     relationSchema: {
       caveats: {
@@ -43,7 +43,7 @@ function buildSchemaShape() {
       },
     },
   };
-}
+};
 
 describe('RelationSchema', () => {
   describe('compilation', () => {
@@ -94,9 +94,7 @@ describe('RelationSchema', () => {
   });
 
   describe('compile-time failures', () => {
-    function withDefinitions(definitions) {
-      return { relationSchema: { definitions } };
-    }
+    const withDefinitions = (definitions) => ({ relationSchema: { definitions } });
 
     it('should throw when a name is declared as both relation and permission', () => {
       assert.throws(
@@ -441,7 +439,7 @@ describe('RelationSchema', () => {
 });
 
 // Static tuple fixture exercising every algebra feature of the example schema.
-function buildStaticTuples() {
+const buildStaticTuples = () => {
   return [
     'document:readme#owner@user:olga',
     'document:readme#viewer@group:eng#member',
@@ -478,14 +476,14 @@ function buildStaticTuples() {
     'folder:a#viewer@user:bob',
     'document:orphan#owner@user:olga',
   ];
-}
+};
 
 describe('RelationResolver', () => {
   const { RelationResolver } = require('../../src/relations/index.js');
 
-  function buildResolver(extra = {}) {
+  const buildResolver = (extra = {}) => {
     return new RelationResolver({ schema: buildSchemaShape(), tuples: buildStaticTuples(), ...extra });
-  }
+  };
 
   describe('check — static tuples', () => {
     const relations = buildResolver();
@@ -737,7 +735,7 @@ describe('RelationResolver', () => {
   });
 
   describe('cache-backed tuples', () => {
-    function buildCache(docs) {
+    const buildCache = (docs) => {
       const reads = [];
       return {
         reads,
@@ -746,7 +744,7 @@ describe('RelationResolver', () => {
           return docs[key];
         },
       };
-    }
+    };
 
     it('should fall back to the cache on a static miss and honor schema admission', async () => {
       const cache = buildCache({
@@ -1532,7 +1530,7 @@ describe('RelationResolver telemetry', () => {
   const { RelationResolver } = require('../../src/relations/index.js');
 
   // Minimal fake OTel tracer/meter capturing spans, counters and histograms.
-  function buildFakeTelemetry() {
+  const buildFakeTelemetry = () => {
     const counters = {};
     const histograms = {};
     const spans = [];
@@ -1569,7 +1567,7 @@ describe('RelationResolver telemetry', () => {
       },
     };
     return { telemetry: { tracer, meter }, counters, histograms, spans };
-  }
+  };
 
   it('should emit a span, the relations counter and the duration histogram for check', async () => {
     const fake = buildFakeTelemetry();
@@ -2279,7 +2277,7 @@ describe('RelationResolver — sharing unfinished subproblems', () => {
   const { RelationResolver } = require('../../src/relations/index.js');
 
   /** mulberry32 — tiny deterministic PRNG (same as tests/unit/fuzz.test.js). */
-  function createRandom(seed) {
+  const createRandom = (seed) => {
     let state = seed >>> 0;
     return () => {
       state = (state + 0x6d2b79f5) >>> 0;
@@ -2288,24 +2286,24 @@ describe('RelationResolver — sharing unfinished subproblems', () => {
       t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-  }
+  };
 
   // Fails the test instead of hanging it if a shared wait ever deadlocks.
-  function withinDeadline(promise, ms = 2000) {
+  const withinDeadline = (promise, ms = 2000) => {
     let timer;
     const deadline = new Promise((_resolve, reject) => {
       timer = setTimeout(() => reject(new Error(`still pending after ${ms} ms — deadlock?`)), ms);
     });
     return Promise.race([promise, deadline]).finally(() => clearTimeout(timer));
-  }
+  };
 
-  async function outcome(promise) {
+  const outcome = async (promise) => {
     try {
       return { value: await promise };
     } catch (error) {
       return { error };
     }
-  }
+  };
 
   const groupSchema = (caveats = undefined) => ({
     relationSchema: {

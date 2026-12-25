@@ -55,9 +55,7 @@ const {
   resourcesPolicy,
 } = require('../mocks/index.js');
 
-function createAjv() {
-  return registerAjvKeywords(new Ajv({ allErrors: true, strict: false }));
-}
+const createAjv = () => registerAjvKeywords(new Ajv({ allErrors: true, strict: false }));
 
 // ---------------------------------------------------------------------------
 // Shared jsep instance for codec-related tests.
@@ -165,7 +163,7 @@ describe('Coverage: Kerberos static parse methods across validation backends', (
 });
 
 describe('Coverage: RelationResolver construction across ajv / ajv+typebox validation backends', () => {
-  function buildSchema() {
+  const buildSchema = () => {
     return {
       relationSchema: {
         definitions: {
@@ -177,7 +175,7 @@ describe('Coverage: RelationResolver construction across ajv / ajv+typebox valid
         },
       },
     };
-  }
+  };
 
   it('should validate check/list/lookupSubjects/lookupResources args with a JSON Schema + Ajv backend', async () => {
     const relations = new RelationResolver({
@@ -645,9 +643,7 @@ describe('Coverage: telemetry.js writer direct unit tests', () => {
 });
 
 describe('Coverage: caching/codec.js operator + descriptor handlers', () => {
-  function evalExpr(expr, ctx = {}) {
-    return codec.compileExpr(expr)(ctx);
-  }
+  const evalExpr = (expr, ctx = {}) => codec.compileExpr(expr)(ctx);
 
   it('should evaluate every comparison/arithmetic/bitwise binary operator', () => {
     assert.equal(evalExpr('1 !== 2'), true);
@@ -699,13 +695,13 @@ describe('Coverage: caching/codec.js operator + descriptor handlers', () => {
 
 describe('Coverage: validation/index.js + ajv.js + caching/cache.js', () => {
   it('should build a validator adapter from a plain function validator (Ajv-compiled style)', () => {
-    function validator(value) {
+    const validator = (value) => {
       if (value !== 'ok') {
         validator.errors = [{ message: 'not ok' }];
         return false;
       }
       return true;
-    }
+    };
     const adapter = toValidationAdapter(validator);
     assert.equal(adapter.parse('ok'), 'ok');
     assert.throws(() => adapter.parse('bad'), { code: 'ALX_ERR_VALIDATION', message: /not ok/ });

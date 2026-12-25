@@ -11,14 +11,14 @@ const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[
  * Node exposes `crypto` / `performance` as configurable globals, so
  * defineProperty-based swapping is safe here.
  */
-function replaceGlobal(name, value) {
+const replaceGlobal = (name, value) => {
   const original = Object.getOwnPropertyDescriptor(globalThis, name);
   Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
   return () => {
     if (original) Object.defineProperty(globalThis, name, original);
     else delete globalThis[name];
   };
-}
+};
 
 describe('Runtime modules', () => {
   describe('interface parity', () => {

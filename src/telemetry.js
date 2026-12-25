@@ -72,6 +72,13 @@ const createDisabledTelemetryWriter = () => {
   };
 };
 
+const buildRequestAttributes = (reqKind, callId, reqId) => {
+  const attributes = { 'kerberos.req_kind': reqKind };
+  if (callId) attributes['kerberos.call_id'] = callId;
+  if (reqId) attributes['kerberos.req_id'] = reqId;
+  return attributes;
+};
+
 /**
  * Wraps user-supplied OpenTelemetry objects behind a writer used by the
  * Kerberos runtime. Following the same delegating philosophy as `logger` and
@@ -164,13 +171,6 @@ const createTelemetryWriter = (telemetry, { kindLabel = (kind) => kind } = {}) =
     } catch {
       // Nothing left to do — the swallow contract still holds.
     }
-  };
-
-  const buildRequestAttributes = (reqKind, callId, reqId) => {
-    const attributes = { 'kerberos.req_kind': reqKind };
-    if (callId) attributes['kerberos.call_id'] = callId;
-    if (reqId) attributes['kerberos.req_id'] = reqId;
-    return attributes;
   };
 
   const setDecisionAttributesOnSpan = (span, req, action, effect, actionMeta) => {

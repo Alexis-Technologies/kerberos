@@ -429,10 +429,11 @@ describe('in-memory policy keys', () => {
 describe('settleAll', () => {
   it('should wait for every sibling before it rethrows the first rejection', async () => {
     let isSettled = false;
-    const slow = tick().then(() => {
+    const settleLate = async () => {
+      await tick();
       isSettled = true;
-    });
-    await assert.rejects(settleAll([Promise.reject(new Error('first')), slow]), /first/);
+    };
+    await assert.rejects(settleAll([Promise.reject(new Error('first')), settleLate()]), /first/);
     assert.equal(isSettled, true);
   });
 });

@@ -50,17 +50,15 @@ const ENGINE_EVENTS = [
   'cache:error',
 ];
 
-function subscribeAll(target, names) {
+const subscribeAll = (target, names) => {
   const events = [];
   for (const name of names) target.on(name, (payload) => events.push({ name, payload }));
   return { events, names: () => events.map((event) => event.name) };
-}
+};
 
-function engine(options = {}) {
-  return new Kerberos(policies, [], { getCallId: () => 'call-events', ...options });
-}
+const engine = (options = {}) => new Kerberos(policies, [], { getCallId: () => 'call-events', ...options });
 
-async function withPatchedWarn(callback) {
+const withPatchedWarn = async (callback) => {
   const warnings = [];
   const originalWarn = console.warn;
   console.warn = (message) => warnings.push(message);
@@ -70,7 +68,7 @@ async function withPatchedWarn(callback) {
     console.warn = originalWarn;
   }
   return warnings;
-}
+};
 
 describe('engine events — order and payloads', () => {
   it('should emit request:start → decision → request:end for isAllowed', async () => {

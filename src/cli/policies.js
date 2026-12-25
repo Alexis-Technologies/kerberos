@@ -12,7 +12,7 @@ const { promises: loader } = require('../loader/index.js');
 const { UsageError } = require('./usage-error.js');
 
 const JSEP_PLUGINS = ['@jsep-plugin/object', '@jsep-plugin/ternary', '@jsep-plugin/new'];
-const SCHEMA_MODES = ['none', 'warn', 'reject'];
+const SCHEMA_MODES = new Set(['none', 'warn', 'reject']);
 
 const interop = (module) => module.default ?? module;
 
@@ -51,7 +51,7 @@ const usesExpressions = (value) => {
 };
 
 const createSchemaOptions = (mode, schemas, dir, requirers) => {
-  if (!SCHEMA_MODES.includes(mode)) throw new UsageError(`--schemas expects none, warn or reject (got ${mode})`);
+  if (!SCHEMA_MODES.has(mode)) throw new UsageError(`--schemas expects none, warn or reject (got ${mode})`);
   if (mode === 'none') return {};
   if (Object.keys(schemas).length === 0) {
     throw new UsageError(`--schemas ${mode}: no _schemas/ directory found under ${dir}`);

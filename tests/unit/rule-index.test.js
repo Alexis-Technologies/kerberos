@@ -6,7 +6,7 @@ const { createKeyedSelector, createRuleIndex, MAX_CACHED_KEYS, SPLIT_THRESHOLD }
 const { compileMatcher } = require('../../src/matching.js');
 
 /** mulberry32 — tiny deterministic PRNG (same as tests/unit/fuzz.test.js). */
-function createRandom(seed) {
+const createRandom = (seed) => {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -15,27 +15,27 @@ function createRandom(seed) {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
+};
 
 const pick = (random, items) => items[Math.floor(random() * items.length)];
 
-function pickSome(random, items, max) {
+const pickSome = (random, items, max) => {
   const count = 1 + Math.floor(random() * max);
   const picked = [];
   for (let i = 0; i < count; i++) picked.push(pick(random, items));
   return picked;
-}
+};
 
-function compiledRule(shape) {
+const compiledRule = (shape) => {
   const rule = { ...shape };
   Object.defineProperty(rule, 'actionsMatcher', { value: compileMatcher(shape.actions) });
   if (Array.isArray(shape.roles)) Object.defineProperty(rule, 'rolesMatcher', { value: compileMatcher(shape.roles) });
   return rule;
-}
+};
 
 // The pre-index evaluation loop, kept verbatim as the reference the index
 // must reproduce: scan EVERY rule for every action.
-function referenceEvaluate(policy, req, derivedRoles) {
+const referenceEvaluate = (policy, req, derivedRoles) => {
   const outputs = new Map();
   const actions = new Map();
   const principalRoles = req.P.roles ?? [];
@@ -56,7 +56,7 @@ function referenceEvaluate(policy, req, derivedRoles) {
       }
       if (!rolesMatch && !derivedRolesMatch) continue;
       const fulfilled = rule.condition ? rule.condition.isFulfilled(req) : true;
-      const src = `${policy.srcBase}#${rule.name || 'UNNAMED_RULE' + `_${i + 1}`}`;
+      const src = `${policy.srcBase}#${rule.name || `UNNAMED_RULE_${i + 1}`}`;
       if (rule.output) {
         const output = rule.output.build(req, fulfilled, src);
         if (output) outputs.set(output.src, output);
@@ -70,9 +70,9 @@ function referenceEvaluate(policy, req, derivedRoles) {
     }
   }
   return { outputs, actions };
-}
+};
 
-function comparable(result) {
+const comparable = (result) => {
   const actions = {};
   for (const [action, perAction] of result.actions) {
     actions[action] = {
@@ -82,7 +82,7 @@ function comparable(result) {
     };
   }
   return { actions, outputs: [...result.outputs.entries()] };
-}
+};
 
 const ACTION_NAMES = ['view', 'edit', 'delete', 'approve', 'view:public', 'view:private', 'archive:all'];
 const ACTION_PATTERNS = [...ACTION_NAMES, '*', 'view:*', 'v*', '**', 'a*'];
@@ -90,7 +90,7 @@ const ROLE_NAMES = ['USER', 'ADMIN', 'MANAGER', 'team_a', 'team_b', 'GUEST'];
 const ROLE_PATTERNS = [...ROLE_NAMES, '*', 'team_*', 'MAN*'];
 const DERIVED_NAMES = ['OWNER', 'APPROVER', 'REVIEWER'];
 
-function randomRule(random, index) {
+const randomRule = (random, index) => {
   const rule = {
     actions: pickSome(random, ACTION_PATTERNS, 3),
     effect: random() < 0.3 ? Effect.Deny : Effect.Allow,
@@ -115,7 +115,7 @@ function randomRule(random, index) {
   }
   if (random() < 0.5) rule.name = `rule_${index}`;
   return rule;
-}
+};
 
 describe('Rule index', () => {
   it('should return every rule of an action in rule order while the list is short', () => {
@@ -288,7 +288,7 @@ describe('Rule index — role buckets without catch-all rules', () => {
 describe('DerivedRoleView', () => {
   const { DerivedRoleView } = require('../../src/derived-role-view.js');
 
-  function activation(answers, { throwing = [] } = {}) {
+  const activation = (answers, { throwing = [] } = {}) => {
     const calls = [];
     return {
       calls,
@@ -299,7 +299,7 @@ describe('DerivedRoleView', () => {
         return answers[name] ?? null;
       },
     };
-  }
+  };
 
   it('should combine sets like the eager Map did: a later active set and a relation grant win', () => {
     const first = activation({ OWNER: { parentRoles: ['USER'] }, EDITOR: null });

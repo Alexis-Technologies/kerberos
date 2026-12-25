@@ -22,9 +22,9 @@ const principalPolicy = {
 
 const ryan = { id: 'ryan', roles: ['Z'] };
 
-async function allowed(kerberos, principal, action, kind) {
+const allowed = async (kerberos, principal, action, kind) => {
   return kerberos.isAllowed({ principal, action, resource: { id: 'r0', kind } });
-}
+};
 
 describe('resource kinds are matched the way Cerbos sanitizes them', () => {
   describe('principal-policy rules', () => {

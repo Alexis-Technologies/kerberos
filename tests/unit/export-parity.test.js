@@ -9,7 +9,7 @@ const path = require('node:path');
 // CLAUDE.md "update the d.ts too" checklist relied on humans for — the
 // missing-statics drift shipped precisely because nothing enforced it.
 
-function declaredValueExports(dtsFile) {
+const declaredValueExports = (dtsFile) => {
   const source = readFileSync(path.join(__dirname, '..', '..', dtsFile), 'utf8');
   const names = new Set();
   // Value exports only — `export type` / `export interface` have no runtime
@@ -17,7 +17,7 @@ function declaredValueExports(dtsFile) {
   const exportPattern = /^export (?:declare )?(?:abstract )?(?:class|function|const|enum|let|var) ([A-Za-z0-9_$]+)/gm;
   for (const match of source.matchAll(exportPattern)) names.add(match[1]);
   return names;
-}
+};
 
 const entryPoints = [
   ['index.js', 'index.d.ts', () => require('../../index.js')],

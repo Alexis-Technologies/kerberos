@@ -18,19 +18,19 @@ const RULES = [
   { name: 'auditor-deny', actions: ['close'], effect: Effect.Deny, roles: ['AUDITOR'] },
 ];
 
-function engine(rules, { derivedRoles = [], ...options } = {}) {
+const engine = (rules, { derivedRoles = [], ...options } = {}) => {
   const resourcePolicy = { version: 'default', resource: 'ticket', rules };
   if (derivedRoles.length) resourcePolicy.importDerivedRoles = derivedRoles.map((set) => set.name);
   return new Kerberos([{ resourcePolicy }], derivedRoles, options);
-}
+};
 
-async function decide(kerberos, roles, action = 'close', attr = {}) {
+const decide = async (kerberos, roles, action = 'close', attr = {}) => {
   const { results } = await kerberos.checkResources({
     principal: { id: 'p1', roles },
     resources: [{ resource: { kind: 'ticket', id: 't1', attr }, actions: [action] }],
   });
   return results[0].actions[action];
-}
+};
 
 describe('resource policy conflict resolution', () => {
   describe('across roles — allow wins (anti-lockout)', () => {
@@ -220,13 +220,13 @@ describe('resource policy conflict resolution', () => {
       rolePolicy: { role: 'WRITER', version: 'default', rules: [{ resource: 'report', allowActions: ['edit'] }] },
     };
 
-    async function decideReport(kerberos, roles, actions = ['view', 'edit', 'delete']) {
+    const decideReport = async (kerberos, roles, actions = ['view', 'edit', 'delete']) => {
       const { results } = await kerberos.checkResources({
         principal: { id: 'p1', roles },
         resources: [{ resource: { kind: 'report', id: 'r1' }, actions }],
       });
       return results[0].actions;
-    }
+    };
 
     it('should narrow the resource policy to the allowlist', async () => {
       const kerberos = new Kerberos([openReport, reader, writer], []);
@@ -327,13 +327,16 @@ describe('resource policy conflict resolution', () => {
     });
 
     it('should agree between the sync and async drivers', async () => {
-      const sync = new Kerberos([openReport, reader, writer], []);
-      const async_ = new Kerberos([openReport, reader, writer], [], { cache: { get: async () => undefined } });
+      const inMemory = new Kerberos([openReport, reader, writer], []);
+      const cached = new Kerberos([openReport, reader, writer], [], { cache: { get: async () => undefined } });
       assert.deepEqual(
-        await decideReport(sync, ['READER', 'WRITER']),
-        await decideReport(async_, ['READER', 'WRITER']),
+        await decideReport(inMemory, ['READER', 'WRITER']),
+        await decideReport(cached, ['READER', 'WRITER']),
       );
-      assert.deepEqual(await decideReport(sync, ['READER', 'PLAIN']), await decideReport(async_, ['READER', 'PLAIN']));
+      assert.deepEqual(
+        await decideReport(inMemory, ['READER', 'PLAIN']),
+        await decideReport(cached, ['READER', 'PLAIN']),
+      );
     });
   });
 

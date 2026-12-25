@@ -65,20 +65,22 @@ class DerivedRoleView {
     this.#resolved ??= new Map();
     for (const activation of this.#activations) {
       for (const name of activation.names) {
-        if (this.#resolved.has(name)) continue;
-        let state = null;
-        for (const candidate of this.#activations) {
-          try {
-            const active = candidate.resolve(name);
-            if (active) state = active;
-          } catch {
-            // meta only — an erroring definition is not active
-          }
-        }
-        if (this.#granted?.has(name)) state = { parentRoles: this.#granted.get(name) };
-        this.#resolved.set(name, state);
+        if (!this.#resolved.has(name)) this.#resolved.set(name, this.#settleName(name));
       }
     }
+  }
+
+  #settleName(name) {
+    if (this.#granted?.has(name)) return { parentRoles: this.#granted.get(name) };
+    let state = null;
+    for (const activation of this.#activations) {
+      try {
+        state = activation.resolve(name) ?? state;
+      } catch {
+        // Only metadata depends on it: a definition that throws is not active.
+      }
+    }
+    return state;
   }
 
   // Single-set views skip their own memo; read the set's answer instead.

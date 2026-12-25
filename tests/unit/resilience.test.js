@@ -487,7 +487,7 @@ describe('Resilience', () => {
   });
 
   describe('maxConcurrency', () => {
-    function buildTrackingCache() {
+    const buildTrackingCache = () => {
       let inFlight = 0;
       let peak = 0;
       return {
@@ -507,7 +507,7 @@ describe('Resilience', () => {
           },
         },
       };
-    }
+    };
 
     // Distinct kinds so the per-batch lookups memo cannot collapse the reads.
     const batchResources = Array.from({ length: 8 }, (_, i) => ({

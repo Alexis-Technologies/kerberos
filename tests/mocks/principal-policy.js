@@ -1,6 +1,6 @@
 const { Effect } = require('../../src/index.js');
 
-function buildSallyPrincipalPolicy({ version = 'default', scope } = {}) {
+const buildSallyPrincipalPolicy = ({ version = 'default', scope } = {}) => {
   return {
     principalPolicy: {
       principal: 'sally',
@@ -52,9 +52,9 @@ function buildSallyPrincipalPolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
-function buildDerekPrincipalPolicy({ version = 'default', scope } = {}) {
+const buildDerekPrincipalPolicy = ({ version = 'default', scope } = {}) => {
   return {
     principalPolicy: {
       principal: 'derek',
@@ -74,9 +74,9 @@ function buildDerekPrincipalPolicy({ version = 'default', scope } = {}) {
       ],
     },
   };
-}
+};
 
-function buildSallyScopedViewOverridePolicy({ version = 'default', scope = 'acme.corp' } = {}) {
+const buildSallyScopedViewOverridePolicy = ({ version = 'default', scope = 'acme.corp' } = {}) => {
   return {
     principalPolicy: {
       principal: 'sally',
@@ -96,7 +96,7 @@ function buildSallyScopedViewOverridePolicy({ version = 'default', scope = 'acme
       ],
     },
   };
-}
+};
 
 const sallyPrincipalPolicy = buildSallyPrincipalPolicy();
 const sallyScopedPrincipalPolicy = buildSallyPrincipalPolicy({ version: '20210210', scope: 'acme.corp' });

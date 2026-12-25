@@ -71,12 +71,12 @@ const openDoc = { id: 'doc1', kind: 'document', attr: { ownerId: 'u1', status: '
 const closedDoc = { id: 'doc2', kind: 'document', attr: { ownerId: 'u1', status: 'CLOSED' } };
 
 // Serialize with AST validation (jsep provided).
-async function buildCache() {
+const buildCache = async () => {
   const keyv = new Keyv();
   await keyv.set('resource:document:default:', serializePolicy(dynamicResourcePolicy, { jsep }));
   await keyv.set('derivedRoles:doc_roles', serializePolicy(dynamicDerivedRoles, { jsep }));
   return keyv;
-}
+};
 
 describe('Caching / Storing policies', () => {
   describe('resolving dynamic policies from cache (fallback layer)', () => {
@@ -142,12 +142,12 @@ describe('Caching / Storing policies', () => {
           return value;
         },
       };
-      const kerberos = new Kerberos([], [], { cache: store, codec: countingCodec });
+      const counting = new Kerberos([], [], { cache: store, codec: countingCodec });
       const request = { principal: owner, action: 'view', resource: { id: 'r1', kind: 'report' } };
 
-      assert.strictEqual(await kerberos.isAllowed(request), true);
-      assert.strictEqual(await kerberos.isAllowed(request), true);
-      assert.strictEqual(await kerberos.isAllowed(request), true);
+      assert.strictEqual(await counting.isAllowed(request), true);
+      assert.strictEqual(await counting.isAllowed(request), true);
+      assert.strictEqual(await counting.isAllowed(request), true);
       assert.strictEqual(deserializeCalls, 1);
 
       // Backend invalidation is inherited: a REPLACED document (new object
@@ -159,7 +159,7 @@ describe('Caching / Storing policies', () => {
           rules: [{ actions: ['view'], effect: Effect.Deny, roles: ['USER'] }],
         },
       });
-      assert.strictEqual(await kerberos.isAllowed(request), false);
+      assert.strictEqual(await counting.isAllowed(request), false);
       assert.strictEqual(deserializeCalls, 2);
     });
 
@@ -186,11 +186,11 @@ describe('Caching / Storing policies', () => {
           return JSON.parse(value);
         },
       };
-      const kerberos = new Kerberos([], [], { cache: stringCache, codec: countingCodec });
+      const counting = new Kerberos([], [], { cache: stringCache, codec: countingCodec });
       const request = { principal: owner, action: 'view', resource: { id: 'r1', kind: 'report' } };
 
-      assert.strictEqual(await kerberos.isAllowed(request), true);
-      assert.strictEqual(await kerberos.isAllowed(request), true);
+      assert.strictEqual(await counting.isAllowed(request), true);
+      assert.strictEqual(await counting.isAllowed(request), true);
       assert.strictEqual(builds, 1);
     });
 

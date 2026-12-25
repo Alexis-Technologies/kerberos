@@ -1,7 +1,7 @@
 /** The machine a benchmark ran on, recorded next to its results. */
 const os = require('node:os');
 
-function describeMachine() {
+const describeMachine = () => {
   const cpus = os.cpus();
   return {
     cpu: cpus[0]?.model.trim() ?? 'unknown',
@@ -10,6 +10,6 @@ function describeMachine() {
     os: `${os.platform()} ${os.release()} (${os.arch()})`,
     node: process.version,
   };
-}
+};
 
 module.exports = { describeMachine };

@@ -28,6 +28,13 @@ const aggregate = (errors, eventName) => {
   return new AggregateError(errors, `${errors.length} listener(s) for "${String(eventName)}" failed`);
 };
 
+/** Waits for asynchronous listeners and rejects with every failure, the synchronous ones included. */
+const settleListeners = async (pending, errors, eventName) => {
+  const settled = await Promise.allSettled(pending);
+  for (const { status, reason } of settled) if (status === 'rejected') errors.push(reason);
+  if (errors.length > 0) throw aggregate(errors, eventName);
+};
+
 class Emitter {
   #events = new Map();
 
@@ -62,12 +69,7 @@ class Emitter {
     if (pending === null) {
       return errors === null ? RESOLVED : Promise.reject(aggregate(errors, eventName));
     }
-    return Promise.allSettled(pending).then((settled) => {
-      for (const outcome of settled) {
-        if (outcome.status === 'rejected') (errors ??= []).push(outcome.reason);
-      }
-      if (errors !== null) throw aggregate(errors, eventName);
-    });
+    return settleListeners(pending, errors ?? [], eventName);
   }
 
   #dropOnceListeners(eventName, event, len) {

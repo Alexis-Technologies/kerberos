@@ -17,25 +17,23 @@ const CACHE_DIR = path.join(__dirname, '.cache');
 const CERBOS = { container: 'kerberos-bench-cerbos', httpPort: 13592, grpcPort: 13593 };
 const OPA = { container: 'kerberos-bench-opa', port: 18181 };
 
-function docker(args) {
-  return execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-}
+const docker = (args) => execFileSync('docker', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 
-function dockerVersion() {
+const dockerVersion = () => {
   try {
     return docker(['version', '--format', '{{.Server.Version}}']);
   } catch {
     return null;
   }
-}
+};
 
-function writeTree(dir, files) {
+const writeTree = (dir, files) => {
   fs.rmSync(dir, { recursive: true, force: true });
   fs.mkdirSync(dir, { recursive: true });
   for (const [name, contents] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), contents);
-}
+};
 
-async function waitUntil(label, probe, timeoutMs = 60_000) {
+const waitUntil = async (label, probe, timeoutMs = 60_000) => {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
@@ -46,34 +44,34 @@ async function waitUntil(label, probe, timeoutMs = 60_000) {
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   throw new Error(`${label} did not become ready within ${timeoutMs / 1000}s`);
-}
+};
 
-function removeContainer(name) {
+const removeContainer = (name) => {
   try {
     docker(['rm', '-f', name]);
   } catch {
     // already gone
   }
-}
+};
 
 /**
  * Compiles Rego modules to policy.wasm and returns its path: by default every
  * scenario's module; scripts/size-compare.js builds the ownership policy alone.
  */
-function buildOpaWasm({
+const buildOpaWasm = ({
   name = 'opa-wasm',
   modules = regoModules(),
   entrypoints = Object.values(OPA_ENTRYPOINTS),
-} = {}) {
+} = {}) => {
   const dir = path.join(CACHE_DIR, name);
   writeTree(path.join(dir, 'policies'), modules);
   const flags = entrypoints.flatMap((entrypoint) => ['-e', entrypoint]);
   docker(['run', '--rm', '-v', `${dir}:/work`, '-w', '/work', OPA_IMAGE, 'build', '-t', 'wasm', ...flags, 'policies']);
   execFileSync('tar', ['-xzf', path.join(dir, 'bundle.tar.gz'), '-C', dir], { stdio: 'pipe' });
   return path.join(dir, 'policy.wasm');
-}
+};
 
-async function startOpaServer() {
+const startOpaServer = async () => {
   const dir = path.join(CACHE_DIR, 'opa-server');
   writeTree(dir, regoModules());
   removeContainer(OPA.container);
@@ -97,9 +95,9 @@ async function startOpaServer() {
   const url = `http://127.0.0.1:${OPA.port}`;
   await waitUntil('OPA server', async () => (await fetch(`${url}/health`)).ok);
   return { url, stop: () => removeContainer(OPA.container) };
-}
+};
 
-async function startCerbos() {
+const startCerbos = async () => {
   const dir = path.join(CACHE_DIR, 'cerbos');
   writeTree(dir, cerbosPolicies());
   docker(['run', '--rm', '-v', `${dir}:/policies:ro`, CERBOS_IMAGE, 'compile', '--skip-tests', '/policies']);
@@ -125,6 +123,6 @@ async function startCerbos() {
   const health = `http://127.0.0.1:${CERBOS.httpPort}/_cerbos/health`;
   await waitUntil('Cerbos PDP', async () => (await (await fetch(health)).text()).includes('SERVING'));
   return { grpc: `127.0.0.1:${CERBOS.grpcPort}`, stop: () => removeContainer(CERBOS.container) };
-}
+};
 
 module.exports = { CERBOS_IMAGE, OPA_IMAGE, dockerVersion, buildOpaWasm, startOpaServer, startCerbos };

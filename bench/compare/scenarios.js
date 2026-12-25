@@ -75,10 +75,10 @@ const SCENARIOS = [
   },
 ];
 
-function getScenario(id) {
+const getScenario = (id) => {
   const scenario = SCENARIOS.find((candidate) => candidate.id === id);
   if (!scenario) throw new Error(`unknown scenario "${id}"`);
   return scenario;
-}
+};
 
 module.exports = { SCENARIOS, getScenario, RULE_COUNT, BATCH_SIZE };

@@ -69,12 +69,12 @@ const settleAll = async (promises) => {
   for (let i = 1; i < promises.length; i++) {
     if (promises[i] instanceof Promise) promises[i].catch(ignore);
   }
-  const values = new Array(promises.length);
+  const values = [];
   let isRejected = false;
   let reason = null;
   for (let i = 0; i < promises.length; i++) {
     try {
-      values[i] = await promises[i];
+      values.push(await promises[i]);
     } catch (error) {
       // The flag decides, never the reason: a rejection with `undefined` is a
       // rejection, and reading it as an answer would drop a DENY.

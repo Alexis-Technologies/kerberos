@@ -1566,6 +1566,29 @@ class RelationResolver {
     });
   }
 
+  /** Adds the resources of one type that reach the candidates through edges to the same type. */
+  async #closeOverType(type, sameTypeEdges, candidates, session) {
+    const vias = new Set();
+    for (const { via } of sameTypeEdges) vias.add(via);
+    // Fixpoint BFS in waves: each frontier's reverse reads settle together.
+    let frontier = [...candidates];
+    while (frontier.length) {
+      const reads = [];
+      for (const id of frontier) reads.push(this.#readReverseEntries(`${type}:${id}`, session));
+      const entryLists = await settleAll(reads);
+
+      const next = [];
+      for (const entries of entryLists) {
+        for (const { resource, relation } of entries) {
+          if (resource.type !== type || candidates.has(resource.id) || !vias.has(relation)) continue;
+          candidates.add(resource.id);
+          next.push(resource.id);
+        }
+      }
+      frontier = next;
+    }
+  }
+
   async #lookupResourcesInternal(subject, type, name, session, depth) {
     if (depth <= 0) {
       throw depthError(
@@ -1630,29 +1653,7 @@ class RelationResolver {
         }
       }
     }
-    if (sameTypeEdges.length) {
-      // Fixpoint BFS in waves: each frontier's reverse reads settle together.
-      let frontier = [...candidates];
-      while (frontier.length) {
-        const reads = [];
-        for (const id of frontier) reads.push(this.#readReverseEntries(`${type}:${id}`, session));
-        const entryLists = await settleAll(reads);
-
-        const next = [];
-        for (const entries of entryLists) {
-          for (const entry of entries) {
-            if (entry.resource.type !== type || candidates.has(entry.resource.id)) continue;
-            for (const edge of sameTypeEdges) {
-              if (entry.relation !== edge.via) continue;
-              candidates.add(entry.resource.id);
-              next.push(entry.resource.id);
-              break;
-            }
-          }
-        }
-        frontier = next;
-      }
-    }
+    if (sameTypeEdges.length) await this.#closeOverType(type, sameTypeEdges, candidates, session);
 
     // Verification (SpiceDB LookupResources2 pattern): candidate sets reached
     // through intersections, exclusions, `.all` arrows or caveats are a

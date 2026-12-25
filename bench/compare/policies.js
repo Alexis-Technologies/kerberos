@@ -13,7 +13,7 @@ const OPA_ENTRYPOINTS = {
   batch: 'authz/batch/allowed',
 };
 
-function regoModules() {
+const regoModules = () => {
   const rules = getScenario('rules').ruleActions.map(
     (action) =>
       `allow if {\n\tinput.action == "${action}"\n\tinput.resource.kind == "report"\n\t"USER" in input.principal.roles\n}`,
@@ -49,9 +49,9 @@ allowed contains resource.id if {
 }
 `,
   };
-}
+};
 
-function cerbosPolicies() {
+const cerbosPolicies = () => {
   const rules = getScenario('rules')
     .ruleActions.map((action) => `    - actions: ["${action}"]\n      effect: EFFECT_ALLOW\n      roles: ["USER"]`)
     .join('\n');
@@ -85,6 +85,6 @@ resourcePolicy:
 ${rules}
 `,
   };
-}
+};
 
 module.exports = { OPA_ENTRYPOINTS, regoModules, cerbosPolicies };

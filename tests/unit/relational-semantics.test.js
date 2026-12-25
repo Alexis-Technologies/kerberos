@@ -159,9 +159,7 @@ const expensePolicy = {
 
 const user = { id: 'u1', roles: ['USER'] };
 
-function buildEngine(codec, options = {}) {
-  return new Kerberos([deserializePolicy(expensePolicy, codec)], [], options);
-}
+const buildEngine = (codec, options = {}) => new Kerberos([deserializePolicy(expensePolicy, codec)], [], options);
 
 describe('relational semantics through the engine', () => {
   it('should deny (fail-closed) when an attribute arrives with the wrong type', async () => {

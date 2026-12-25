@@ -63,8 +63,8 @@ const resolveRelationIds = async (lookup, node) => {
 };
 
 const expandLogical = async (node, expandOne) => {
-  const children = new Array(node.children.length);
-  for (let i = 0; i < node.children.length; i++) children[i] = await expandNode(node.children[i], expandOne);
+  const children = [];
+  for (const child of node.children) children.push(await expandNode(child, expandOne));
   return node.t === 'and' ? andNode(children) : orNode(children);
 };
 
@@ -109,6 +109,7 @@ const expandRelationOperands = async (planResponse, lookup) => {
       code: 'ALX_ERR_INVALID_ARGUMENT',
     });
   }
+  // oxlint-disable-next-line no-restricted-properties -- the field of a plan, not the array method
   const { filter } = planResponse;
   if (!filter?.condition) return planResponse;
 

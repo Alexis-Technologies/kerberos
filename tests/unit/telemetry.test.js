@@ -65,20 +65,20 @@ const resource = { id: 'expense1', kind: 'expense' };
 
 const silentLogger = { info() {}, debug() {}, error() {} };
 
-function createTraceSetup() {
+const createTraceSetup = () => {
   const exporter = new InMemorySpanExporter();
   const provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
   return { exporter, tracer: provider.getTracer('test') };
-}
+};
 
-function createMetricSetup() {
+const createMetricSetup = () => {
   const exporter = new InMemoryMetricExporter(AggregationTemporality.CUMULATIVE);
   const reader = new PeriodicExportingMetricReader({ exporter, exportIntervalMillis: 3_600_000 });
   const provider = new MeterProvider({ readers: [reader] });
   return { exporter, reader, meter: provider.getMeter('test') };
-}
+};
 
-async function collectMetrics(reader, exporter) {
+const collectMetrics = async (reader, exporter) => {
   await reader.forceFlush();
   const all = exporter.getMetrics();
   const latest = all[all.length - 1];
@@ -87,7 +87,7 @@ async function collectMetrics(reader, exporter) {
     for (const metric of scope.metrics) metrics[metric.descriptor.name] = metric;
   }
   return metrics;
-}
+};
 
 describe('Telemetry', () => {
   describe('disabled path', () => {

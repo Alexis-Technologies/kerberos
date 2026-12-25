@@ -142,10 +142,10 @@ describe('Planning', () => {
     const principal = { id: 'u1', roles: ['USER'], attr: { dept: 'sales' } };
     const baseResource = { kind: 'document' };
 
-    function plan(expr, { resource = baseResource, constants, variables } = {}) {
+    const plan = (expr, { resource = baseResource, constants, variables } = {}) => {
       const planner = createExprPlanner({ principal, resource, actions: ['view'], constants, variables });
       return planner.planCondition({ shape: { match: codec.compileExpr(expr) } });
-    }
+    };
 
     it('should fold fully-known expressions to constants', () => {
       assert.strictEqual(plan('P.id === "u1"'), TRUE);

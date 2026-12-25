@@ -18,6 +18,8 @@ stdout.on('error', (error) => {
   if (error.code !== 'EPIPE') throw error;
 });
 
-run(process.argv.slice(2), { stdout, stderr, cwd: process.cwd(), env }).then((code) => {
-  process.exitCode = code;
-});
+const main = async () => {
+  process.exitCode = await run(process.argv.slice(2), { stdout, stderr, cwd: process.cwd(), env });
+};
+
+main();

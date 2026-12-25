@@ -2237,6 +2237,7 @@ class Kerberos {
     else if (actions !== undefined) response.actions = actions;
     response.resourceKind = resource?.kind;
     response.policyVersion = resource?.policyVersion ?? DEFAULT_VERSION;
+    // oxlint-disable-next-line no-restricted-properties -- the field of a plan, not the array method
     response.filter = filter;
     return response;
   }

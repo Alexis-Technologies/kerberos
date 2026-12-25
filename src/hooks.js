@@ -1,6 +1,15 @@
 const { KerberosConfigError, KerberosHookError } = require('./errors.js');
 const { Deadline, withTimeout } = require('./async.js');
 
+const wrap = (error, name) => {
+  // A timeout is already the typed error (built by makeTimeoutError below).
+  if (error instanceof KerberosHookError && error.hook === name && error.timedOut) return error;
+  return new KerberosHookError(`The ${name} hook failed: ${error?.message ?? String(error)}`, {
+    hook: name,
+    cause: error,
+  });
+};
+
 /**
  * Lifecycle hooks — user callbacks configured up front via the `hooks` option
  * and AWAITED inside the request flow (unlike events, which are fire-and-
@@ -75,15 +84,6 @@ const createHookRunner = (hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
   const swallow = typeof onSwallowed === 'function' ? onSwallowed : () => {};
   const timing = typeof now === 'function' && typeof onTiming === 'function' ? onTiming : null;
   const clock = timing ? now : null;
-
-  const wrap = (error, name) => {
-    // A timeout is already the typed error (built by makeTimeoutError below).
-    if (error instanceof KerberosHookError && error.hook === name && error.timedOut) return error;
-    return new KerberosHookError(`The ${name} hook failed: ${error?.message ?? String(error)}`, {
-      hook: name,
-      cause: error,
-    });
-  };
 
   const makeTimeoutError = (name) => {
     return () =>

@@ -434,8 +434,8 @@ const evalObject = (node, ctx, config) => {
 };
 
 const evalArguments = (nodeArguments, ctx, config) => {
-  const args = new Array(nodeArguments.length);
-  for (let i = 0; i < nodeArguments.length; i++) args[i] = evalNode(nodeArguments[i], ctx, config);
+  const args = [];
+  for (let i = 0; i < nodeArguments.length; i++) args.push(evalNode(nodeArguments[i], ctx, config));
   return args;
 };
 
@@ -526,8 +526,8 @@ const evalIdentifier = (node, ctx, config) => {
 
 const evalArray = (node, ctx, config) => {
   const { elements } = node;
-  const result = new Array(elements.length);
-  for (let i = 0; i < elements.length; i++) result[i] = evalNode(elements[i], ctx, config);
+  const result = [];
+  for (let i = 0; i < elements.length; i++) result.push(evalNode(elements[i], ctx, config));
   return result;
 };
 

@@ -115,6 +115,38 @@ const createThrowingResource = (knownR) => {
   });
 };
 
+/** Peels a member chain into its base node and ordered segment list. */
+const peelChain = (node) => {
+  const segments = [];
+  let current = node;
+  while (current.type === 'MemberExpression') {
+    segments.unshift(current.computed ? { node: current.property } : { key: current.property.name });
+    current = current.object;
+  }
+  return { base: current, segments };
+};
+
+/** Appends the remaining segments to an operand as `index` operations. */
+const indexChain = (operand, segments, from) => {
+  let current = operand;
+  for (let i = from; i < segments.length; i++) {
+    const segment = segments[i];
+    const keyOperand = segment.key !== undefined ? { value: segment.key } : segment.residual;
+    current = { expression: { operator: 'index', operands: [current, keyOperand] } };
+  }
+  return residualPV(current);
+};
+
+/** The nodes an object literal is made of: its values and its computed keys. */
+const partsOf = (properties) => {
+  const parts = [];
+  for (const { computed, key, shorthand, value } of properties) {
+    parts.push(shorthand ? key : value);
+    if (computed) parts.push(key);
+  }
+  return parts;
+};
+
 /**
  * Creates a per-policy expression planner.
  *
@@ -187,17 +219,6 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
     return plan;
   };
 
-  /** Peels a member chain into its base node and ordered segment list. */
-  const peelChain = (node) => {
-    const segments = [];
-    let current = node;
-    while (current.type === 'MemberExpression') {
-      segments.unshift(current.computed ? { node: current.property } : { key: current.property.name });
-      current = current.object;
-    }
-    return { base: current, segments };
-  };
-
   /**
    * Resolves computed segments to const keys where possible. One pass also
    * answers "is any segment residual" so callers never re-scan the list.
@@ -227,18 +248,6 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
     }
     return { segments, hasResidual };
   };
-
-  /** Appends the remaining segments to an operand as `index` operations. */
-  const indexChain = (operand, segments, from) => {
-    let current = operand;
-    for (let i = from; i < segments.length; i++) {
-      const segment = segments[i];
-      const keyOperand = segment.key !== undefined ? { value: segment.key } : segment.residual;
-      current = { expression: { operator: 'index', operands: [current, keyOperand] } };
-    }
-    return residualPV(current);
-  };
-
   const planResourceMember = (node, resolved) => {
     const { segments, hasResidual } = resolved;
     if (!segments.length || segments[0].key === undefined) return OPAQUE;
@@ -332,12 +341,12 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
   const planCall = (node) => {
     const { callee } = node;
     // One pass over the arguments: plan + const/opaque flags together.
-    const argPlans = new Array(node.arguments.length);
+    const argPlans = [];
     let argsConst = true;
     let argsOpaque = false;
     for (let i = 0; i < node.arguments.length; i++) {
       const plan = planValue(node.arguments[i]);
-      argPlans[i] = plan;
+      argPlans.push(plan);
       if (plan.k !== 'const') argsConst = false;
       if (plan.k === 'opaque') argsOpaque = true;
     }
@@ -367,32 +376,28 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
     // One pass: element plans + const/opaque flags together. The wire guard
     // applies only on the residual path — a fully-const array still folds
     // (its own use sites re-check wire safety).
-    const plans = new Array(node.elements.length);
+    const plans = [];
     let allConst = true;
     for (let i = 0; i < node.elements.length; i++) {
       const plan = planValue(node.elements[i]);
       if (plan.k === 'opaque') return OPAQUE;
       if (plan.k !== 'const') allConst = false;
-      plans[i] = plan;
+      plans.push(plan);
     }
     if (allConst) return constPV(evalConst(node));
-    const operands = new Array(plans.length);
+    const operands = [];
     for (let i = 0; i < plans.length; i++) {
       const operand = safeOperand(plans[i]);
       if (!operand) return OPAQUE;
-      operands[i] = operand;
+      operands.push(operand);
     }
     return residualPV({ expression: { operator: 'list', operands } });
   };
 
   // ObjectExpression / NewExpression: fold when fully known, otherwise opaque.
   const planObjectOrNew = (node) => {
-    const parts = node.type === 'ObjectExpression' ? node.properties : node.arguments;
-    for (const part of parts) {
-      const valueNode = node.type === 'ObjectExpression' ? (part.shorthand ? part.key : part.value) : part;
-      if (planValue(valueNode).k !== 'const') return OPAQUE;
-      if (node.type === 'ObjectExpression' && part.computed && planValue(part.key).k !== 'const') return OPAQUE;
-    }
+    const parts = node.type === 'ObjectExpression' ? partsOf(node.properties) : node.arguments;
+    for (const part of parts) if (planValue(part).k !== 'const') return OPAQUE;
     return constPV(evalConst(node));
   };
 
@@ -508,8 +513,8 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
   };
 
   const planMatchList = (conds) => {
-    const nodes = new Array(conds.length);
-    for (let i = 0; i < conds.length; i++) nodes[i] = planMatch(conds[i]);
+    const nodes = [];
+    for (const cond of conds) nodes.push(planMatch(cond));
     return nodes;
   };
 
@@ -519,8 +524,8 @@ const createExprPlanner = ({ principal, resource, actions, constants, variables 
     any: (conds) => orNode(planMatchList(conds)),
     all: (conds) => andNode(planMatchList(conds)),
     none: (conds) => {
-      const nodes = new Array(conds.length);
-      for (let i = 0; i < conds.length; i++) nodes[i] = notNode(planMatch(conds[i]));
+      const nodes = [];
+      for (const cond of conds) nodes.push(notNode(planMatch(cond)));
       return andNode(nodes);
     },
   });

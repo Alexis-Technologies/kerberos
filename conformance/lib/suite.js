@@ -12,21 +12,21 @@ const fs = require('node:fs');
 const path = require('node:path');
 const YAML = require('yaml');
 
-function resolveRefs(kind, entry, fixtures, where) {
+const resolveRefs = (kind, entry, fixtures, where) => {
   const single = entry[kind];
   const many = entry[`${kind}s`];
-  const names = single !== undefined ? [single] : Array.isArray(many) ? many : null;
-  if (!names || names.length === 0) {
+  const names = single === undefined ? many : [single];
+  if (!Array.isArray(names) || names.length === 0) {
     throw new Error(`${where}: expectation names neither \`${kind}\` nor \`${kind}s\``);
   }
   return names.map((name) => {
     if (!fixtures[name]) throw new Error(`${where}: unknown ${kind} fixture \`${name}\``);
     return { name, value: fixtures[name] };
   });
-}
+};
 
 /** @returns {Array<{suite, test, principalName, resourceName, principal, resource, actions, expected}>} */
-function expandSuite(suite, file) {
+const expandSuite = (suite, file) => {
   const cases = [];
   for (const [testIndex, test] of (suite.tests ?? []).entries()) {
     const where = `${file} › ${test.name ?? `tests[${testIndex}]`}`;
@@ -65,9 +65,9 @@ function expandSuite(suite, file) {
     }
   }
   return cases;
-}
+};
 
-function loadSuites(dir, suffix = '_test.yaml') {
+const loadSuites = (dir, suffix = '_test.yaml') => {
   const suites = [];
   for (const file of fs.readdirSync(dir).sort()) {
     if (!file.endsWith(suffix)) continue;
@@ -75,6 +75,6 @@ function loadSuites(dir, suffix = '_test.yaml') {
     suites.push({ file, suite: parsed, cases: expandSuite(parsed, file) });
   }
   return suites;
-}
+};
 
 module.exports = { expandSuite, loadSuites };

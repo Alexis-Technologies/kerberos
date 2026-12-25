@@ -21,18 +21,23 @@ const SWAPPABLE = new Set(['eq', 'ne']);
 // one is out of scope for parity rather than a failure.
 const KERBEROS_ONLY = new Set(['opaque', 'relation']);
 
-function stableKey(node) {
-  return JSON.stringify(node);
-}
+const stableKey = (node) => JSON.stringify(node);
 
-function canonicalizeOperand(operand) {
+const byStableKey = (a, b) => {
+  const left = stableKey(a);
+  const right = stableKey(b);
+  if (left === right) return 0;
+  return left < right ? -1 : 1;
+};
+
+const canonicalizeOperand = (operand) => {
   if (!operand || typeof operand !== 'object') return operand;
 
   if (operand.expression) {
     const { operator, operands = [] } = operand.expression;
     let children = operands.map(canonicalizeOperand);
     if (REORDERABLE.has(operator) || (SWAPPABLE.has(operator) && children.length === 2)) {
-      children = [...children].sort((a, b) => (stableKey(a) < stableKey(b) ? -1 : stableKey(a) > stableKey(b) ? 1 : 0));
+      children = [...children].sort(byStableKey);
     }
     return { expression: { operator, operands: children } };
   }
@@ -42,31 +47,31 @@ function canonicalizeOperand(operand) {
   if ('variable' in operand) return { variable: operand.variable };
   if ('value' in operand) return { value: operand.value };
   return operand;
-}
+};
 
-function canonicalizeFilter(filter) {
+const canonicalizeFilter = (filter) => {
   if (!filter || typeof filter !== 'object') return filter;
   if (filter.condition === undefined) return { kind: filter.kind };
   return { kind: filter.kind, condition: canonicalizeOperand(filter.condition) };
-}
+};
 
 /** Collects every operator appearing in a filter, for scope checks. */
-function collectOperators(operand, into = new Set()) {
+const collectOperators = (operand, into = new Set()) => {
   if (!operand || typeof operand !== 'object') return into;
   if (operand.expression) {
     into.add(operand.expression.operator);
     for (const child of operand.expression.operands ?? []) collectOperators(child, into);
   }
   return into;
-}
+};
 
 /** True when the plan uses a Kerberos extension Cerbos cannot express. */
-function usesKerberosOnlyOperators(filter) {
+const usesKerberosOnlyOperators = (filter) => {
   if (!filter?.condition) return false;
   for (const operator of collectOperators(filter.condition)) {
     if (KERBEROS_ONLY.has(operator)) return true;
   }
   return false;
-}
+};
 
 module.exports = { canonicalizeFilter, collectOperators, usesKerberosOnlyOperators };

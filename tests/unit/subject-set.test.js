@@ -19,24 +19,24 @@ const {
 
 // Compact constructors: c(type, ...ids) = concrete members; w(type, ...excl)
 // = a wildcard with exclusions.
-function build(...parts) {
+const build = (...parts) => {
   const set = emptySubjectSet();
   for (const part of parts) {
     if (part.kind === 'c') for (const id of part.ids) addConcrete(set, part.type, id);
     else set.wildcards.set(part.type, new Set(part.ids));
   }
   return normalizeSubjectSet(set);
-}
+};
 const c = (type, ...ids) => ({ kind: 'c', type, ids });
 const w = (type, ...ids) => ({ kind: 'w', type, ids });
 
 // Canonical, comparable rendering: sorted concrete ids + sorted exclusions.
-function render(set) {
+const render = (set) => {
   const out = { concrete: {}, wildcards: {} };
   for (const [type, ids] of set.concrete) out.concrete[type] = [...ids].sort();
   for (const [type, exclusions] of set.wildcards) out.wildcards[type] = [...exclusions].sort();
   return out;
-}
+};
 
 describe('subject-set algebra', () => {
   describe('union', () => {

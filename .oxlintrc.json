@@ -6,7 +6,8 @@
     "import"
   ],
   "categories": {
-    "correctness": "off"
+    "correctness": "error",
+    "suspicious": "error"
   },
   "env": {
     "builtin": true,
@@ -20,7 +21,6 @@
     ".nx",
     ".idea",
     "**/*.d.ts",
-    "**/*.test-d.ts",
     "*.log",
     "npm-debug.log*",
     "yarn-debug.log*",
@@ -32,7 +32,9 @@
     ".env*",
     "!.env.example",
     "!.env.test",
-    ".DS_Store"
+    ".DS_Store",
+    "**/*.test-d.ts",
+    "tests/consumer"
   ],
   "rules": {
     "no-var": "warn",
@@ -62,10 +64,7 @@
     "default-case-last": "error",
     "eqeqeq": [
       "error",
-      "always",
-      {
-        "null": "ignore"
-      }
+      "always"
     ],
     "new-cap": [
       "error",
@@ -253,6 +252,105 @@
     "getter-return": "error",
     "no-setter-return": "error",
     "no-unused-private-class-members": "error",
-    "no-constant-binary-expression": "error"
-  }
+    "no-constant-binary-expression": "error",
+    "func-style": [
+      "error",
+      "expression"
+    ],
+    "max-depth": [
+      "error",
+      {
+        "max": 4
+      }
+    ],
+    "no-nested-ternary": "error",
+    "no-console": "error"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/**"
+      ],
+      "plugins": [
+        "unicorn"
+      ],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "forEach",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "map",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "filter",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "some",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "every",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "find",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "findIndex",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "findLast",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "findLastIndex",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "reduce",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "reduceRight",
+            "message": "Use a loop in one pass."
+          },
+          {
+            "property": "flatMap",
+            "message": "Use a loop in one pass."
+          }
+        ],
+        "unicorn/no-array-for-each": "error",
+        "unicorn/no-array-reduce": "error",
+        "unicorn/prefer-set-has": "error",
+        "unicorn/no-array-sort": "off"
+      }
+    },
+    {
+      "files": [
+        "tests/**",
+        "conformance/**"
+      ],
+      "rules": {
+        "max-depth": "off",
+        "no-console": "off"
+      }
+    },
+    {
+      "files": [
+        "bin/**",
+        "scripts/**",
+        "bench/**"
+      ],
+      "rules": {
+        "no-console": "off"
+      }
+    }
+  ]
 }

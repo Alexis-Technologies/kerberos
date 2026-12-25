@@ -35,7 +35,7 @@ const OPERATORS = {
   list: (operands) => operands,
 };
 
-function evalOperand(operand, row) {
+const evalOperand = (operand, row) => {
   if ('value' in operand) return operand.value;
   if ('variable' in operand) {
     const path = operand.variable.split('.');
@@ -49,20 +49,18 @@ function evalOperand(operand, row) {
   const handler = OPERATORS[operator];
   if (!handler) throw new Error(`Unexpected operator in plan: ${operator}`);
   return handler(operands.map((child) => evalOperand(child, row)));
-}
+};
 
-function evalFilter(filter, row) {
+const evalFilter = (filter, row) => {
   if (filter.kind === 'KIND_ALWAYS_ALLOWED') return true;
   if (filter.kind === 'KIND_ALWAYS_DENIED') return false;
   return Boolean(evalOperand(filter.condition, row));
-}
+};
 
 // The wire contract: parity must hold for the filter AS TRANSPORTED, not just
 // the in-memory object — JSON round-tripping catches operands that would
 // silently corrupt (undefined → {}, NaN/Infinity → null, Date → ISO string).
-function wireFilter(plan) {
-  return JSON.parse(JSON.stringify(plan.filter));
-}
+const wireFilter = (plan) => JSON.parse(JSON.stringify(plan.filter));
 
 // ---------------------------------------------------------------------------
 // Fixture: an all-$expr policy suite exercising every layer.
@@ -261,7 +259,7 @@ for (const ownerId of ['u1', 'u2']) {
 
 const kerberos = new Kerberos(policies, derivedRoles);
 
-async function assertParity(principal, action, planArgs, rows) {
+const assertParity = async (principal, action, planArgs, rows) => {
   const plan = await kerberos.planResources(planArgs);
   const filter = wireFilter(plan);
   for (const attr of rows) {
@@ -278,7 +276,7 @@ async function assertParity(principal, action, planArgs, rows) {
       `drift for ${principal.id}/${action} on ${JSON.stringify(attr)}: plan=${planned} isAllowed=${actual}`,
     );
   }
-}
+};
 
 describe('planResources ↔ isAllowed parity', () => {
   for (const principal of principals) {

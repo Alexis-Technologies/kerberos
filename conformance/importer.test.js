@@ -50,6 +50,12 @@ const kerberos = new Kerberos(
   derivedRoles.map((roles) => deserializePolicy(roles, codec)),
 );
 
+const importParseYaml = (text) => {
+  const { parseYamlDocuments } = require('../src/cerbos/yaml.js');
+  const [doc] = parseYamlDocuments(text);
+  return doc;
+};
+
 describe('Cerbos conformance — via the public importer', () => {
   it('should import the whole corpus (nothing silently skipped)', () => {
     assert.ok(policies.length >= 2, `expected corpus policies, got ${policies.length}`);
@@ -110,8 +116,3 @@ describe('Cerbos conformance — via the public importer', () => {
 });
 
 /** The suites are plain YAML too — read them with the importer's own parser. */
-function importParseYaml(text) {
-  const { parseYamlDocuments } = require('../src/cerbos/yaml.js');
-  const [doc] = parseYamlDocuments(text);
-  return doc;
-}

@@ -265,7 +265,7 @@ class ResourcePolicy {
 
       // Checking the condition
       const isConditionFulfilled = rule.condition ? rule.condition.isFulfilled(reqWithVariables) : true;
-      const metaSrc = `${metaSrcBase}#${rule.name || 'UNNAMED_RULE' + `_${i + 1}`}`;
+      const metaSrc = `${metaSrcBase}#${rule.name || `UNNAMED_RULE_${i + 1}`}`;
 
       // Build outputs based on rule activation and condition fulfillment.
       // `build` returns null when the rule has no output branch for the

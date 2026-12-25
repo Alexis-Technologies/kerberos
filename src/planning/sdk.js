@@ -52,8 +52,8 @@ const convertOperand = (operand, path) => {
  * ORM adapters accept.
  */
 const toCerbosQueryPlan = (planOrFilter) => {
-  const filter =
-    planOrFilter && typeof planOrFilter === 'object' && planOrFilter.filter ? planOrFilter.filter : planOrFilter;
+  // oxlint-disable-next-line no-restricted-properties -- the field of a plan, not the array method
+  const filter = planOrFilter?.filter ?? planOrFilter;
   if (!filter || typeof filter !== 'object' || typeof filter.kind !== 'string') {
     throw notTranslatable('toCerbosQueryPlan expects a planResources response (or its `filter`) with a `kind`');
   }

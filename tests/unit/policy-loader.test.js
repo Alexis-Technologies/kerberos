@@ -21,9 +21,7 @@ const {
 const codec = createSafeExprCodec({ jsep });
 const REPO = path.join(__dirname, '..', 'fixtures', 'policy-repo');
 
-function tempDir() {
-  return fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-loader-'));
-}
+const tempDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-loader-'));
 
 describe('loadPolicyDirectory', () => {
   const loaded = loadPolicyDirectory(REPO);

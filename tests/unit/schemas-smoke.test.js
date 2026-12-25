@@ -66,7 +66,7 @@ const derivedRoles = [
 const principal = { id: 'sally', roles: ['USER'] };
 const resource = { id: 'e1', kind: 'expense', attr: { ownerId: 'sally', status: 'OPEN', amount: 100 } };
 
-function buildBackends() {
+const buildBackends = () => {
   const { z } = require('zod');
   const Ajv = require('ajv');
   const t = require('@sinclair/typebox').Type;
@@ -75,7 +75,7 @@ function buildBackends() {
     ['json-schema + ajv', { ajv: new Ajv({ allowUnionTypes: true }) }],
     ['typebox + ajv', { ajv: new Ajv({ allowUnionTypes: true }), typebox: t }],
   ];
-}
+};
 
 describe('schema builders smoke (all three backends)', () => {
   for (const [label, options] of buildBackends()) {

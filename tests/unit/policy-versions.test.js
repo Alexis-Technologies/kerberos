@@ -49,13 +49,13 @@ const resourceAllowsRS = (version) => ({
   },
 });
 
-function request(principalVersion, resourceVersion, action, roles = ['Z']) {
+const request = (principalVersion, resourceVersion, action, roles = ['Z']) => {
   const principal = { id: 'ivy', roles };
   if (principalVersion) principal.policyVersion = principalVersion;
   const resource = { id: 'r0', kind: 'narrow2' };
   if (resourceVersion) resource.policyVersion = resourceVersion;
   return { principal, action, resource };
-}
+};
 
 describe('policy versions', () => {
   describe('principal policies follow principal.policyVersion', () => {

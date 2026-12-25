@@ -39,7 +39,7 @@ const {
 
 const codec = createSafeExprCodec({ jsep });
 
-function buildEngine(rules, options = {}) {
+const buildEngine = (rules, options = {}) => {
   const policy = deserializePolicy(
     {
       resourcePolicy: {
@@ -56,7 +56,7 @@ function buildEngine(rules, options = {}) {
     options.derivedRoles?.map((doc) => deserializePolicy(doc, codec)) ?? [],
     options.engine,
   );
-}
+};
 
 const principal = { id: 'u1', roles: ['USER'] };
 

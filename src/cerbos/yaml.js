@@ -105,52 +105,61 @@ const DOUBLE_ESCAPES = {
   P: '\u2029',
 };
 
+/** Inside single quotes the only escape is a doubled quote. */
+const parseSingleQuoted = (text, start, lineNo) => {
+  let value = '';
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] !== "'") {
+      value += text[i];
+      i++;
+      continue;
+    }
+    if (text[i + 1] !== "'") return { value, end: i + 1 };
+    value += "'";
+    i += 2;
+  }
+  return fail('unterminated quoted string', lineNo);
+};
+
+/** The character an escape stands for, and where the text goes on. */
+const readEscape = (text, start, lineNo) => {
+  const esc = text[start + 1];
+  const len = HEX_ESCAPE_DIGITS[esc];
+  if (len === undefined) {
+    if (esc === undefined || !(esc in DOUBLE_ESCAPES)) fail(`unsupported escape \\${esc ?? ''}`, lineNo);
+    return { value: DOUBLE_ESCAPES[esc], end: start + 2 };
+  }
+  const hex = text.slice(start + 2, start + 2 + len);
+  if (hex.length !== len || !/^[0-9a-fA-F]+$/.test(hex)) fail(`invalid \\${esc} escape`, lineNo);
+  return { value: String.fromCodePoint(parseInt(hex, 16)), end: start + 2 + len };
+};
+
+const parseDoubleQuoted = (text, start, lineNo) => {
+  let value = '';
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '"') return { value, end: i + 1 };
+    if (text[i] !== '\\') {
+      value += text[i];
+      i++;
+      continue;
+    }
+    const escape = readEscape(text, i, lineNo);
+    value += escape.value;
+    i = escape.end;
+  }
+  return fail('unterminated quoted string', lineNo);
+};
+
 /**
  * Parses a quoted scalar starting at `text[start]` (which is `'` or `"`).
  * Returns `{ value, end }` where `end` is the index just past the closing
  * quote. Quoted scalars must close on the same line (multi-line quoted
  * scalars are outside the subset).
  */
-const parseQuoted = (text, start, lineNo) => {
-  const quote = text[start];
-  let value = '';
-  let i = start + 1;
-  while (i < text.length) {
-    const ch = text[i];
-    if (quote === "'") {
-      if (ch === "'") {
-        if (text[i + 1] === "'") {
-          value += "'";
-          i += 2;
-          continue;
-        }
-        return { value, end: i + 1 };
-      }
-      value += ch;
-      i++;
-    } else {
-      if (ch === '"') return { value, end: i + 1 };
-      if (ch === '\\') {
-        const esc = text[i + 1];
-        if (esc === 'x' || esc === 'u' || esc === 'U') {
-          const len = HEX_ESCAPE_DIGITS[esc];
-          const hex = text.slice(i + 2, i + 2 + len);
-          if (hex.length !== len || !/^[0-9a-fA-F]+$/.test(hex)) fail(`invalid \\${esc} escape`, lineNo);
-          value += String.fromCodePoint(parseInt(hex, 16));
-          i += 2 + len;
-          continue;
-        }
-        if (esc === undefined || !(esc in DOUBLE_ESCAPES)) fail(`unsupported escape \\${esc ?? ''}`, lineNo);
-        value += DOUBLE_ESCAPES[esc];
-        i += 2;
-        continue;
-      }
-      value += ch;
-      i++;
-    }
-  }
-  return fail('unterminated quoted string', lineNo);
-};
+const parseQuoted = (text, start, lineNo) =>
+  text[start] === "'" ? parseSingleQuoted(text, start, lineNo) : parseDoubleQuoted(text, start, lineNo);
 
 const rejectNodeProperties = (text, lineNo, where) => {
   const ch = text[0];
@@ -576,6 +585,8 @@ class BlockParser {
   }
 }
 
+const isIndented = (line) => line[0] === ' ' || line[0] === '\t';
+
 /**
  * Folded (`>`) scalar semantics, verified differentially against the
  * reference `yaml` package: a lone break between two base-indent text lines
@@ -584,7 +595,6 @@ class BlockParser {
  * indented line keeps one extra newline per indented side).
  */
 const foldLines = (lines) => {
-  const isIndented = (line) => line !== '' && (line[0] === ' ' || line[0] === '\t');
   let out = '';
   let i = 0;
 

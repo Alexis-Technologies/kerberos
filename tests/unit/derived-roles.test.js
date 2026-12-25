@@ -54,7 +54,7 @@ describe('DerivedRoles', () => {
 describe('lazy derived-role evaluation in the engine', () => {
   const { Effect, Kerberos } = require('../../src/index.js');
 
-  function countingSet(counts, { throwing = false } = {}) {
+  const countingSet = (counts, { throwing = false } = {}) => {
     const condition = (name, result) => ({
       match: () => {
         counts[name] = (counts[name] ?? 0) + 1;
@@ -70,7 +70,7 @@ describe('lazy derived-role evaluation in the engine', () => {
         { name: 'BROKEN', parentRoles: ['USER'], condition: condition('BROKEN', true) },
       ],
     };
-  }
+  };
 
   const policy = (scope = '') => ({
     resourcePolicy: {

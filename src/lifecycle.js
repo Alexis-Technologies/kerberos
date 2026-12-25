@@ -127,6 +127,7 @@ const createSinkFailureReporter = ({ telemetry, prefix, labels = SINK_LABELS, un
     if (silent || warned.has(sink)) return;
     warned.add(sink);
     try {
+      // oxlint-disable-next-line no-console -- without a logger this is the only sign
       console.warn(
         `${prefix}: the ${labels[sink] ?? sink} threw and was swallowed (${unaffected}; further warnings suppressed): ${sinkError?.message}`,
       );
@@ -144,6 +145,7 @@ const createLeakReporter = (prefix, silent = false) => {
   if (silent) return () => {};
   return (eventName, count, max) => {
     try {
+      // oxlint-disable-next-line no-console -- without a logger this is the only sign
       console.warn(
         `${prefix}: possible listener leak — ${count} listeners on "${eventName}" (maxListeners: ${max}). Subscribe once at startup, not per request; raise maxListeners (0 disables) if this is intended. Further warnings for this event suppressed.`,
       );

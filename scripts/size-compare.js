@@ -32,7 +32,7 @@ const ENTRIES = [
   { id: 'opa-wasm', package: '@open-policy-agent/opa-wasm', source: "export * from '@open-policy-agent/opa-wasm';" },
 ];
 
-async function bundle(entry, platform) {
+const bundle = async (entry, platform) => {
   const options = {
     bundle: true,
     minify: true,
@@ -45,16 +45,14 @@ async function bundle(entry, platform) {
   else options.stdin = { contents: entry.source, resolveDir: ROOT };
   const result = await esbuild.build(options);
   return Buffer.from(result.outputFiles[0].contents);
-}
+};
 
-function kb(bytes) {
-  return `${(bytes / 1024).toFixed(1)} KB`;
-}
+const kb = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
 
 const gzip = (buffer) => gzipSync(buffer, { level: 9 }).length;
 
 /** The ownership policy compiled to WebAssembly, or null without Docker. */
-function opaPolicyWasm() {
+const opaPolicyWasm = () => {
   const services = require('../bench/compare/services.js');
   if (!services.dockerVersion()) return null;
   const { regoModules, OPA_ENTRYPOINTS } = require('../bench/compare/policies.js');
@@ -64,9 +62,9 @@ function opaPolicyWasm() {
     entrypoints: [OPA_ENTRYPOINTS.abac],
   });
   return fs.readFileSync(file);
-}
+};
 
-async function main() {
+const main = async () => {
   const rows = [];
   for (const entry of ENTRIES) {
     let buffer;
@@ -100,7 +98,7 @@ async function main() {
     fs.writeFileSync(OUT, `${JSON.stringify({ generatedAt: new Date().toISOString(), libraries: rows }, null, 2)}\n`);
     console.log(`\nWrote ${path.relative(ROOT, OUT)}`);
   }
-}
+};
 
 main().catch((error) => {
   console.error(error);

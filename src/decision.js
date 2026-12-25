@@ -66,6 +66,27 @@ const ruleCoversRole = (rule, role, derivedRoles) => {
   return false;
 };
 
+const CONDITION_NOT_MET = 'condition-not-met';
+
+/** The last fired rule that reaches the bucket names the decision. */
+const lastCovering = (firedRules, role, { srcBase, scope, derivedRoles }) => {
+  let covering = null;
+  for (const { rule, src } of firedRules) if (ruleCoversRole(rule, role, derivedRoles)) covering = src;
+  return covering === null ? null : { matchedPolicy: srcBase, matchedRule: covering, reason: null, scope };
+};
+
+/** The synthetic deny of the first role policy that does not allowlist the action. */
+const rowDeny = (policies, action, verdictOf) => {
+  if (policies === undefined) return null;
+  for (const policy of policies) {
+    const { allowed, conditionFailed, scope, srcBase } = verdictOf(policy);
+    if (allowed.has(action)) continue;
+    const reason = conditionFailed.has(action) ? CONDITION_NOT_MET : 'rule-miss';
+    return { matchedPolicy: srcBase, matchedRule: null, reason, scope };
+  }
+  return null;
+};
+
 /**
  * @param {Record<string, unknown>} input.req - narrowed to the undecided actions
  * @param {Array<{
@@ -145,52 +166,19 @@ const evaluateDecisionLayer = ({ req, scopes, settleDerivedRoles = false, collec
 
     for (const role of buckets) {
       for (const { resourceEval, rows } of scopeEvals) {
-        const perAction = resourceEval?.action(action);
-        if (perAction?.conditionFailed) conditionFailed = true;
+        const fired = resourceEval?.action(action);
+        if (fired?.conditionFailed) conditionFailed = true;
 
         // Deny beats allow within the bucket at this scope.
-        let deny = null;
-        if (perAction) {
-          for (const fired of perAction.firedDenies) {
-            if (ruleCoversRole(fired.rule, role, resourceEval.derivedRoles)) {
-              deny = { matchedPolicy: resourceEval.srcBase, matchedRule: fired.src, scope: resourceEval.scope };
-              // keep scanning: the LAST covering deny names the rule (existing convention)
-            }
-          }
-        }
-        if (!deny) {
-          const rowPolicies = rows.get(role);
-          if (rowPolicies) {
-            for (const policy of rowPolicies) {
-              const verdict = verdictOf(policy);
-              if (verdict.allowed.has(action)) continue;
-              if (verdict.conditionFailed.has(action)) conditionFailed = true;
-              deny = {
-                matchedPolicy: verdict.srcBase,
-                reason: verdict.conditionFailed.has(action) ? 'condition-not-met' : 'rule-miss',
-                scope: verdict.scope,
-              };
-              break;
-            }
-          }
-        }
+        const deny =
+          (fired && lastCovering(fired.firedDenies, role, resourceEval)) ?? rowDeny(rows.get(role), action, verdictOf);
         if (deny) {
-          if (!firstDenyMeta) firstDenyMeta = deny;
+          conditionFailed ||= deny.reason === CONDITION_NOT_MET;
+          firstDenyMeta ??= deny;
           break;
         }
-
-        if (perAction) {
-          let allow = null;
-          for (const fired of perAction.firedAllows) {
-            if (ruleCoversRole(fired.rule, role, resourceEval.derivedRoles)) {
-              allow = { matchedPolicy: resourceEval.srcBase, matchedRule: fired.src, scope: resourceEval.scope };
-            }
-          }
-          if (allow) {
-            winningAllow = allow;
-            break;
-          }
-        }
+        if (fired) winningAllow = lastCovering(fired.firedAllows, role, resourceEval);
+        if (winningAllow) break;
       }
       // Across buckets an allow wins immediately.
       if (winningAllow) break;
