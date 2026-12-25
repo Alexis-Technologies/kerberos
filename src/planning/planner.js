@@ -60,7 +60,7 @@ const rolesReachBucket = (roles, bucket) => {
  *
  * @param {Array<{
  *   scope: string,
- *   resource: { policy: import('../resource-policy').ResourcePolicy, derivedRolesSets: import('../derived-roles').DerivedRoles[] } | null,
+ *   resource: { policy: import('../resource-policy').ResourcePolicy, derivedRoles: import('../derived-roles').DerivedRoles[] } | null,
  *   rows: Map<string, import('../role-policy').RolePolicy[]>,
  * }>} input.scopes - resource scope chain entries, most specific first
  * @param {Array<object> | null} [input.trace] - decision trace (includeMeta); receives no-resolver entries
@@ -228,13 +228,13 @@ const buildResourcePlan = ({ principal, resource, actions, principalChain, scope
       const denyParts = [];
 
       if (entry.resource) {
-        const { policy, derivedRolesSets } = entry.resource;
+        const { policy, derivedRoles } = entry.resource;
         const planner = plannerFor(policy, policy.shape.resourcePolicy);
         const rules = policy.rules;
         for (const index of policy.ruleIndicesFor(action)) {
           const rule = rules[index];
 
-          const gate = gateNode(rule, bucket, i, derivedRolesSets);
+          const gate = gateNode(rule, bucket, i, derivedRoles);
           if (gate === FALSE) continue;
 
           const node = andNode([gate, planner.planCondition(rule.condition)]);

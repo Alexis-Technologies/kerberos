@@ -35,8 +35,9 @@ Paths are relative to `src/`:
 
 | Layer | Modules | Responsibility |
 | ----- | ------- | -------------- |
-| [Public API](/api/kerberos) | `kerberos.js`, `lifecycle.js` | argument validation, the request lifecycle, the two evaluation drivers, response shaping |
-| [Policy model](/guide/policy-types) | one folder per DSL concept: `ResourcePolicy/`, `DerivedRoles/`, `Conditions/`, … | parse and normalize a policy shape, evaluate its rules for one request |
+| [Public API](/api/kerberos) | `kerberos.js`, `lifecycle.js` | argument validation, the request lifecycle, response shaping |
+| Engine | `engine/` | finding policies in memory and in the cache, the two evaluation drivers, one observer for every sink |
+| [Policy model](/guide/policy-types) | one folder per DSL concept: `resource-policy/`, `derived-roles/`, `conditions/`, … | parse and normalize a policy shape, evaluate its rules for one request |
 | [Matching](/guide/scopes#wildcards) | `matching.js`, `rule-index.js` | Cerbos globs and kind sanitization, precompiled per rule; per-action / per-role rule indexes |
 | [Decision](#the-decision-walk) | `decision.js`, `derived-role-view.js` | the unified decision walk; derived roles resolved on demand |
 | [Query planning](/guide/query-plans) | `planning/` | partial evaluation of `$expr` ASTs into a plan tree, Cerbos filter output, ORM and ReBAC bridges |
@@ -44,7 +45,7 @@ Paths are relative to `src/`:
 | [Validation](/guide/schema-validation) | `validation/`, `attribute-schemas.js` | pluggable Zod / JSON Schema / TypeBox backends; attribute-schema enforcement |
 | [Observability](/guide/hooks) | `logging.js`, `telemetry.js`, `hooks.js`, `events.js` | audit entries, spans and metrics, awaited hooks, synchronous events |
 | [Platform](/guide/installation#browser-usage) | `runtime/node.js`, `runtime/browser.js` | call ids and the clock — the only platform-specific files of the main entry |
-| [Subpaths](/api/exports) | `Relations/`, `cerbos/`, `loader/`, `Tests/`; the CLI is `bin/kerberos.js` at the root | ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
+| [Subpaths](/api/exports) | `relations/`, `cerbos/`, `loader/`, `tests/`, `cli/` | ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
 
 ## Life of a request
 

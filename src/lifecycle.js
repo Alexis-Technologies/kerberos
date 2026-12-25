@@ -8,6 +8,7 @@
  */
 
 const { errorIdentity, messageOf } = require('./error-tools.js');
+const { KerberosHookError } = require('./errors.js');
 
 // Cache-result → event name, precomputed so the per-read hot path does no
 // string building before the `wants()` gate.
@@ -63,6 +64,28 @@ const beginRun = (run, hooks, fields) => {
     },
   });
   return hooks.beforeRequest(run.ctx);
+};
+
+/**
+ * Runs `beforeRequest` and applies what it returned. Only a plain object
+ * replaces the arguments: a hook written as `() => metrics.increment()` returns
+ * something too. `accept` checks a replacement like the original; one that
+ * fails is the hook's failure. Resolves to the arguments to use.
+ */
+const enrichRun = async (run, hooks, fields, args, accept) => {
+  run.args = args;
+  const replacement = await beginRun(run, hooks, fields);
+  if (typeof replacement !== 'object' || replacement === null || Array.isArray(replacement)) return args;
+  try {
+    run.args = accept(replacement);
+  } catch (error) {
+    throw new KerberosHookError(`The beforeRequest hook returned invalid arguments: ${error.message}`, {
+      hook: 'beforeRequest',
+      cause: error,
+    });
+  }
+  run.enriched = true;
+  return run.args;
 };
 
 /**
@@ -158,13 +181,13 @@ const createLeakReporter = (prefix, silent = false) => {
 module.exports = {
   CACHE_EVENTS,
   SINK_LABELS,
-  beginRun,
   createLeakReporter,
   createRun,
   createSinkFailureReporter,
   emitRequestEnd,
   emitRequestError,
   emitRequestStart,
+  enrichRun,
   finishRun,
   principalIdentity,
   resourceIdentity,
