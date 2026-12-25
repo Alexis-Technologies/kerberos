@@ -32,7 +32,17 @@ const SRC = path.resolve(options.src);
 const SAMPLES = Number(options.samples);
 const RESULTS_FILE = path.join(__dirname, 'results', 'engine.json');
 
-const { Kerberos, Effect } = require(path.join(SRC, 'src', 'index.js'));
+const load = (entry) => require(path.join(SRC, entry));
+
+const { Kerberos, Effect } = load('index.js');
+
+// Up to 4.x the main entry held everything and took raw options; since 5.0 the
+// parts come from subpaths. One harness measures both.
+const HAS_PARTS = fs.existsSync(path.join(SRC, 'planning.js'));
+const { createSafeExprCodec, deserializePolicy } = load(HAS_PARTS ? 'codec.js' : 'index.js');
+const planning = HAS_PARTS ? { planner: load('planning.js').planner } : {};
+const cacheOptions = (store, codec) =>
+  HAS_PARTS ? { cache: load('caching.js').createPolicyCache(store, { codec }) } : { cache: store, codec };
 
 const WARMUP_ITERATIONS = 2_000;
 // Slow scenarios (millisecond-scale batches) stop warming up after this long
@@ -191,19 +201,6 @@ const main = async () => {
       scoped.isAllowed({ principal, action: 'view', resource: scopedResource })),
   );
 
-  // Validation-backend scenario: the same simple check with Zod configured —
-  // measures the args-validation cost on top of evaluation.
-  try {
-    const { z } = require('zod');
-    const validated = new Kerberos(simplePolicies, [], { z });
-    results.push(
-      await bench('isAllowed — simple role match + Zod validation', () =>
-        validated.isAllowed({ principal, action: 'view', resource })),
-    );
-  } catch {
-    console.log('(zod not installed — skipping the validation-backend scenario)');
-  }
-
   // Hooks/events scenarios: the baseline above is what every request pays
   // with nothing configured; these measure the seams themselves — a sync
   // listener (the emitter's promise-free fast path), request-level hooks (one
@@ -262,7 +259,8 @@ const main = async () => {
         },
       ],
     ]);
-    const cached = new Kerberos([], [], { cache: store, codec: { jsep } });
+    const codec = createSafeExprCodec({ jsep });
+    const cached = new Kerberos([], [], cacheOptions(store, codec));
     const docResource = { id: 'doc1', kind: 'document', attr: { status: 'OPEN' } };
     results.push(
       await bench('isAllowed — cache-backed dynamic policy ($expr)', () =>
@@ -285,8 +283,6 @@ const main = async () => {
 
     // Query planning: partial evaluation of a rich $expr policy (variables +
     // constants + allow/deny rules) into a Cerbos-shaped filter.
-    const { createSafeExprCodec, deserializePolicy } = require(path.join(SRC, 'src', 'index.js'));
-    const codec = createSafeExprCodec({ jsep });
     const plannable = new Kerberos(
       [
         deserializePolicy(
@@ -316,6 +312,7 @@ const main = async () => {
         ),
       ],
       [],
+      planning,
     );
     results.push(
       await bench('planResources — $expr policy (variables + deny rule)', () =>
@@ -324,7 +321,7 @@ const main = async () => {
   }
 
   // ReBAC scenarios: the built-in Zanzibar-lite resolver over static tuples.
-  const { RelationResolver } = require(path.join(SRC, 'src', 'Relations', 'index.js'));
+  const { RelationResolver } = load('relations.js');
   const relationSchema = {
     relationSchema: {
       definitions: {
