@@ -16,7 +16,8 @@ node --test tests/unit/kerberos.test.js          # one file
 node --test --test-name-pattern="scope"    # by name
 pnpm test:coverage     # c8 over src/, with thresholds
 pnpm test:types        # tsd over tests/types/*.test-d.ts
-pnpm check:dts         # the .d.ts files compile on their own (tsc --strict)
+pnpm test:runtime      # every entry by the package name, from CommonJS and ESM
+pnpm check:dts         # the .d.ts files compile on their own and for a nodenext consumer
 pnpm test:conformance  # the Cerbos corpus; also a live PDP when CERBOS_URL is set
 pnpm lint              # oxlint
 pnpm format            # oxfmt (format:check for CI)

@@ -70,6 +70,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - run: pnpm test:runtime
 
   coverage:
     runs-on: ubuntu-latest

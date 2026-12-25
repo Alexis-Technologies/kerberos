@@ -656,6 +656,20 @@ async function loadPolicyBundleAsync(source, options = {}) {
   return resolveBundle(parseBundleText(text, source), source, options);
 }
 
+/**
+ * The asynchronous driver, in the idiom of Node's `fs.promises`: the same
+ * names returning promises over the same shared core. `createPolicyBundle` is
+ * pure CPU and lives only at the top level.
+ */
+const promises = {
+  loadPolicyFile: loadPolicyFileAsync,
+  loadPolicyDirectory: loadPolicyDirectoryAsync,
+  writePolicyBundle: writePolicyBundleAsync,
+  loadPolicyBundle: loadPolicyBundleAsync,
+};
+
+// Shorthand names only: a `key: { ... }` entry is invisible to Node's analysis
+// of CommonJS exports, and `import { promises }` would fail.
 module.exports = {
   KerberosLoaderError,
   loadPolicyFile,
@@ -663,17 +677,5 @@ module.exports = {
   createPolicyBundle,
   writePolicyBundle,
   loadPolicyBundle,
-  /**
-   * The asynchronous driver, mirroring Node's `fs.promises` idiom: the same
-   * function names, returning promises, backed by the same shared core.
-   * `createPolicyBundle` is pure CPU and therefore lives only at the top
-   * level. `loadPolicyDirectory` here reads files concurrently (bounded by
-   * the `concurrency` option, default 64).
-   */
-  promises: {
-    loadPolicyFile: loadPolicyFileAsync,
-    loadPolicyDirectory: loadPolicyDirectoryAsync,
-    writePolicyBundle: writePolicyBundleAsync,
-    loadPolicyBundle: loadPolicyBundleAsync,
-  },
+  promises,
 };

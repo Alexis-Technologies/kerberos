@@ -110,6 +110,8 @@ compared with a live 0.55.0 PDP.
 
 ### Fixed
 
+- **`import { promises } from '@alexify/kerberos/loader'` failed**: Node.js did not
+  see the export in an ES module. `require` was not affected.
 - **Bundles dropped the attribute schemas** that `loadPolicyDirectory` collected.
   `createPolicyBundle` keeps and hashes them, `loadPolicyBundle` returns them.
 - **A bundle was written in place**, so a crash or a concurrent reader could meet
