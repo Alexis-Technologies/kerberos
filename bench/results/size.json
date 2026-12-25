@@ -1,12 +1,12 @@
 {
-  "generatedAt": "2026-10-03T19:07:35.092Z",
+  "generatedAt": "2026-12-25T17:40:29.370Z",
   "libraries": [
     {
       "id": "kerberos",
       "name": "Kerberos.js",
       "package": "@alexify/kerberos",
-      "min": 137541,
-      "gzip": 39214,
+      "min": 153794,
+      "gzip": 46349,
       "browser": true
     },
     {

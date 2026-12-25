@@ -81,7 +81,7 @@ The browser bundle of each library's main entry (`pnpm size:compare`: esbuild, m
 
 | Library | min | min+gzip |  |
 | --- | ---: | ---: | --- |
-| **`@alexify/kerberos`** (main entry) | 134.3 KB | 38.3 KB |  |
+| **`@alexify/kerberos`** (main entry) | 150.2 KB | 45.3 KB |  |
 | `@casl/ability` | 18.3 KB | 6.6 KB |  |
 | `casbin` | 125.3 KB | 33.9 KB | does not bundle for the browser (Node builtins) — measured as a Node bundle |
 | `accesscontrol` | 92.5 KB | 29.0 KB |  |

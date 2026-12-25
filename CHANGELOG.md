@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.4.0] - 2026-12-25
+
+A hardening release. A review found cases where something broken (a misspelled
+policy, a corrupt cached document, a cut list of ids) was skipped, and the
+skipped part was a DENY. Such things are refused now, with an error code that
+says why. Waits for a cache, a resolver or a hook have limits, and an outage
+costs less. Several defaults changed for that: read
+[Upgrading from 4.3](#upgrading-from-43) before the update.
+
 ### Security
 
 These cases allowed an action, or let a row into a filter, where 4.3 had to
@@ -55,7 +64,6 @@ compared with a live 0.55.0 PDP.
   version. The hash in the file shows that it was not damaged, not where it came
   from, and the documentation says so now.
 - **The `cache:breaker` event and the `kerberos.cache.breaker.changes` counter.**
-- **`conformance/invalid/`**: policies that both Kerberos and Cerbos must refuse.
 - **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
   why the call failed, so callers no longer match message text. The codes are a
   union in the types (`KerberosErrorCode`) and a table in the documentation.
@@ -107,6 +115,10 @@ compared with a live 0.55.0 PDP.
   resource policies, so a request takes two or three waves of reads instead of
   one after another. A cache that answers synchronously is about 5% slower for
   it.
+- **`isAllowed` without a cache is about 15% faster**: it allocates fewer promises.
+- **The main entry grew from 38 to 45 KB** (min+gzip), `/relations` from 20 to 24:
+  the checks run with and without a validation backend, so they are part of the
+  engine.
 
 ### Fixed
 
@@ -129,6 +141,32 @@ compared with a live 0.55.0 PDP.
   tick another one finished, and slowed down with the length of its queue.
 - **Two policies whose id, version and scope contain dots** could be reported as
   duplicates: `a` in scope `b.c` and `a.default`, version `b`, scope `c`.
+
+### Upgrading from 4.3
+
+Most code needs no change. What may stop at startup or behave differently:
+
+| You see | Do this |
+| --- | --- |
+| `KerberosConfigError` at construction | The option was ignored before. Fix its name or type. |
+| `KerberosPolicyError` at construction | The message names the policy and the rule. A rule needs a known `effect` and `roles` or `derivedRoles`. |
+| `ALX_ERR_UNRESOLVED_DERIVED_ROLE` | Import the set that defines the role, or fix the name. |
+| `ALX_ERR_DUPLICATE_DERIVED_ROLE` | Keep one definition and join the conditions with `any: [...]`. |
+| `ALX_ERR_ASYNC_CONDITION` | Conditions are synchronous. Load the data first and pass it as an attribute, or use a relation. |
+| `ALX_ERR_EXPR_TYPE` from a condition | Compare explicitly: `R.attr.flag === true`. |
+| `KerberosCodecError` from a cached policy | The document is broken and used to be skipped. `onCorruptPolicy: 'last-valid'` keeps the last good version, `'miss'` is the old behaviour. |
+| `ALX_ERR_RELATION_TRUNCATED` | Raise `maxResults`, or pass `onTruncated: 'ignore'` where a sample is enough. |
+| A timeout error | Raise `cacheRetry.timeoutMs`, `relationsTimeoutMs` or `hooksTimeoutMs`; `0` waits without a limit as before. |
+| Code that matches error messages | Match `error.code`. An exception of your own condition or resolver is in `error.cause`. |
+| `error.code === 'ENOENT'` from the loader | It is `error.cause.code` now. |
+| A dashboard shows the kind `_other` | Requests name a kind that no policy has. |
+| An older service cannot read a bundle | Bundles with schemas have format 2. Update the service first, or build without `_schemas/`. |
+
+### Tooling
+
+- CI tests Node.js 18.12.0, 20, 22, 24 and 26 and adds Windows, and compares the
+  policies both engines must refuse with a live Cerbos PDP
+  (`conformance/invalid/`).
 
 ## [4.3.0] - 2026-09-30
 
@@ -963,6 +1001,9 @@ Initial release.
 - In-browser / serverless authorization.
 - Built-in test harness (`Tests`).
 
+[unreleased]: https://github.com/Alexis-Technologies/kerberos/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/Alexis-Technologies/kerberos/compare/v4.3.0...v4.4.0
+[4.3.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.3.0
 [4.2.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.2.0
 [4.1.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.1.0
 [4.0.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.0.0

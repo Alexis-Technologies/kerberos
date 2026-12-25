@@ -5,7 +5,7 @@
 Key facts:
 
 - npm: `@alexify/kerberos` — zero runtime dependencies, CommonJS, ships `src/` as-is (no build step).
-- Size: ~38.3 KB min+gzip for the main entry; 20.0 KB for the opt-in `/relations` subpath.
+- Size: ~45 KB min+gzip for the main entry; 24 KB for the opt-in `/relations` subpath.
 - Runtimes: Node.js >= 18 and modern browsers (bundler required; the browser build has zero Node builtins).
 - Entry points: `@alexify/kerberos` (engine), `@alexify/kerberos/relations` (built-in ReBAC resolver), `@alexify/kerberos/tests` (declarative test DSL).
 - Public API: `isAllowed(args)`, `checkResources(args, effectAsBoolean?)`, `planResources(args)`.
@@ -38,8 +38,8 @@ Key facts:
 ## API
 
 - [Kerberos class](https://kerberosjs.vercel.app/api/kerberos): Constructor, `isAllowed`, `checkResources`, `planResources`.
-- [Errors](https://kerberosjs.vercel.app/api/errors): The five typed error classes and when each is thrown.
-- [Exports](https://kerberosjs.vercel.app/api/exports): Every export of the main entry and the two subpaths.
+- [Errors](https://kerberosjs.vercel.app/api/errors): The typed error classes, their `ALX_ERR_*` codes and when each is thrown.
+- [Exports](https://kerberosjs.vercel.app/api/exports): Every export of the main entry and the subpaths.
 
 ## Reference
 

@@ -24,10 +24,10 @@ Zero runtime dependencies. Measured with `pnpm size` (esbuild browser bundle, fu
 
 | Entry | min | min+gzip |
 | ----- | ---:| --------:|
-| `@alexify/kerberos` (main entry, query planner included) | 134.3 KB | **38.3 KB** |
-| `@alexify/kerberos/relations` (opt-in ReBAC resolver) | 71.6 KB | 20.0 KB |
-| `@alexify/kerberos/cerbos` (opt-in [Cerbos importer](/guide/cerbos-import)) | 34.0 KB | 10.9 KB |
-| `@alexify/kerberos/loader` (Node-only; browser bundlers get a throwing stub) | 1.0 KB | 0.5 KB |
+| `@alexify/kerberos` (main entry, query planner included) | 150.2 KB | **45.3 KB** |
+| `@alexify/kerberos/relations` (opt-in ReBAC resolver) | 80.9 KB | 24.4 KB |
+| `@alexify/kerberos/cerbos` (opt-in [Cerbos importer](/guide/cerbos-import)) | 37.3 KB | 12.1 KB |
+| `@alexify/kerberos/loader` (Node-only; browser bundlers get a throwing stub) | 1.1 KB | 0.5 KB |
 
 Every subpath (`/relations`, `/cerbos`, `/loader`, `/tests`) is only bundled if you import it. Optional tooling (`jsep`, `zod`, `ajv`, `@sinclair/typebox`, `@opentelemetry/api`) is never included — you install what you use.
 
