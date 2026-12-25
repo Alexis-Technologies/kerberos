@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
-const { z } = require('zod');
 
 const { Variables } = require('../../src/variables/index.js');
 
@@ -70,11 +69,11 @@ describe('Variables', () => {
     });
   });
 
-  it('should throw an error with an invalid schema if zod is provided', () => {
+  it('should refuse a variable that is not a function', () => {
     assert.throws(
       () => {
         // oxlint-disable-next-line no-new
-        new Variables({ invalidKey: 'invalidValue' }, { z });
+        new Variables({ invalidKey: 'invalidValue' });
       },
       { code: 'ALX_ERR_INVALID_POLICY' },
     );

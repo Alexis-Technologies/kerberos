@@ -1,4 +1,3 @@
-const { parseConditionsShape } = require('./validation/index.js');
 const { EXPR_META, assertBooleanResult } = require('../caching/expr-value.js');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
@@ -59,16 +58,11 @@ const OPERATORS = {
  * Evaluates condition trees used in policies, derived roles and outputs.
  */
 class Conditions {
-  /** Parses a condition shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseConditionsShape(shape, options);
-  }
-
   #shape = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = Conditions.parseShape(shape, options);
-    assertConditionShape(this.#shape, 'condition');
+  constructor(shape) {
+    assertConditionShape(shape, 'condition');
+    this.#shape = shape;
   }
 
   get shape() {

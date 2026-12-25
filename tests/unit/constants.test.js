@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
-const { z } = require('zod');
 
 const { Constants } = require('../../src/constants/index.js');
 
@@ -55,11 +54,11 @@ describe('Constants', () => {
     });
   });
 
-  it('should throw an error with an invalid schema if zod is provided', () => {
+  it('should refuse a shape that is not an object', () => {
     assert.throws(
       () => {
         // oxlint-disable-next-line no-new
-        new Constants(new Map(), { z });
+        new Constants([1, 2]);
       },
       { code: 'ALX_ERR_INVALID_POLICY' },
     );

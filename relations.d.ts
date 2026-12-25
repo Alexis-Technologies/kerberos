@@ -10,8 +10,6 @@ import type {
   PolicyCodec,
   RequestPrincipal,
   RequestResource,
-  TypeBoxLike,
-  ValidationOptions,
 } from './index.js';
 
 /** Which public resolver method a hook or event belongs to. */
@@ -164,12 +162,11 @@ export type RelationTuple =
       caveat?: { name: string; context?: Record<string, unknown> };
     };
 
-export type RelationSchemaOptions = ValidationOptions & { codec?: PolicyCodec };
+export type RelationSchemaOptions = { codec?: PolicyCodec };
 
 /** Compiled relation schema (definitions, rewrite trees, caveat registry). */
 export class RelationSchema {
   constructor(shape: RelationSchemaShape, options?: RelationSchemaOptions);
-  static parseShape(shape: unknown, options?: RelationSchemaOptions): unknown;
   static parseCaveat(name: string, def: unknown, options?: RelationSchemaOptions): Conditions;
   get shape(): unknown;
   get definitions(): Map<
@@ -206,7 +203,7 @@ export function parseTuple(raw: RelationTuple): {
   caveat: { name: string; context: Record<string, unknown> | null } | null;
 };
 
-export type RelationResolverOptions = ValidationOptions & {
+export type RelationResolverOptions = {
   schema: RelationSchemaShape | RelationSchema;
   /** Static tuples — indexed in both directions at construction (zero IO). */
   tuples?: RelationTuple[];
@@ -341,27 +338,3 @@ export class RelationResolver {
   removeAllListeners(event?: keyof RelationResolverEvents): this;
   listenerCount(event: keyof RelationResolverEvents): number;
 }
-
-export class RelationsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildTupleShape(z: unknown): unknown;
-  static buildCheckArgs(z: unknown): unknown;
-  static buildLookupSubjectsArgs(z: unknown): unknown;
-  static buildLookupResourcesArgs(z: unknown): unknown;
-}
-export class RelationsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildTupleShape(): Record<string, unknown>;
-  static buildCheckArgs(): Record<string, unknown>;
-  static buildLookupSubjectsArgs(): Record<string, unknown>;
-  static buildLookupResourcesArgs(): Record<string, unknown>;
-}
-export class RelationsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildTupleShape(typebox: TypeBoxLike): unknown;
-  static buildCheckArgs(typebox: TypeBoxLike): unknown;
-  static buildLookupSubjectsArgs(typebox: TypeBoxLike): unknown;
-  static buildLookupResourcesArgs(typebox: TypeBoxLike): unknown;
-}
-
-export function parseRelationSchemaShape(shape: unknown, options?: RelationSchemaOptions): unknown;

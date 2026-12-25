@@ -1,4 +1,3 @@
-const { parseOutputsShape } = require('./validation/index.js');
 const { assertOutputShape } = require('../shape-checks.js');
 
 const ignore = () => {};
@@ -7,16 +6,11 @@ const ignore = () => {};
  * Evaluates policy outputs for activated rules.
  */
 class Outputs {
-  /** Parses an outputs shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseOutputsShape(shape, options);
-  }
-
   #shape = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = Outputs.parseShape(shape, options);
-    assertOutputShape(this.#shape, 'output');
+  constructor(shape) {
+    assertOutputShape(shape, 'output');
+    this.#shape = shape;
   }
 
   get shape() {

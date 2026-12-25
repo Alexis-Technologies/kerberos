@@ -115,9 +115,8 @@ const evaluateDecisionLayer = ({ req, scopes, settleDerivedRoles = false, collec
       }
     }
   }
-  // A principal with no roles is rejected by every validation backend, but the
-  // engine runs without one by default — one anonymous bucket keeps bare-`*`
-  // rules working instead of silently denying.
+  // The engine refuses a principal without roles, but a policy can be asked
+  // directly: one anonymous bucket keeps bare-`*` rules working there.
   const buckets = uniqueRoles.length > 0 ? uniqueRoles : [null];
 
   // Policies are evaluated lazily, as the walk reaches them: a resource policy

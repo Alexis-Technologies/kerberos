@@ -1,29 +1,21 @@
 const { assertMocks } = require('./mock-checks.js');
 const { ResourceMock } = require('./resource-mock.js');
-const { ResourcesMockZodSchemas } = require('./schemas/index.js');
-const { parseResourcesMockShape } = require('./validation/index.js');
 
 /**
  * Collection of named resource fixtures used in tests.
  */
 class ResourcesMock {
-  /** Parses resources mocks with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseResourcesMockShape(shape, ResourceMock, options);
-  }
-
   #resources = new Map();
 
-  constructor(resources, options = {}) {
-    const parsedResources = ResourcesMock.parseShape(resources, options);
-    assertMocks(parsedResources, ResourceMock, 'resources');
-    if (Array.isArray(parsedResources)) {
-      for (const resource of parsedResources) this.#resources.set(resource.name, resource);
+  constructor(resources) {
+    assertMocks(resources, ResourceMock, 'resources');
+    if (Array.isArray(resources)) {
+      for (const resource of resources) this.#resources.set(resource.name, resource);
     } else {
-      for (const name in parsedResources) {
-        if (!Object.prototype.hasOwnProperty.call(parsedResources, name)) continue;
-        const resource = parsedResources[name];
-        const mock = new ResourceMock({ ...resource, name }, options);
+      for (const name in resources) {
+        if (!Object.prototype.hasOwnProperty.call(resources, name)) continue;
+        const resource = resources[name];
+        const mock = new ResourceMock({ ...resource, name });
         this.#resources.set(mock.name, mock);
       }
     }
@@ -43,4 +35,4 @@ class ResourcesMock {
   }
 }
 
-module.exports = { ResourcesMock, ResourcesMockZodSchemas };
+module.exports = { ResourcesMock };

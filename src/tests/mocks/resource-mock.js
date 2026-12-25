@@ -1,21 +1,14 @@
 const { assertResourceMock } = require('./mock-checks.js');
-const { ResourceMockZodSchemas } = require('./schemas/index.js');
-const { parseResourceMockShape } = require('./validation/index.js');
 
 /**
  * Represents a named resource fixture used by the test helpers.
  */
 class ResourceMock {
-  /** Parses a resource mock shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseResourceMockShape(shape, options);
-  }
-
   #shape = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = ResourceMock.parseShape(shape, options);
-    assertResourceMock(this.#shape);
+  constructor(shape) {
+    assertResourceMock(shape);
+    this.#shape = shape;
   }
 
   get id() {
@@ -43,4 +36,4 @@ class ResourceMock {
   }
 }
 
-module.exports = { ResourceMock, ResourceMockZodSchemas };
+module.exports = { ResourceMock };

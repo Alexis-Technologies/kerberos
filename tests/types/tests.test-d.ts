@@ -50,8 +50,6 @@ expectType<KerberosTest>(kerberosTest);
 
 // The static parse helpers are public surface (exercised by the repo's own
 // test suite) — pin their presence so d.ts drift cannot silently remove them.
-expectType<KerberosTestSchema>(KerberosTest.parseShape(testSchema));
-expectAssignable<Function>(KerberosTests.parsePolicies);
 expectAssignable<Function>(KerberosTests.parseTests);
 expectAssignable<Function>(KerberosTests.buildPrincipalsMock);
 expectAssignable<Function>(KerberosTests.buildResourcesMock);

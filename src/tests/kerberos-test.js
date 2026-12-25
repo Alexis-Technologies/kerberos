@@ -1,6 +1,5 @@
 const { ResourceMock, ResourcesMock, PrincipalMock, PrincipalsMock } = require('./mocks/index.js');
 const { Kerberos } = require('../kerberos.js');
-const { parseKerberosTestShape } = require('./validation/index.js');
 const { KerberosConfigError } = require('../errors.js');
 const { assertTest } = require('./test-checks.js');
 
@@ -10,11 +9,6 @@ const invalidArgument = (message) => new KerberosConfigError(message, { code: 'A
  * Declarative test case for running authorization expectations against Kerberos.
  */
 class KerberosTest {
-  /** Parses a KerberosTest shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseKerberosTestShape(shape, options);
-  }
-
   #shape = null;
 
   #kerberos = null;
@@ -23,9 +17,9 @@ class KerberosTest {
 
   #resources = [];
 
-  constructor(shape, kerberos, options = {}) {
-    this.#shape = KerberosTest.parseShape(shape, options);
-    assertTest(this.#shape);
+  constructor(shape, kerberos) {
+    assertTest(shape);
+    this.#shape = shape;
     if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
     this.#kerberos = kerberos;
     if (this.#shape.input.principals instanceof PrincipalsMock) this.#principals.push(this.#shape.input.principals);

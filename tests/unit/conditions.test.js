@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
-const { z } = require('zod');
 
 const { Conditions } = require('../../src/conditions/index.js');
 
@@ -118,16 +117,6 @@ describe('Conditions', () => {
     });
 
     assert.strictEqual(condition.isFulfilled(reqMock), false);
-  });
-
-  it('should throw an error with an invalid schema if zod is provided', () => {
-    assert.throws(
-      () => {
-        // oxlint-disable-next-line no-new
-        new Conditions({ invalidKey: 'invalidValue' }, { z });
-      },
-      { code: 'ALX_ERR_INVALID_POLICY' },
-    );
   });
 
   const malformed = {

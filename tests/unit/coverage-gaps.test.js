@@ -1,8 +1,5 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
-const Ajv = require('ajv');
-const { Type } = require('@sinclair/typebox');
-const { z } = require('zod');
 
 const {
   Kerberos,
@@ -13,38 +10,10 @@ const {
   Conditions,
   Outputs,
   Variables,
-  ConditionsJsonSchemas,
-  ConditionsTypeBoxSchemas,
-  ConditionsZodSchemas,
-  ConstantsJsonSchemas,
-  ConstantsTypeBoxSchemas,
-  ConstantsZodSchemas,
-  VariablesJsonSchemas,
-  VariablesTypeBoxSchemas,
-  VariablesZodSchemas,
-  JsonSchemas,
-  registerAjvKeywords,
   createSafeExprCodec,
   createCacheReader,
-  createAjvAdapter,
-  toValidationAdapter,
-  resolveValidationAdapter,
 } = require('../../src/index.js');
 const { createLoggerWriter, buildAuditEntries } = require('../../src/logging.js');
-const { RelationResolver } = require('../../src/relations/index.js');
-const {
-  RelationsJsonSchemas,
-  RelationsTypeBoxSchemas,
-  RelationsZodSchemas,
-} = require('../../src/relations/schemas/index.js');
-const {
-  KerberosTest,
-  KerberosTests,
-  PrincipalMock,
-  PrincipalsMock,
-  ResourceMock,
-  ResourcesMock,
-} = require('@alexify/kerberos/tests');
 
 const {
   expensePolicy,
@@ -55,8 +24,6 @@ const {
   resourcesPolicy,
 } = require('../mocks/index.js');
 
-const createAjv = () => registerAjvKeywords(new Ajv({ allErrors: true, strict: false }));
-
 // ---------------------------------------------------------------------------
 // Shared jsep instance for codec-related tests.
 // ---------------------------------------------------------------------------
@@ -66,67 +33,18 @@ jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/tern
 jsep.addUnaryOp('typeof');
 const codec = createSafeExprCodec({ jsep });
 
-describe('Coverage: standalone request-shape builders (public API, unreachable internally)', () => {
-  it('should build the Conditions full-request shape across all three backends', () => {
-    assert.ok(ConditionsJsonSchemas.buildFullRequest());
-    assert.ok(ConditionsTypeBoxSchemas.buildFullRequest(Type));
-    assert.ok(ConditionsZodSchemas.buildFullRequest(z));
-  });
-
-  it('should build the Constants request-with-constants shape across all three backends', () => {
-    assert.ok(ConstantsJsonSchemas.buildRequestWithConstants());
-    assert.ok(ConstantsTypeBoxSchemas.buildRequestWithConstants(Type));
-    assert.ok(ConstantsZodSchemas.buildRequestWithConstants(z));
-  });
-
-  it('should build the Variables request-with-variables and return-type shapes across all three backends', () => {
-    assert.ok(VariablesJsonSchemas.buildRequestWithVariables());
-    assert.ok(VariablesTypeBoxSchemas.buildRequestWithVariables(Type));
-    assert.ok(VariablesZodSchemas.buildRequestWithVariables(z));
-    assert.equal(VariablesJsonSchemas.buildVariablesReturnType(), true);
-    assert.ok(VariablesTypeBoxSchemas.buildVariablesReturnType(Type));
-    assert.ok(VariablesZodSchemas.buildVariablesReturnType(z));
-  });
-
-  it('should build the Relations tuple shape across all three backends', () => {
-    assert.ok(RelationsJsonSchemas.buildTupleShape());
-    assert.ok(RelationsTypeBoxSchemas.buildTupleShape(Type));
-    assert.ok(RelationsZodSchemas.buildTupleShape(z));
-  });
-
-  it('should merge object shapes directly, skipping falsy shapes and merging $defs', () => {
-    const merged = JsonSchemas.mergeObjectShapes(
-      null,
-      { properties: { a: { type: 'string' } }, required: ['a'], $defs: { Foo: { type: 'number' } } },
-      { properties: { b: { type: 'string' } }, required: ['b'] },
-    );
-    assert.deepEqual(Object.keys(merged.properties).sort(), ['a', 'b']);
-    assert.deepEqual(merged.required.sort(), ['a', 'b']);
-    assert.ok(merged.$defs.Foo);
-  });
-});
-
-describe('Coverage: Kerberos static parse methods across validation backends', () => {
-  it('should parse ResourcePolicy/PrincipalPolicy/RolePolicy/DerivedRoles instances through z / ajv / ajv+typebox', () => {
-    const resourceInstance = new ResourcePolicy(expensePolicy);
-    assert.equal(Kerberos.parsePolicy(resourceInstance, { z }), resourceInstance);
-    assert.equal(Kerberos.parsePolicy(resourceInstance, { ajv: createAjv() }), resourceInstance);
-    assert.equal(Kerberos.parsePolicy(resourceInstance, { ajv: createAjv(), typebox: Type }), resourceInstance);
-
-    const principalInstance = new PrincipalPolicy(sallyPrincipalPolicy);
-    assert.equal(Kerberos.parsePolicy(principalInstance, { z }), principalInstance);
-    assert.equal(Kerberos.parsePolicy(principalInstance, { ajv: createAjv() }), principalInstance);
-    assert.equal(Kerberos.parsePolicy(principalInstance, { ajv: createAjv(), typebox: Type }), principalInstance);
-
-    const roleInstance = new RolePolicy(userRolePolicy);
-    assert.equal(Kerberos.parsePolicy(roleInstance, { z }), roleInstance);
-    assert.equal(Kerberos.parsePolicy(roleInstance, { ajv: createAjv() }), roleInstance);
-    assert.equal(Kerberos.parsePolicy(roleInstance, { ajv: createAjv(), typebox: Type }), roleInstance);
-
-    const derivedInstance = new DerivedRoles(commonRolesPolicy);
-    assert.equal(Kerberos.parseDerivedRoles(derivedInstance, { z }), derivedInstance);
-    assert.equal(Kerberos.parseDerivedRoles(derivedInstance, { ajv: createAjv() }), derivedInstance);
-    assert.equal(Kerberos.parseDerivedRoles(derivedInstance, { ajv: createAjv(), typebox: Type }), derivedInstance);
+describe('Coverage: Kerberos static parse methods', () => {
+  it('should return instances as they are', () => {
+    for (const policy of [
+      new ResourcePolicy(expensePolicy),
+      new PrincipalPolicy(sallyPrincipalPolicy),
+      new RolePolicy(userRolePolicy),
+    ]) {
+      assert.equal(Kerberos.parsePolicy(policy), policy);
+    }
+    const derivedRoles = new DerivedRoles(commonRolesPolicy);
+    assert.equal(Kerberos.parseDerivedRoles(derivedRoles), derivedRoles);
+    assert.ok(Kerberos.parseDerivedRoles(commonRolesPolicy) instanceof DerivedRoles);
   });
 
   it('should classify raw policy shapes by own property (role/principal/resource) via parsePolicy', () => {
@@ -135,159 +53,36 @@ describe('Coverage: Kerberos static parse methods across validation backends', (
     assert.ok(Kerberos.parsePolicy(expensePolicy) instanceof ResourcePolicy);
   });
 
-  it('should parse isAllowed / checkResources / request args directly across all three backends', () => {
-    const isAllowedArgs = { principal: principalsPolicy.sally, action: 'view', resource: resourcesPolicy.expense1 };
-    assert.ok(Kerberos.parseIsAllowedArgs(isAllowedArgs, { z }));
-    assert.ok(Kerberos.parseIsAllowedArgs(isAllowedArgs, { ajv: createAjv() }));
-    assert.ok(Kerberos.parseIsAllowedArgs(isAllowedArgs, { ajv: createAjv(), typebox: Type }));
+  it('should check arguments and return them', () => {
+    const principal = principalsPolicy.sally;
+    const resource = resourcesPolicy.expense1;
+    const single = { principal, action: 'view', resource };
+    const batch = { principal, resources: [{ resource, actions: ['view'] }] };
+    const plan = { principal, resource: { kind: 'expense' }, action: 'view' };
+    assert.equal(Kerberos.parseIsAllowedArgs(single), single);
+    assert.equal(Kerberos.parseCheckResourcesArgs(batch), batch);
+    assert.equal(Kerberos.parsePlanResourcesArgs(plan), plan);
+    for (const parse of ['parseIsAllowedArgs', 'parseCheckResourcesArgs', 'parsePlanResourcesArgs', 'parseRequest']) {
+      assert.throws(() => Kerberos[parse]({ principal }), { code: 'ALX_ERR_VALIDATION' });
+    }
+  });
 
-    const checkArgs = {
-      principal: principalsPolicy.sally,
-      resources: [{ resource: resourcesPolicy.expense1, actions: ['view'] }],
-    };
-    assert.ok(Kerberos.parseCheckResourcesArgs(checkArgs, { z }));
-    assert.ok(Kerberos.parseCheckResourcesArgs(checkArgs, { ajv: createAjv() }));
-    assert.ok(Kerberos.parseCheckResourcesArgs(checkArgs, { ajv: createAjv(), typebox: Type }));
-
-    const reqArgs = { principal: principalsPolicy.sally, resource: resourcesPolicy.expense1, actions: ['view'] };
-    assert.ok(Kerberos.parseRequest(reqArgs, { z }));
-    assert.ok(Kerberos.parseRequest(reqArgs, { ajv: createAjv() }));
-    assert.ok(Kerberos.parseRequest(reqArgs, { ajv: createAjv(), typebox: Type }));
+  it('should make the request that conditions see', () => {
+    const principal = principalsPolicy.sally;
+    const resource = resourcesPolicy.expense1;
+    const request = Kerberos.parseRequest({ principal, resource, actions: ['view'], callId: 'c1' });
+    assert.equal(request.P, principal);
+    assert.equal(request.R, resource);
+    assert.equal(request.callId, 'c1');
+    assert.throws(() => Kerberos.parseRequest({ principal, resource, actions: ['view'], callId: 1 }), {
+      code: 'ALX_ERR_VALIDATION',
+    });
   });
 
   it('should normalize scopes ("." alias, undefined, plain string)', () => {
     assert.equal(Kerberos.normalizeScope('.'), '');
     assert.equal(Kerberos.normalizeScope(undefined), '');
     assert.equal(Kerberos.normalizeScope('acme.corp'), 'acme.corp');
-  });
-});
-
-describe('Coverage: RelationResolver construction across ajv / ajv+typebox validation backends', () => {
-  const buildSchema = () => {
-    return {
-      relationSchema: {
-        definitions: {
-          user: {},
-          document: {
-            relations: { viewer: ['user'] },
-            permissions: { view: { anyOf: ['viewer'] } },
-          },
-        },
-      },
-    };
-  };
-
-  it('should validate check/list/lookupSubjects/lookupResources args with a JSON Schema + Ajv backend', async () => {
-    const relations = new RelationResolver({
-      schema: buildSchema(),
-      tuples: ['document:d1#viewer@user:u1'],
-      ajv: createAjv(),
-    });
-
-    assert.equal(await relations.check({ resource: 'document:d1', permission: 'view', subject: 'user:u1' }), true);
-    const listed = await relations.list({ resource: 'document:d1', subject: 'user:u1', relations: ['view'] });
-    assert.ok(listed.has('view'));
-    const subjects = await relations.lookupSubjects({ resource: 'document:d1', permission: 'view' });
-    assert.ok(Array.isArray(subjects));
-    const resources = await relations.lookupResources({
-      subject: 'user:u1',
-      permission: 'view',
-      resourceType: 'document',
-    });
-    assert.ok(Array.isArray(resources));
-
-    await assert.rejects(() => relations.check({ resource: 'document:d1', permission: 42, subject: 'user:u1' }), {
-      code: 'ALX_ERR_INVALID_ARGUMENT',
-    });
-  });
-
-  it('should validate check/list/lookupSubjects/lookupResources args with a TypeBox + Ajv backend', async () => {
-    const relations = new RelationResolver({
-      schema: buildSchema(),
-      tuples: ['document:d1#viewer@user:u1'],
-      ajv: createAjv(),
-      typebox: Type,
-    });
-
-    assert.equal(await relations.check({ resource: 'document:d1', permission: 'view', subject: 'user:u1' }), true);
-    const listed = await relations.list({ resource: 'document:d1', subject: 'user:u1', relations: ['view'] });
-    assert.ok(listed.has('view'));
-    const subjects = await relations.lookupSubjects({ resource: 'document:d1', permission: 'view' });
-    assert.ok(Array.isArray(subjects));
-    const resources = await relations.lookupResources({
-      subject: 'user:u1',
-      permission: 'view',
-      resourceType: 'document',
-    });
-    assert.ok(Array.isArray(resources));
-
-    await assert.rejects(() => relations.list({ resource: 'document:d1', subject: 'user:u1', relations: [42] }), {
-      code: 'ALX_ERR_INVALID_ARGUMENT',
-    });
-  });
-});
-
-describe('Coverage: Tests DSL + Mocks across ajv / ajv+typebox validation backends', () => {
-  const singlePrincipal = { id: 'sally', roles: ['USER'], name: 'sally' };
-  const singleResource = { id: 'expense1', kind: 'expense', name: 'expense1' };
-
-  const policy = {
-    name: 'ajv-typebox suite',
-    principals: { sally: { id: 'sally', roles: ['USER'] } },
-    resources: { expense1: { id: 'expense1', kind: 'expense' } },
-    tests: [
-      {
-        name: 'basic view',
-        input: { principals: ['sally'], resources: ['expense1'], actions: ['view'] },
-        expected: [{ principal: 'sally', resource: 'expense1', actions: { view: 'EFFECT_DENY' } }],
-      },
-    ],
-  };
-
-  it('should build PrincipalMock/ResourceMock (single, array and record forms) with a JSON Schema + Ajv backend', () => {
-    const ajv = createAjv();
-    assert.equal(new PrincipalMock(singlePrincipal, { ajv }).name, 'sally');
-    assert.equal(new ResourceMock(singleResource, { ajv }).name, 'expense1');
-    assert.equal(new PrincipalsMock([new PrincipalMock(singlePrincipal)], { ajv }).mocks.length, 1);
-    assert.equal(new PrincipalsMock({ sally: { id: 'sally', roles: ['USER'] } }, { ajv }).mocks.length, 1);
-    assert.equal(new ResourcesMock([new ResourceMock(singleResource)], { ajv }).mocks.length, 1);
-    assert.equal(new ResourcesMock({ expense1: { id: 'expense1', kind: 'expense' } }, { ajv }).mocks.length, 1);
-  });
-
-  it('should build PrincipalMock/ResourceMock (single, array and record forms) with a TypeBox + Ajv backend', () => {
-    const ajv = createAjv();
-    assert.equal(new PrincipalMock(singlePrincipal, { ajv, typebox: Type }).name, 'sally');
-    assert.equal(new ResourceMock(singleResource, { ajv, typebox: Type }).name, 'expense1');
-    assert.equal(new PrincipalsMock([new PrincipalMock(singlePrincipal)], { ajv, typebox: Type }).mocks.length, 1);
-    assert.equal(
-      new PrincipalsMock({ sally: { id: 'sally', roles: ['USER'] } }, { ajv, typebox: Type }).mocks.length,
-      1,
-    );
-    assert.equal(new ResourcesMock([new ResourceMock(singleResource)], { ajv, typebox: Type }).mocks.length, 1);
-    assert.equal(
-      new ResourcesMock({ expense1: { id: 'expense1', kind: 'expense' } }, { ajv, typebox: Type }).mocks.length,
-      1,
-    );
-  });
-
-  it('should construct KerberosTest/KerberosTests with a JSON Schema + Ajv backend', () => {
-    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy]);
-    const ajv = createAjv();
-    const test = new KerberosTest(policy.tests[0], kerberos, { ajv });
-    assert.ok(test);
-
-    const tests = new KerberosTests(kerberos, [policy], { ajv: createAjv() });
-    assert.ok(tests);
-  });
-
-  it('should construct KerberosTest/KerberosTests with a TypeBox + Ajv backend', () => {
-    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy]);
-    const ajv = createAjv();
-    const test = new KerberosTest(policy.tests[0], kerberos, { ajv, typebox: Type });
-    assert.ok(test);
-
-    const tests = new KerberosTests(kerberos, [policy], { ajv: createAjv(), typebox: Type });
-    assert.ok(tests);
   });
 });
 
@@ -329,11 +124,6 @@ describe('Coverage: Conditions/Outputs/Variables/DerivedRoles branch edges', () 
     const result = variables.get({});
     assert.equal(Object.prototype.hasOwnProperty.call(result, '__proto__'), true);
     assert.equal(Object.getOwnPropertyDescriptor(result, '__proto__').value, 'value');
-  });
-
-  it('should call the DerivedRoles static parseConstants/parseVariables wrappers directly', () => {
-    assert.ok(DerivedRoles.parseConstants({ limit: 1 }));
-    assert.ok(DerivedRoles.parseVariables({ isOpen: () => true }));
   });
 
   it('should skip relation-backed definitions in get() and empty-parentRoles definitions in getRelationCandidates()', () => {
@@ -692,73 +482,7 @@ describe('Coverage: caching/codec.js operator + descriptor handlers', () => {
   });
 });
 
-describe('Coverage: validation/index.js + ajv.js + caching/cache.js', () => {
-  it('should build a validator adapter from a plain function validator (Ajv-compiled style)', () => {
-    const validator = (value) => {
-      if (value !== 'ok') {
-        validator.errors = [{ message: 'not ok' }];
-        return false;
-      }
-      return true;
-    };
-    const adapter = toValidationAdapter(validator);
-    assert.equal(adapter.parse('ok'), 'ok');
-    assert.throws(() => adapter.parse('bad'), { code: 'ALX_ERR_VALIDATION', message: /not ok/ });
-  });
-
-  it('should build a validator adapter from a { validate } style object', () => {
-    const adapter = toValidationAdapter({ validate: (value) => value === 'ok', message: 'custom failure' });
-    assert.equal(adapter.parse('ok'), 'ok');
-    assert.throws(() => adapter.parse('bad'), { code: 'ALX_ERR_VALIDATION', message: /custom failure/ });
-  });
-
-  it('should return null from toValidationAdapter for a falsy or unsupported value', () => {
-    assert.equal(toValidationAdapter(null), null);
-    assert.equal(toValidationAdapter(42), null);
-  });
-
-  it('should use an explicit plain-object schema with ajv when both schema and ajv are provided (no parser methods)', () => {
-    const ajv = createAjv();
-    const adapter = resolveValidationAdapter({ schema: { type: 'string' }, ajv });
-    assert.equal(adapter.parse('hello'), 'hello');
-  });
-
-  it('should return null from resolveValidationAdapter when no backend option is usable', () => {
-    assert.equal(resolveValidationAdapter({}), null);
-  });
-
-  it('should throw a TypeError from createAjvAdapter without a compile()-capable ajv instance', () => {
-    assert.throws(() => createAjvAdapter(null, { type: 'string' }), {
-      code: 'ALX_ERR_INVALID_OPTION',
-      name: 'KerberosConfigError',
-    });
-  });
-
-  it('should reject a non-ajv instance in registerAjvKeywords, which is idempotent', () => {
-    const ajv = createAjv();
-    assert.doesNotThrow(() => registerAjvKeywords(ajv));
-    assert.throws(() => registerAjvKeywords({}), { code: 'ALX_ERR_INVALID_OPTION', name: 'KerberosConfigError' });
-  });
-
-  it('should validate every kerberosType branch (bigint/boolean/number/object/string/symbol/undefined) and reject unknown types', () => {
-    const ajv = createAjv();
-    const validate = ajv.compile({ kerberosType: 'bigint' });
-    assert.equal(validate(1n), true);
-    assert.equal(validate(1), false);
-
-    for (const [expectedType, value] of [
-      ['boolean', true],
-      ['number', 1],
-      ['object', {}],
-      ['string', 'x'],
-      ['symbol', Symbol('x')],
-      ['undefined', undefined],
-    ]) {
-      const v = ajv.compile({ kerberosType: expectedType });
-      assert.equal(v(value), true);
-    }
-  });
-
+describe('Coverage: caching/cache.js', () => {
   it('should refuse a cache without a get() method instead of running without it', () => {
     assert.equal(createCacheReader(false).enabled, false);
     assert.throws(() => createCacheReader('not-an-object'), { code: 'ALX_ERR_INVALID_OPTION' });

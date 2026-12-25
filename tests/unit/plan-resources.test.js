@@ -1,10 +1,6 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 const { Keyv } = require('keyv');
-const { z } = require('zod');
-const AjvModule = require('ajv');
-const Ajv = AjvModule.default ?? AjvModule;
-const { Type } = require('@sinclair/typebox');
 
 const {
   Effect,
@@ -743,28 +739,6 @@ describe('planResources', () => {
         code: 'ALX_ERR_VALIDATION',
         message: /wildcard action/,
       });
-    });
-
-    it('should validate argument shapes across the three backends', async () => {
-      const ajv = () => new Ajv({ allowUnionTypes: true });
-      const backends = [
-        new Kerberos([], [], { z }),
-        new Kerberos([], [], { ajv: ajv(), typebox: Type }),
-        new Kerberos([], [], { ajv: ajv() }),
-      ];
-      for (const instance of backends) {
-        const plan = await instance.planResources({ principal: user, resource: docKind, action: 'view' });
-        assert.deepStrictEqual(plan.filter, { kind: DENIED });
-        // Plan resources take no `id`; a malformed principal must throw.
-        await assert.rejects(
-          instance.planResources({ principal: { id: 'u1', roles: [] }, resource: docKind, action: 'view' }),
-          { code: 'ALX_ERR_VALIDATION', name: 'KerberosValidationError' },
-        );
-        await assert.rejects(instance.planResources({ principal: user, resource: {}, action: 'view' }), {
-          code: 'ALX_ERR_VALIDATION',
-          name: 'KerberosValidationError',
-        });
-      }
     });
   });
 

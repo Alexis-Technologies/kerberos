@@ -1,8 +1,8 @@
 const { KerberosValidationError } = require('../errors.js');
 
 // Every segment multiplies the work of a request (scopes × sources × cache
-// reads), and the scope comes from the caller. The limit holds without a
-// validation backend too and is far above any real hierarchy.
+// reads), and the scope comes from the caller. The limit is far above any
+// real hierarchy.
 const MAX_SCOPE_SEGMENTS = 16;
 const MAX_CACHED_CHAINS = 1000;
 

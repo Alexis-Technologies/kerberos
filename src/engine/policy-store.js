@@ -54,21 +54,14 @@ class PolicyStore {
 
   #documents;
 
-  #backends;
-
   #scopeChains = createScopeChains();
 
   #kindLabels = new Map();
 
-  constructor({ policies, derivedRoles, backends, validators, documents }) {
-    this.#backends = backends;
+  constructor({ policies, derivedRoles, documents }) {
     this.#documents = documents;
-    const { principalPolicy, resourcePolicy, rolePolicy } = validators;
-    const schemas = { principalSchema: principalPolicy, resourceSchema: resourcePolicy, roleSchema: rolePolicy };
-    for (const policy of policies) this.#addPolicy(parsePolicy(policy, { ...backends, ...schemas }));
-    for (const set of derivedRoles ?? []) {
-      this.#addDerivedRoles(parseDerivedRoles(set, { ...backends, schema: validators.derivedRoles }));
-    }
+    for (const policy of policies) this.#addPolicy(parsePolicy(policy));
+    for (const set of derivedRoles ?? []) this.#addDerivedRoles(parseDerivedRoles(set));
     if (!documents.enabled) this.#assertImports();
   }
 
@@ -188,7 +181,7 @@ class PolicyStore {
   async #readChain(source, id, version, targetScope) {
     const { Policy, policies } = this.#sources[source];
     const scopesSearched = this.#scopeChains(targetScope);
-    const build = (shape) => new Policy(shape, this.#backends);
+    const build = (shape) => new Policy(shape);
     const reads = [];
     for (const scope of scopesSearched) {
       const policy = policies.get(policyKey(id, version, scope));
@@ -240,7 +233,7 @@ class PolicyStore {
     const key = `derivedRoles:${name}`;
     let reading = lookups?.get(key);
     if (reading === undefined) {
-      reading = this.#documents.read(key, (shape) => new DerivedRoles(shape, this.#backends));
+      reading = this.#documents.read(key, (shape) => new DerivedRoles(shape));
       lookups?.set(key, reading);
     }
     return reading;

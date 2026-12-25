@@ -8,7 +8,6 @@ const { Writable } = require('node:stream');
 // Kerberos: the other suites of this file run on every supported Node.
 const pinoSkip = diagnosticsChannel.tracingChannel ? false : 'pino 10 needs Node 18.19 or newer';
 const pino = pinoSkip ? null : require('pino');
-const { z } = require('zod');
 
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('../mocks/index.js');
 const { Effect, Kerberos } = require('../../src/index.js');
@@ -342,7 +341,7 @@ describe('Kerberos logger support', () => {
 
   it('should log structured method errors with pino and rethrow validation errors', { skip: pinoSkip }, async () => {
     const collector = createPinoCollector('debug');
-    const kerberos = createKerberosWithLogger(collector.logger, { z });
+    const kerberos = createKerberosWithLogger(collector.logger);
 
     // Malformed arguments are programming errors: they always throw
     // (KerberosValidationError), regardless of logger presence or `onError`.
@@ -381,7 +380,7 @@ describe('Kerberos logger support', () => {
   });
 
   it('should rethrow method errors when logging is disabled', async () => {
-    const kerberos = createKerberosWithLogger(false, { z });
+    const kerberos = createKerberosWithLogger(false);
 
     await assert.rejects(
       async () => {

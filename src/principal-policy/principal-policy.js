@@ -1,4 +1,3 @@
-const { parsePrincipalPolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 
 const { Effect } = require('../tokens.js');
@@ -13,54 +12,25 @@ const { parseConditions, parseConstants, parseOutputs, parseVariables } = requir
  * bound to a single principal, targeting resource + action directly.
  */
 class PrincipalPolicy {
-  static parseShape(shape, options = {}) {
-    return parsePrincipalPolicyShape(shape, options);
-  }
-
-  static parseConstants(constants, options = {}) {
-    return parseConstants(constants, options);
-  }
-
-  static parseVariables(variables, options = {}) {
-    return parseVariables(variables, options);
-  }
-
-  static parseConditions(conditions, options = {}) {
-    return parseConditions(conditions, options);
-  }
-
-  static parseOutputs(outputs, options = {}) {
-    return parseOutputs(outputs, options);
-  }
-
   #shape = null;
 
   #rulesForKind = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = cloneShapeTree(PrincipalPolicy.parseShape(shape, options));
+  constructor(shape) {
+    this.#shape = cloneShapeTree(shape);
     assertPrincipalPolicy(this.#shape?.principalPolicy);
-    if (this.#shape.principalPolicy.constants) {
-      this.#shape.principalPolicy.constants = PrincipalPolicy.parseConstants(
-        this.#shape.principalPolicy.constants,
-        options,
-      );
-    }
-    if (this.#shape.principalPolicy.variables) {
-      this.#shape.principalPolicy.variables = PrincipalPolicy.parseVariables(
-        this.#shape.principalPolicy.variables,
-        options,
-      );
-    }
-    if (this.#shape.principalPolicy.rules?.length) {
+    const body = this.#shape.principalPolicy;
+    if (body.constants) body.constants = parseConstants(body.constants);
+    if (body.variables) body.variables = parseVariables(body.variables);
+    if (body.rules?.length) {
       const rules = [];
-      for (const rule of this.#shape.principalPolicy.rules) {
+      for (const rule of body.rules) {
         const actions = [];
         for (const actionRule of rule.actions) {
           const parsedAction = {
             ...actionRule,
-            condition: PrincipalPolicy.parseConditions(actionRule.condition, options),
-            output: PrincipalPolicy.parseOutputs(actionRule.output, options),
+            condition: parseConditions(actionRule.condition),
+            output: parseOutputs(actionRule.output),
           };
           // Glob-aware matchers, precompiled per rule (see ResourcePolicy);
           // non-enumerable so they never leak into serialized shapes.
@@ -71,9 +41,9 @@ class PrincipalPolicy {
         Object.defineProperty(parsedRule, 'resourceMatcher', { value: compileKindMatcher(rule.resource) });
         rules.push(parsedRule);
       }
-      this.#shape.principalPolicy.rules = rules;
+      body.rules = rules;
     }
-    const indexedRules = this.#shape.principalPolicy.rules ?? [];
+    const indexedRules = body.rules ?? [];
     this.#rulesForKind = createKeyedSelector(indexedRules.length, (i, kind) =>
       indexedRules[i].resourceMatcher.matches(kind),
     );

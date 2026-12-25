@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
-const { z } = require('zod');
 
 const { Kerberos, Effect, KerberosHookError, KerberosValidationError } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
@@ -254,19 +253,16 @@ describe('engine hooks — order and context', () => {
     assert.equal(calls[0][1].args.action, 'view');
   });
 
-  it('should hand hooks the VALIDATED arguments (the Zod output, not the raw input)', async () => {
+  it('should hand hooks the arguments of the caller', async () => {
     const { calls, hooks } = recorder();
-    const kerberos = engine(hooks, { z });
     const args = { principal, action: 'view', resource };
-    await kerberos.isAllowed(args);
-    const ctx = calls[0][1];
-    assert.notEqual(ctx.args, args);
-    assert.deepEqual(ctx.args.principal, principal);
+    await engine(hooks).isAllowed(args);
+    assert.equal(calls[0][1].args, args);
   });
 
   it('should fire no hook at all for malformed arguments (KerberosValidationError)', async () => {
     const { calls, hooks } = recorder();
-    const kerberos = engine(hooks, { z, onError: 'deny' });
+    const kerberos = engine(hooks, { onError: 'deny' });
     await assert.rejects(() => kerberos.isAllowed({ principal }), {
       code: 'ALX_ERR_VALIDATION',
       name: 'KerberosValidationError',
@@ -733,7 +729,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
 
   it('should treat an invalid replacement as the hook’s failure: KerberosHookError with the validation error as cause', async () => {
     const { calls, hooks, names } = recorder({ beforeRequest: () => ({ principal: { id: 'x' } }) });
-    const kerberos = engine(hooks, { z });
+    const kerberos = engine(hooks);
     await assert.rejects(
       () => kerberos.isAllowed({ principal, action: 'view', resource }),
       (error) =>
@@ -748,7 +744,7 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
     assert.equal(calls[2][2].success, false);
     assert.equal(calls[2][2].error.hook, 'beforeRequest');
     // Under onError: 'deny' it fails closed like any evaluation error.
-    assert.equal(await engine(hooks, { z, onError: 'deny' }).isAllowed({ principal, action: 'view', resource }), false);
+    assert.equal(await engine(hooks, { onError: 'deny' }).isAllowed({ principal, action: 'view', resource }), false);
   });
 
   it('should require a checkResources replacement to keep the batch shape, and re-check the action invariants of planResources', async () => {
@@ -1018,7 +1014,6 @@ describe('RelationResolver hooks — enrichment and timeout', () => {
     const resolver = new RelationResolver({
       schema,
       tuples,
-      z,
       hooks: { beforeRequest: () => ({ resource: 42, permission: 'view', subject: 'user:sally' }) },
     });
     await assert.rejects(

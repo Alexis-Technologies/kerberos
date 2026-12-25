@@ -163,8 +163,7 @@ describe('Resilience', () => {
     });
 
     it("should always throw KerberosValidationError for malformed arguments, even with onError: 'deny'", async () => {
-      const { z } = require('zod');
-      const kerberos = new Kerberos(policies, [], { onError: 'deny', z });
+      const kerberos = new Kerberos(policies, [], { onError: 'deny' });
 
       await assert.rejects(() => kerberos.isAllowed({ principal, resource }), {
         code: 'ALX_ERR_VALIDATION',
@@ -695,10 +694,8 @@ describe('Resilience — lifecycle hooks', () => {
   });
 
   it('should still throw KerberosValidationError on malformed arguments before any hook runs', async () => {
-    const { z } = require('zod');
     let fired = false;
     const kerberos = new Kerberos(policies, [], {
-      z,
       onError: 'deny',
       hooks: {
         beforeRequest() {

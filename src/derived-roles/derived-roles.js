@@ -1,34 +1,12 @@
-const { parseDerivedRolesShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
-
-const { Conditions } = require('../conditions/index.js');
 const { compileMatcher } = require('../matching.js');
 const { assertDefinitions } = require('../policy-checks.js');
-const { parseConstants, parseVariables } = require('../policy-parsers.js');
+const { parseConditions, parseConstants, parseVariables } = require('../policy-parsers.js');
 
 /**
  * Represents a derived roles definition set.
  */
 class DerivedRoles {
-  /** Parses a derived roles shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseDerivedRolesShape(shape, options);
-  }
-
-  static parseConstants(constants, options = {}) {
-    return parseConstants(constants, options);
-  }
-
-  static parseVariables(variables, options = {}) {
-    return parseVariables(variables, options);
-  }
-
-  // Unlike policy rules, a derived-role definition's condition is required, so
-  // this intentionally does not share the null-passthrough of policyParsers.
-  static parseConditions(conditions, options = {}) {
-    return conditions instanceof Conditions ? conditions : new Conditions(conditions, options);
-  }
-
   #shape = null;
 
   /** @type {ReadonlySet<string>} */
@@ -42,19 +20,16 @@ class DerivedRoles {
 
   #hasRelationDefinitions = false;
 
-  constructor(shape, options = {}) {
-    this.#shape = cloneShapeTree(DerivedRoles.parseShape(shape, options));
+  constructor(shape) {
+    this.#shape = cloneShapeTree(shape);
     this.#names = assertDefinitions(this.#shape);
-    if (this.#shape.constants) this.#shape.constants = DerivedRoles.parseConstants(this.#shape.constants, options);
-    if (this.#shape.variables) this.#shape.variables = DerivedRoles.parseVariables(this.#shape.variables, options);
+    if (this.#shape.constants) this.#shape.constants = parseConstants(this.#shape.constants);
+    if (this.#shape.variables) this.#shape.variables = parseVariables(this.#shape.variables);
     if (this.#shape.definitions?.length) {
       const defs = [];
       for (const def of this.#shape.definitions) {
-        // Never materialize an absent condition (e.g. as null): shapes may be
-        // reused across instances, and a written `condition: null` would fail
-        // the optional-field validation on the next construction.
         const parsedDef = { ...def };
-        if (def.condition) parsedDef.condition = DerivedRoles.parseConditions(def.condition, options);
+        if (def.condition) parsedDef.condition = parseConditions(def.condition);
         if (Array.isArray(def.parentRoles) && def.parentRoles.length) {
           // Cerbos matches parentRoles with globs (`*` and partial patterns
           // like `adm*`) — precompiled here, non-enumerable like the policy

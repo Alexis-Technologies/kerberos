@@ -1,29 +1,21 @@
 const { assertMocks } = require('./mock-checks.js');
 const { PrincipalMock } = require('./principal-mock.js');
-const { PrincipalsMockZodSchemas } = require('./schemas/index.js');
-const { parsePrincipalsMockShape } = require('./validation/index.js');
 
 /**
  * Collection of named principal fixtures used in tests.
  */
 class PrincipalsMock {
-  /** Parses principals mocks with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parsePrincipalsMockShape(shape, PrincipalMock, options);
-  }
-
   #principals = new Map();
 
-  constructor(principals, options = {}) {
-    const parsedPrincipals = PrincipalsMock.parseShape(principals, options);
-    assertMocks(parsedPrincipals, PrincipalMock, 'principals');
-    if (Array.isArray(parsedPrincipals)) {
-      for (const principal of parsedPrincipals) this.#principals.set(principal.name, principal);
+  constructor(principals) {
+    assertMocks(principals, PrincipalMock, 'principals');
+    if (Array.isArray(principals)) {
+      for (const principal of principals) this.#principals.set(principal.name, principal);
     } else {
-      for (const name in parsedPrincipals) {
-        if (!Object.prototype.hasOwnProperty.call(parsedPrincipals, name)) continue;
-        const principal = parsedPrincipals[name];
-        const mock = new PrincipalMock({ ...principal, name }, options);
+      for (const name in principals) {
+        if (!Object.prototype.hasOwnProperty.call(principals, name)) continue;
+        const principal = principals[name];
+        const mock = new PrincipalMock({ ...principal, name });
         this.#principals.set(mock.name, mock);
       }
     }
@@ -38,4 +30,4 @@ class PrincipalsMock {
   }
 }
 
-module.exports = { PrincipalsMockZodSchemas, PrincipalsMock };
+module.exports = { PrincipalsMock };

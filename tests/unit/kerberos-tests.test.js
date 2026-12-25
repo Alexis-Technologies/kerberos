@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
-const { z } = require('zod');
 
 const { expenseTestPolicy, expensePolicy, commonRolesPolicy } = require('../mocks/index.js');
 
@@ -13,13 +12,6 @@ describe('KerberosTests', () => {
     const tests = new KerberosTests(kerberos, [expenseTestPolicy]);
 
     tests.run({}, { describe, it, assert });
-  });
-
-  it('should construct with Zod validation enabled without re-parsing nested tests', () => {
-    const kerberos = new Kerberos([expensePolicy], [commonRolesPolicy]);
-    const tests = new KerberosTests(kerberos, [expenseTestPolicy], { z });
-
-    assert.ok(tests);
   });
 
   it("should run only each policy suite's own tests", () => {

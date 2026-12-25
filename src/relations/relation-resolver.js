@@ -1,11 +1,9 @@
 const { createCacheReader } = require('../caching/cache.js');
-const { toValidationError } = require('../error-tools.js');
 const { KerberosRelationsError } = require('../errors.js');
 const { enrichRun } = require('../lifecycle.js');
 const {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
-  assertBackends,
   readBoolean,
   readCacheRetry,
   readChoice,
@@ -18,7 +16,6 @@ const {
 // Bundlers swap this for `../runtime/browser.js` through the `browser` map of
 // package.json.
 const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
-const { resolveValidationAdapter } = require('../validation/index.js');
 const { argumentError, assertArguments, createReaders, readName, readNames } = require('./call-arguments.js');
 const { CheckEngine } = require('./check-engine.js');
 const { subjectToString } = require('./entries.js');
@@ -26,7 +23,6 @@ const { InFlightCheck } = require('./in-flight-check.js');
 const { RelationSchema } = require('./relation-schema.js');
 const { ResolverObserver } = require('./resolver-observer.js');
 const { ResourceLookup } = require('./resource-lookup.js');
-const { RelationsJsonSchemas, RelationsTypeBoxSchemas, RelationsZodSchemas } = require('./schemas/index.js');
 const { Sessions } = require('./sessions.js');
 const { SubjectLookup, toSubjectList } = require('./subject-lookup.js');
 const { TupleStore } = require('./tuple-store.js');
@@ -55,33 +51,14 @@ const RESOLVER_OPTIONS = [
   'hooks',
   'hooksTimeoutMs',
   'maxListeners',
-  'z',
-  'ajv',
-  'typebox',
 ];
 
-/** Method → the name of its span and of the builder of its argument schema. */
-const METHODS = {
-  check: { reqKind: 'RelationsCheck', schema: 'buildCheckArgs' },
-  list: { reqKind: 'RelationsList', schema: 'buildListArgs' },
-  lookupSubjects: { reqKind: 'RelationsLookupSubjects', schema: 'buildLookupSubjectsArgs' },
-  lookupResources: { reqKind: 'RelationsLookupResources', schema: 'buildLookupResourcesArgs' },
-};
-
-const createValidators = ({ ajv, typebox, z }) => {
-  const validators = {};
-  for (const method of Object.keys(METHODS)) {
-    const { schema } = METHODS[method];
-    validators[method] = resolveValidationAdapter({
-      ajv,
-      typebox,
-      z,
-      buildJson: () => RelationsJsonSchemas[schema](),
-      buildTypeBox: (t) => RelationsTypeBoxSchemas[schema](t),
-      buildZod: (zod) => RelationsZodSchemas[schema](zod),
-    });
-  }
-  return validators;
+/** Method → the name of its span. */
+const SPAN_KINDS = {
+  check: 'RelationsCheck',
+  list: 'RelationsList',
+  lookupSubjects: 'RelationsLookupSubjects',
+  lookupResources: 'RelationsLookupResources',
 };
 
 /**
@@ -109,14 +86,11 @@ class RelationResolver {
 
   #tuples;
 
-  #validators;
-
   constructor(options = {}) {
     readRecord(options, RESOLVER_OPTIONS, 'resolver options');
-    assertBackends(options);
-    const { ajv, codec, hooks, logger, schema, subjectType = 'user', telemetry, tuples, typebox, z } = options;
+    const { codec, hooks, logger, schema, subjectType = 'user', telemetry, tuples } = options;
     const hooksTimeoutMs = readDuration(options, 'hooksTimeoutMs', DEFAULT_HOOKS_TIMEOUT_MS);
-    this.#schema = schema instanceof RelationSchema ? schema : new RelationSchema(schema, { ajv, codec, typebox, z });
+    this.#schema = schema instanceof RelationSchema ? schema : new RelationSchema(schema, { codec });
     this.#limits = {
       maxConcurrency: readLimit(options, 'maxConcurrency', DEFAULT_MAX_CONCURRENCY),
       maxDepth: readLimit(options, 'maxDepth', DEFAULT_MAX_DEPTH),
@@ -126,7 +100,6 @@ class RelationResolver {
     const observers = { logger, telemetry, hooks, hooksTimeoutMs, maxListeners: readMaxListeners(options) };
     const observer = new ResolverObserver(observers, { generateCallId, getChannel, getNow });
     this.#observer = observer;
-    this.#validators = createValidators(options);
     const mapping = {
       mapPrincipal: readFunction(options, 'mapPrincipal'),
       mapResource: readFunction(options, 'mapResource'),
@@ -248,9 +221,8 @@ class RelationResolver {
 
   /** What the methods share: reports and hooks, the checks of the arguments and a session. */
   #call(method, args, opts, answer) {
-    const { reqKind } = METHODS[method];
     const callId = opts?.callId ?? null;
-    return this.#observer.observe(reqKind, method, callId, async (otel, run) => {
+    return this.#observer.observe(SPAN_KINDS[method], method, callId, async (otel, run) => {
       const accepted = await this.#enrich(run, method, this.#accept(method, args));
       const session = this.#sessions.open(accepted, opts?.memo, run === null ? callId : run.callId);
       return answer(accepted, session, otel, run);
@@ -259,16 +231,7 @@ class RelationResolver {
 
   #accept(method, args) {
     assertArguments(args, method);
-    const validator = this.#validators[method];
-    if (!validator) return args;
-    try {
-      return validator.parse(args);
-    } catch (error) {
-      const refusal = toValidationError(error);
-      const { details, cause = refusal } = refusal;
-      const message = `Invalid ${method} arguments: ${refusal.message}`;
-      throw new KerberosRelationsError(message, { code: 'ALX_ERR_INVALID_ARGUMENT', cause, details });
-    }
+    return args;
   }
 
   /** `beforeRequest` may replace the arguments. `run` is `null` when nobody watches. */

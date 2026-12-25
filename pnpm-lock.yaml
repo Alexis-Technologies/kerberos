@@ -62,9 +62,6 @@ importers:
       '@rbac/rbac':
         specifier: ^2.2.2
         version: 2.2.2
-      '@sinclair/typebox':
-        specifier: ^0.34.52
-        version: 0.34.52
       '@vercel/analytics':
         specifier: ^2.0.1
         version: 2.0.1(vue@3.5.48(typescript@7.1.2))
@@ -1253,9 +1250,6 @@ packages:
 
   '@sinclair/typebox@0.27.12':
     resolution: {integrity: sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g==}
-
-  '@sinclair/typebox@0.34.52':
-    resolution: {integrity: sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==}
 
   '@tsconfig/node20@20.1.11':
     resolution: {integrity: sha512-QVKMhWQl38o/z1+O6xAFjpYhmUi6a/WLuCDiwKOmRSw8MaI/RrV7LwQAjl87cX0GUdu3c0kzmIsOaycXko+iHQ==}
@@ -3932,8 +3926,6 @@ snapshots:
   '@shikijs/vscode-textmate@10.1.0': {}
 
   '@sinclair/typebox@0.27.12': {}
-
-  '@sinclair/typebox@0.34.52': {}
 
   '@tsconfig/node20@20.1.11': {}
 

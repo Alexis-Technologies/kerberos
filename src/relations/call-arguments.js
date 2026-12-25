@@ -11,21 +11,40 @@ const argumentError = (message) => new KerberosRelationsError(message, { code: '
 
 const isObject = (value) => typeof value === 'object' && value !== null;
 
+const isText = (value) => typeof value === 'string';
+
+const isTextList = (value) => {
+  if (!Array.isArray(value)) return false;
+  for (const text of value) if (typeof text !== 'string') return false;
+  return true;
+};
+
+const FIELDS = [
+  {
+    name: 'resource',
+    isValid: (value) => isText(value) || isRecord(value),
+    expected: 'a "type:id" string or an object',
+  },
+  { name: 'subject', isValid: isText, expected: 'a "type:id" string' },
+  { name: 'principal', isValid: isRecord, expected: 'an object' },
+  { name: 'relation', isValid: isText, expected: 'a string' },
+  { name: 'permission', isValid: isText, expected: 'a string' },
+  { name: 'relations', isValid: isTextList, expected: 'a list of names' },
+  { name: 'resourceType', isValid: isText, expected: 'a string' },
+  { name: 'subjectType', isValid: isText, expected: 'a string' },
+  { name: 'context', isValid: isRecord, expected: 'an object' },
+];
+
 /**
- * What no reader below looks at closely: a `subject` of the wrong type would
- * lose to `principal`, and a wrong `context` would leave a caveat without its
- * values.
+ * The types of the arguments. Which of them a method needs is up to the readers
+ * below; a wrong one would lose to another without a word (`subject: 42` to
+ * `principal`) or leave a caveat without its values.
  */
 const assertArguments = (args, method) => {
   if (!isRecord(args)) throw argumentError(`${method} requires an arguments object`);
-  const { context, principal, subject, subjectType } = args;
-  if (!isAbsent(subject) && typeof subject !== 'string') {
-    throw argumentError(`${method}: "subject" must be a "type:id" string`);
-  }
-  if (!isAbsent(principal) && !isRecord(principal)) throw argumentError(`${method}: "principal" must be an object`);
-  if (!isAbsent(context) && !isRecord(context)) throw argumentError(`${method}: "context" must be an object`);
-  if (!isAbsent(subjectType) && typeof subjectType !== 'string') {
-    throw argumentError(`${method}: "subjectType" must be a string`);
+  for (const { name, isValid, expected } of FIELDS) {
+    const value = args[name];
+    if (!isAbsent(value) && !isValid(value)) throw argumentError(`${method}: "${name}" must be ${expected}`);
   }
 };
 

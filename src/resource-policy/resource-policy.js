@@ -1,4 +1,3 @@
-const { parseResourcePolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 const { compileMatcher } = require('../matching.js');
 const { evaluateDecisionLayer } = require('../decision.js');
@@ -13,27 +12,6 @@ const { parseConditions, parseConstants, parseOutputs, parseVariables } = requir
  * Represents a resource policy and evaluates actions for requests.
  */
 class ResourcePolicy {
-  /** Parses a resource policy shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseResourcePolicyShape(shape, options);
-  }
-
-  static parseConstants(constants, options = {}) {
-    return parseConstants(constants, options);
-  }
-
-  static parseVariables(variables, options = {}) {
-    return parseVariables(variables, options);
-  }
-
-  static parseConditions(conditions, options = {}) {
-    return parseConditions(conditions, options);
-  }
-
-  static parseOutputs(outputs, options = {}) {
-    return parseOutputs(outputs, options);
-  }
-
   #shape = null;
 
   #attributeSchemas = null;
@@ -42,28 +20,19 @@ class ResourcePolicy {
 
   #srcBase = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = cloneShapeTree(ResourcePolicy.parseShape(shape, options));
+  constructor(shape) {
+    this.#shape = cloneShapeTree(shape);
     assertResourcePolicy(this.#shape?.resourcePolicy);
-    if (this.#shape.resourcePolicy.constants) {
-      this.#shape.resourcePolicy.constants = ResourcePolicy.parseConstants(
-        this.#shape.resourcePolicy.constants,
-        options,
-      );
-    }
-    if (this.#shape.resourcePolicy.variables) {
-      this.#shape.resourcePolicy.variables = ResourcePolicy.parseVariables(
-        this.#shape.resourcePolicy.variables,
-        options,
-      );
-    }
-    if (this.#shape.resourcePolicy.rules?.length) {
+    const body = this.#shape.resourcePolicy;
+    if (body.constants) body.constants = parseConstants(body.constants);
+    if (body.variables) body.variables = parseVariables(body.variables);
+    if (body.rules?.length) {
       const rules = [];
-      for (const rule of this.#shape.resourcePolicy.rules) {
+      for (const rule of body.rules) {
         const parsedRule = {
           ...rule,
-          condition: ResourcePolicy.parseConditions(rule.condition, options),
-          output: ResourcePolicy.parseOutputs(rule.output, options),
+          condition: parseConditions(rule.condition),
+          output: parseOutputs(rule.output),
         };
         // Rule name fields are static per policy but matched on every check()
         // call — precompile them into glob-aware matchers (Cerbos semantics:
@@ -76,16 +45,16 @@ class ResourcePolicy {
         }
         rules.push(parsedRule);
       }
-      this.#shape.resourcePolicy.rules = rules;
+      body.rules = rules;
     }
-    this.#ruleIndex = createRuleIndex(this.#shape.resourcePolicy.rules ?? []);
+    this.#ruleIndex = createRuleIndex(body.rules ?? []);
     // Attribute-schema bindings (Cerbos `schemas` parity): keep the compiled
     // ignoreWhen matchers OFF the frozen shape (runtime-only state, like the
     // rule matchers) — the engine reads them through `attributeSchemas`.
-    if (this.#shape.resourcePolicy.schemas) {
+    if (body.schemas) {
       const bindings = {};
       for (const key of ['principalSchema', 'resourceSchema']) {
-        const schemaRef = this.#shape.resourcePolicy.schemas[key];
+        const schemaRef = body.schemas[key];
         if (!schemaRef) continue;
         bindings[key] = {
           ref: schemaRef.ref,

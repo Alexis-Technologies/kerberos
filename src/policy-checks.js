@@ -1,8 +1,8 @@
 /**
- * Structural checks every policy goes through at construction, with or without
- * a validation backend. They refuse what would otherwise be skipped without a
- * word: a rule whose effect is misspelled never fires, and when that rule is a
- * DENY the action is allowed. Cerbos refuses to load the same documents.
+ * The shape of policies, checked when they are constructed. It refuses what
+ * would otherwise be skipped without a word: a rule whose effect is misspelled
+ * never fires, and when that rule is a DENY the action is allowed. Cerbos
+ * refuses to load the same documents.
  *
  * Where a shape could be read more strictly than Cerbos reads it, Cerbos wins:
  * a rule may name both `roles` and `derivedRoles`, and a policy may have no

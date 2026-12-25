@@ -1,6 +1,5 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
-const { z } = require('zod');
 
 const { Kerberos, Effect } = require('../../src/index.js');
 const { RelationResolver } = require('../../relations.js');
@@ -135,7 +134,7 @@ describe('engine events — order and payloads', () => {
   });
 
   it('should emit request:start → request:error → request:end on a validation error (success: false, string error)', async () => {
-    const kerberos = engine({ z });
+    const kerberos = engine();
     const { events, names } = subscribeAll(kerberos, ENGINE_EVENTS);
     await assert.rejects(() => kerberos.isAllowed({ principal }), {
       code: 'ALX_ERR_VALIDATION',

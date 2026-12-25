@@ -405,37 +405,6 @@ describe('RelationSchema', () => {
       assert.throws(() => parseTuple(null), { code: 'ALX_ERR_RELATION_TUPLE', message: /Invalid tuple/ });
     });
   });
-
-  describe('validation backends', () => {
-    it('should accept the example schema with Zod', () => {
-      const { z } = require('zod');
-      assert.ok(new RelationSchema(buildSchemaShape(), { z }));
-    });
-
-    it('should reject a malformed schema with Zod', () => {
-      const { z } = require('zod');
-      assert.throws(() => new RelationSchema({ relationSchema: { definitions: 'nope' } }, { z }), {
-        code: 'ALX_ERR_RELATION_SCHEMA',
-      });
-    });
-
-    it('should accept the example schema with JSON Schema + Ajv', () => {
-      const Ajv = require('ajv');
-      const { registerAjvKeywords } = require('../../src/validation/index.js');
-      const ajv = new Ajv({ allowUnionTypes: true });
-      registerAjvKeywords(ajv);
-      assert.ok(new RelationSchema(buildSchemaShape(), { ajv }));
-    });
-
-    it('should accept the example schema with TypeBox + Ajv', () => {
-      const Ajv = require('ajv');
-      const { registerAjvKeywords } = require('../../src/validation/index.js');
-      const t = require('@sinclair/typebox').Type;
-      const ajv = new Ajv({ allowUnionTypes: true });
-      registerAjvKeywords(ajv);
-      assert.ok(new RelationSchema(buildSchemaShape(), { ajv, typebox: t }));
-    });
-  });
 });
 
 // Static tuple fixture exercising every algebra feature of the example schema.
@@ -1154,19 +1123,6 @@ describe('RelationResolver', () => {
         () => relations.lookupResources({ subject: 'user:sara', permission: 'ghost', resourceType: 'document' }),
         { code: 'ALX_ERR_INVALID_ARGUMENT', message: /not a relation or permission/ },
       );
-    });
-  });
-
-  describe('argument validation backends', () => {
-    it('should reject malformed check args with Zod configured', async () => {
-      const { z } = require('zod');
-      const relations = buildResolver({ z });
-
-      await assert.rejects(() => relations.check({ resource: 42, permission: 'view', subject: 'user:olga' }), {
-        code: 'ALX_ERR_INVALID_ARGUMENT',
-        name: 'KerberosRelationsError',
-        message: /Invalid check arguments/,
-      });
     });
   });
 });
@@ -2042,14 +1998,13 @@ describe('RelationResolver contract hardening', () => {
     assert.ok(Object.isFrozen(schema.getPermissionNode('document', 'view').children));
   });
 
-  it('should validate list arguments through a configured backend (M1)', async () => {
-    const { z } = require('zod');
-    const relations = new RelationResolver({ schema: buildSchemaShape(), tuples: buildStaticTuples(), z });
+  it('should refuse malformed list arguments', async () => {
+    const relations = new RelationResolver({ schema: buildSchemaShape(), tuples: buildStaticTuples() });
 
     await assert.rejects(() => relations.list({ resource: 'document:readme', subject: 'user:olga', relations: [42] }), {
       code: 'ALX_ERR_INVALID_ARGUMENT',
       name: 'KerberosRelationsError',
-      message: /Invalid list arguments/,
+      message: /^list: "relations"/,
     });
   });
 

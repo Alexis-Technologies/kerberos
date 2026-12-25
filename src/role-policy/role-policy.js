@@ -1,4 +1,3 @@
-const { parseRolePolicyShape } = require('./validation/index.js');
 const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('../matching.js');
 const { createKeyedSelector } = require('../rule-index.js');
@@ -13,46 +12,23 @@ const { parseConditions, parseConstants, parseOutputs, parseVariables } = requir
  * targeting resource + allowActions, with parentRoles inheritance.
  */
 class RolePolicy {
-  static parseShape(shape, options = {}) {
-    return parseRolePolicyShape(shape, options);
-  }
-
-  static parseConstants(constants, options = {}) {
-    return parseConstants(constants, options);
-  }
-
-  static parseVariables(variables, options = {}) {
-    return parseVariables(variables, options);
-  }
-
-  static parseConditions(conditions, options = {}) {
-    return parseConditions(conditions, options);
-  }
-
-  static parseOutputs(outputs, options = {}) {
-    return parseOutputs(outputs, options);
-  }
-
   #shape = null;
 
   #rulesForKind = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = cloneShapeTree(RolePolicy.parseShape(shape, options));
+  constructor(shape) {
+    this.#shape = cloneShapeTree(shape);
     assertRolePolicy(this.#shape?.rolePolicy);
-    if (this.#shape.rolePolicy.constants) {
-      this.#shape.rolePolicy.constants = RolePolicy.parseConstants(this.#shape.rolePolicy.constants, options);
-    }
-    if (this.#shape.rolePolicy.variables) {
-      this.#shape.rolePolicy.variables = RolePolicy.parseVariables(this.#shape.rolePolicy.variables, options);
-    }
-    if (this.#shape.rolePolicy.rules?.length) {
+    const body = this.#shape.rolePolicy;
+    if (body.constants) body.constants = parseConstants(body.constants);
+    if (body.variables) body.variables = parseVariables(body.variables);
+    if (body.rules?.length) {
       const rules = [];
-      for (const rule of this.#shape.rolePolicy.rules) {
+      for (const rule of body.rules) {
         const parsedRule = {
           ...rule,
-          condition: RolePolicy.parseConditions(rule.condition, options),
-          output: RolePolicy.parseOutputs(rule.output, options),
+          condition: parseConditions(rule.condition),
+          output: parseOutputs(rule.output),
         };
         // See ResourcePolicy's `actionsMatcher` — same rationale (precompiled
         // glob-aware matchers, non-enumerable so they never leak into
@@ -61,9 +37,9 @@ class RolePolicy {
         Object.defineProperty(parsedRule, 'resourceMatcher', { value: compileKindMatcher(rule.resource) });
         rules.push(parsedRule);
       }
-      this.#shape.rolePolicy.rules = rules;
+      body.rules = rules;
     }
-    const indexedRules = this.#shape.rolePolicy.rules ?? [];
+    const indexedRules = body.rules ?? [];
     this.#rulesForKind = createKeyedSelector(indexedRules.length, (i, kind) =>
       indexedRules[i].resourceMatcher.matches(kind),
     );

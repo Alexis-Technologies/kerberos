@@ -6,8 +6,12 @@
 
 const { KerberosPolicyError } = require('./errors.js');
 const { isAbsent, isRecord } = require('./options.js');
-const { MAX_SCOPE_LENGTH } = require('./tokens.js');
 
+// Scope is the one string whose depth multiplies the work of a request (scope
+// chain × policy sources × cache reads), so it has a length limit where other
+// free-form strings have none. The engine limits the number of segments too
+// (see `engine/scopes.js`).
+const MAX_SCOPE_LENGTH = 512;
 const SCOPE_PATTERN = /^[a-zA-Z0-9._-]*$/;
 const SCOPE_EXPECTED = `must be a string of at most ${MAX_SCOPE_LENGTH} letters, digits, dots, hyphens and underscores`;
 

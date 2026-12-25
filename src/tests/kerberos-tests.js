@@ -1,6 +1,5 @@
 const { Kerberos } = require('../kerberos.js');
 const { KerberosTest } = require('./kerberos-test.js');
-const { parseKerberosTestsPolicies } = require('./validation/index.js');
 const { ResourcesMock, PrincipalsMock } = require('./mocks/index.js');
 const { KerberosConfigError } = require('../errors.js');
 const { assertTestGroups } = require('./test-checks.js');
@@ -11,42 +10,36 @@ const invalidArgument = (message) => new KerberosConfigError(message, { code: 'A
  * Runner for grouped KerberosTest policies.
  */
 class KerberosTests {
-  /** Parses tests policy definitions with the configured validation backend. */
-  static parsePolicies(policies, options = {}) {
-    return parseKerberosTestsPolicies(policies, KerberosTest, options);
-  }
-
-  static parseTests(tests, kerberos, options = {}) {
+  static parseTests(tests, kerberos) {
     const parsedTests = [];
     for (const test of tests) {
-      parsedTests.push(test instanceof KerberosTest ? test : new KerberosTest(test, kerberos, options));
+      parsedTests.push(test instanceof KerberosTest ? test : new KerberosTest(test, kerberos));
     }
     return parsedTests;
   }
 
-  static buildPrincipalsMock(principals, options = {}) {
-    return principals instanceof PrincipalsMock ? principals : new PrincipalsMock(principals, options);
+  static buildPrincipalsMock(principals) {
+    return principals instanceof PrincipalsMock ? principals : new PrincipalsMock(principals);
   }
 
-  static buildResourcesMock(resources, options = {}) {
-    return resources instanceof ResourcesMock ? resources : new ResourcesMock(resources, options);
+  static buildResourcesMock(resources) {
+    return resources instanceof ResourcesMock ? resources : new ResourcesMock(resources);
   }
 
   #kerberos = null;
 
   #policyGroups = [];
 
-  constructor(kerberos, policies, options = {}) {
+  constructor(kerberos, policies) {
     if (!kerberos || !(kerberos instanceof Kerberos)) throw invalidArgument('Kerberos instance is required');
     this.#kerberos = kerberos;
-    const parsedPolicies = KerberosTests.parsePolicies(policies, options);
-    assertTestGroups(parsedPolicies);
-    for (const policy of parsedPolicies) {
+    assertTestGroups(policies);
+    for (const policy of policies) {
       this.#policyGroups.push({
         policy,
-        tests: KerberosTests.parseTests(policy.tests, kerberos, options),
-        principals: KerberosTests.buildPrincipalsMock(policy.principals, options),
-        resources: KerberosTests.buildResourcesMock(policy.resources, options),
+        tests: KerberosTests.parseTests(policy.tests, kerberos),
+        principals: KerberosTests.buildPrincipalsMock(policy.principals),
+        resources: KerberosTests.buildResourcesMock(policy.resources),
       });
     }
   }

@@ -1,4 +1,3 @@
-const { parseVariablesShape } = require('./validation/index.js');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
 const { setOwn } = require('../own-property.js');
@@ -26,16 +25,11 @@ const evaluate = (name, variable, req) => {
  * Represents a set of lazily evaluated request variables.
  */
 class Variables {
-  /** Parses a variables shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseVariablesShape(shape, options);
-  }
-
   #shape = null;
 
-  constructor(shape, options = {}) {
-    this.#shape = Variables.parseShape(shape, options);
-    assertVariablesShape(this.#shape, 'variables');
+  constructor(shape) {
+    assertVariablesShape(shape, 'variables');
+    this.#shape = shape;
   }
 
   get shape() {

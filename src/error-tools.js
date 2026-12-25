@@ -29,26 +29,7 @@ const errorIdentity = (error) => {
 /** The code as a metric label: a closed set, `_OTHER` for errors that are not ours (as in OpenTelemetry). */
 const errorType = (error) => (isKerberosError(error) ? error.code : '_OTHER');
 
-// Validation failures have one shape whatever backend found them:
-// `{ path, message }`, the path as a JSON pointer.
-
-const ajvIssues = (ajvErrors) => {
-  const issues = [];
-  for (const error of ajvErrors ?? []) {
-    issues.push({ path: error.instancePath ?? '', message: error.message ?? 'invalid' });
-  }
-  return issues;
-};
-
-const zodIssues = (zodError) => {
-  const issues = [];
-  for (const issue of zodError?.issues ?? []) {
-    issues.push({ path: `/${(issue.path ?? []).join('/')}`, message: issue.message ?? 'invalid' });
-  }
-  return issues;
-};
-
-/** One line for a message: the first issue and how many more there are. The rest is in `details`. */
+/** One line for a message out of `{ path, message }` issues: the first and how many more there are. */
 const describeIssues = (issues) => {
   if (issues.length === 0) return 'Validation failed';
   const { path, message } = issues[0];
@@ -56,24 +37,10 @@ const describeIssues = (issues) => {
   return `Validation failed: ${path === '' || path === '/' ? '' : `${path} `}${message}${rest}`;
 };
 
-/**
- * Turns whatever a validator threw into a `KerberosValidationError` that
- * carries the issues in `details`. An error the package threw passes through.
- */
-const toValidationError = (error) => {
-  if (error instanceof errors.KerberosValidationError) return error;
-  const issues = zodIssues(error);
-  const message = issues.length > 0 ? describeIssues(issues) : messageOf(error);
-  return new errors.KerberosValidationError(message, { cause: error, details: issues.length > 0 ? issues : null });
-};
-
 module.exports = {
-  ajvIssues,
   describeIssues,
   errorIdentity,
   errorType,
   isKerberosError,
   messageOf,
-  toValidationError,
-  zodIssues,
 };

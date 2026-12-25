@@ -5,26 +5,26 @@ const { Variables } = require('./variables/index.js');
 
 /**
  * Shared DSL building-block parsers used by every policy class
- * (ResourcePolicy / PrincipalPolicy / RolePolicy / DerivedRoles). Each policy
- * class exposes thin static wrappers around these for API compatibility.
+ * (ResourcePolicy / PrincipalPolicy / RolePolicy / DerivedRoles): an instance
+ * stays as it is, a shape becomes one.
  */
 
-const parseConstants = (constants, options = {}) => {
-  return constants instanceof Constants ? constants : new Constants(constants, options);
+const parseConstants = (constants) => {
+  return constants instanceof Constants ? constants : new Constants(constants);
 };
 
-const parseVariables = (variables, options = {}) => {
-  return variables instanceof Variables ? variables : new Variables(variables, options);
+const parseVariables = (variables) => {
+  return variables instanceof Variables ? variables : new Variables(variables);
 };
 
-const parseConditions = (conditions, options = {}) => {
+const parseConditions = (conditions) => {
   if (!conditions) return undefined;
-  return conditions instanceof Conditions ? conditions : new Conditions(conditions, options);
+  return conditions instanceof Conditions ? conditions : new Conditions(conditions);
 };
 
-const parseOutputs = (outputs, options = {}) => {
+const parseOutputs = (outputs) => {
   if (!outputs) return undefined;
-  return outputs instanceof Outputs ? outputs : new Outputs(outputs, options);
+  return outputs instanceof Outputs ? outputs : new Outputs(outputs);
 };
 
 module.exports = {

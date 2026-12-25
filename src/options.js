@@ -15,15 +15,27 @@ const isRecord = (value) => typeof value === 'object' && value !== null && !Arra
 
 const isAbsent = (value) => value === undefined || value === null;
 
+const CHECKED_WITHOUT_BACKEND =
+  'the engine checks policies and arguments itself, and schemas.definitions takes a Standard Schema';
+
+/** Options of 4.x and what to do instead. */
+const REMOVED_OPTIONS = {
+  z: CHECKED_WITHOUT_BACKEND,
+  ajv: `${CHECKED_WITHOUT_BACKEND}. For JSON Schemas pass schemas.compile`,
+  typebox: CHECKED_WITHOUT_BACKEND,
+};
+
+const describeUnknown = (key, allowed) => {
+  const advice = Object.prototype.hasOwnProperty.call(REMOVED_OPTIONS, key) ? REMOVED_OPTIONS[key] : null;
+  if (advice !== null) return `option "${key}" was removed in 5.0: ${advice}`;
+  return `unknown option "${key}" (expected one of ${allowed.join(', ')})`;
+};
+
 /** `options` as an object; refuses keys outside `allowed`. */
 const readRecord = (options, allowed, label) => {
   if (!isRecord(options)) throw new KerberosConfigError(`Invalid ${label} — expected an object`);
   for (const key of Object.keys(options)) {
-    if (!allowed.includes(key)) {
-      throw new KerberosConfigError(
-        `Invalid ${label} — unknown option "${key}" (expected one of ${allowed.join(', ')})`,
-      );
-    }
+    if (!allowed.includes(key)) throw new KerberosConfigError(`Invalid ${label} — ${describeUnknown(key, allowed)}`);
   }
   return options;
 };
@@ -90,17 +102,9 @@ const readCacheRetry = (options, extra = []) => {
   return readRecord(cacheRetry, [...CACHE_RETRY_OPTIONS, ...extra], 'cacheRetry option');
 };
 
-/** Validation backends work in pairs: TypeBox schemas are compiled by Ajv. */
-const assertBackends = ({ z, ajv, typebox }) => {
-  if (!isAbsent(typebox) && isAbsent(ajv) && isAbsent(z)) {
-    throw new KerberosConfigError('Invalid typebox option — TypeBox schemas are compiled with Ajv, pass `ajv` too');
-  }
-};
-
 module.exports = {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
-  assertBackends,
   isAbsent,
   isRecord,
   readBoolean,

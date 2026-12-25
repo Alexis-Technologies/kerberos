@@ -339,7 +339,6 @@ describe('an option nobody reads is refused', () => {
     ['a codec that cannot deserialize', { codec: {} }],
     ['a logger without a method to log with', { logger: {} }],
     ['a logger that is not an object', { logger: 'pino' }],
-    ['typebox without ajv', { typebox: {} }],
     ['a wrong onCorruptPolicy', { onCorruptPolicy: 'ignore' }],
     ['a getCallId that is not a function', { getCallId: 'uuid' }],
     ['options that are not an object', 'deny'],
@@ -352,6 +351,21 @@ describe('an option nobody reads is refused', () => {
       });
     });
   }
+
+  it('should say what took the place of an option of 4.x', () => {
+    for (const [options, advice] of [
+      [{ z: {} }, /"z" was removed in 5\.0.*Standard Schema/],
+      [{ ajv: {} }, /"ajv" was removed in 5\.0.*schemas\.compile/],
+      [{ typebox: {} }, /"typebox" was removed in 5\.0/],
+    ]) {
+      assert.throws(() => new Kerberos([], [], options), { code: 'ALX_ERR_INVALID_OPTION', message: advice });
+      const schema = { relationSchema: { definitions: { user: {} } } };
+      assert.throws(() => new RelationResolver({ schema, ...options }), {
+        code: 'ALX_ERR_INVALID_OPTION',
+        message: advice,
+      });
+    }
+  });
 
   it('should hold the relations resolver to the same rule', () => {
     const schema = { relationSchema: { definitions: { user: {} } } };

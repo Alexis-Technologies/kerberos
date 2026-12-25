@@ -1,52 +1,25 @@
 /** Non-empty array that accepts both mutable and `as const` readonly literals. */
 export type NonEmptyArray<T> = readonly [T, ...readonly T[]];
 
-export type ParseLikeValidator<T = unknown> = {
-  parse(value: unknown): T;
+/**
+ * A schema of any library that implements [Standard Schema](https://standardschema.dev):
+ * metaschema, Zod 3.24+, Valibot, ArkType and others.
+ */
+export type StandardSchema = {
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (value: unknown) => StandardSchemaResult | Promise<StandardSchemaResult>;
+  };
 };
 
-export type ValidateLikeValidator<T = unknown> = {
-  validate(value: unknown): T | boolean | void;
-  message?: string;
-};
+export type StandardSchemaResult =
+  | { readonly value: unknown; readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<StandardSchemaIssue> };
 
-export type CallableValidator<T = unknown> = ((value: unknown) => T | boolean | void) & {
-  errors?: unknown;
-};
-
-export type ValidationSchema<T = unknown> =
-  | ParseLikeValidator<T>
-  | ValidateLikeValidator<T>
-  | CallableValidator<T>
-  | Record<string, unknown>;
-
-export type AjvLike = {
-  compile(schema: Record<string, unknown>): CallableValidator;
-  addKeyword(config: Record<string, unknown>): unknown;
-  getKeyword?(keyword: string): unknown;
-};
-
-export type TypeBoxLike = {
-  String(options?: Record<string, unknown>): unknown;
-  Object(properties: Record<string, unknown>, options?: Record<string, unknown>): unknown;
-  Array(items: unknown, options?: Record<string, unknown>): unknown;
-  Optional(schema: unknown): unknown;
-  Record(key: unknown, value: unknown, options?: Record<string, unknown>): unknown;
-  Unknown(options?: Record<string, unknown>): unknown;
-  Union(items: unknown[], options?: Record<string, unknown>): unknown;
-  Literal(value: string | boolean | number, options?: Record<string, unknown>): unknown;
-  Unsafe(schema: Record<string, unknown>): unknown;
-  Recursive(factory: (self: unknown) => unknown, options?: Record<string, unknown>): unknown;
-  Boolean(options?: Record<string, unknown>): unknown;
-  Intersect(items: unknown[], options?: Record<string, unknown>): unknown;
-  Never(options?: Record<string, unknown>): unknown;
-};
-
-export type ValidationOptions = {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
+export type StandardSchemaIssue = {
+  readonly message: string;
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined;
 };
 
 /* -------------------------------------------------------------------------- *
@@ -177,47 +150,14 @@ export declare const Effect: {
 };
 export type Effect = 'EFFECT_ALLOW' | 'EFFECT_DENY';
 
-export class ZodSchemas {
-  static buildScopeString(z: unknown): unknown;
-  static buildRequestPrincipal(z: unknown): unknown;
-  static buildRequestResource(z: unknown): unknown;
-  static buildRequest(z: unknown): unknown;
-}
-
-export class JsonSchemas {
-  static buildScopeString(): Record<string, unknown>;
-  static buildRequestPrincipal(): Record<string, unknown>;
-  static buildRequestResource(): Record<string, unknown>;
-  static buildRequest(): Record<string, unknown>;
-}
-
-export class TypeBoxSchemas {
-  static buildScopeString(typebox: TypeBoxLike): unknown;
-  static buildRequestPrincipal(typebox: TypeBoxLike): unknown;
-  static buildRequestResource(typebox: TypeBoxLike): unknown;
-  static buildRequest(typebox: TypeBoxLike): unknown;
-}
-
 type ConstantsSchema = Record<string, unknown>;
 type RequestWithConstants<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > = BaseRequest<S, K> & Partial<{ C: ConstantsSchema; constants: ConstantsSchema }>;
 export class Constants {
-  constructor(schema: ConstantsSchema, options?: ValidationOptions);
+  constructor(schema: ConstantsSchema);
   get(): ConstantsSchema;
-}
-export class ConstantsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildRequestWithConstants(z: unknown): unknown;
-}
-export class ConstantsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildRequestWithConstants(): Record<string, unknown>;
-}
-export class ConstantsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildRequestWithConstants(typebox: TypeBoxLike): unknown;
 }
 
 type VariablesSchema<
@@ -232,20 +172,8 @@ export class Variables<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: VariablesSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: VariablesSchema<S, K>);
   get(req: RequestWithConstants<S, K>): Record<string, unknown>;
-}
-export class VariablesZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildRequestWithVariables(z: unknown): unknown;
-}
-export class VariablesJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildRequestWithVariables(): Record<string, unknown>;
-}
-export class VariablesTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildRequestWithVariables(typebox: TypeBoxLike): unknown;
 }
 
 /** The `{ P, R, V, C, ... }` envelope handed to condition/variable/output callbacks. */
@@ -280,20 +208,8 @@ export class Conditions<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: ConditionsSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: ConditionsSchema<S, K>);
   isFulfilled(req: PolicyEvalRequest<S, K>, condition?: ConditionMatch<S, K>): boolean;
-}
-export class ConditionsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildFullRequest(z: unknown): unknown;
-}
-export class ConditionsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildFullRequest(): Record<string, unknown>;
-}
-export class ConditionsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildFullRequest(typebox: TypeBoxLike): unknown;
 }
 
 export type OutputsSchema<
@@ -312,36 +228,11 @@ export class Outputs<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: OutputsSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: OutputsSchema<S, K>);
   build(req: PolicyEvalRequest<S, K>, isConditionFulfilled: boolean, src: string): {
     src: string;
     val: unknown;
   };
-}
-export class OutputsZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class OutputsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class OutputsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-}
-
-export class MetadataZodSchemas {
-  static buildActionMetadata(z: unknown): unknown;
-  static buildActionsMetadata(z: unknown): unknown;
-  static buildShape(z: unknown): unknown;
-}
-export class MetadataJsonSchemas {
-  static buildActionMetadata(): Record<string, unknown>;
-  static buildActionsMetadata(): Record<string, unknown>;
-  static buildShape(): Record<string, unknown>;
-}
-export class MetadataTypeBoxSchemas {
-  static buildActionMetadata(typebox: TypeBoxLike): unknown;
-  static buildActionsMetadata(typebox: TypeBoxLike): unknown;
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 /** Classic condition-backed definition: parentRoles and condition required. */
@@ -372,19 +263,10 @@ export type DerivedRolesSchema<S extends KerberosSchema = AnySchema> = {
   definitions: NonEmptyArray<DerivedRolesDefinition<S>>;
 };
 export class DerivedRoles<S extends KerberosSchema = AnySchema> {
-  constructor(schema: DerivedRolesSchema<S>, options?: ValidationOptions);
+  constructor(schema: DerivedRolesSchema<S>);
   get(req: BaseRequest<S>): Set<string>;
   /** `names` limits the result to definitions with these names. */
   getRelationCandidates(req: BaseRequest<S>, names?: ReadonlySet<string>): Array<{ name: string; relation: string }>;
-}
-export class DerivedRolesZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class DerivedRolesJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class DerivedRolesTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 type BaseRule<S extends KerberosSchema = AnySchema, K extends ResourceKindOf<S> = ResourceKindOf<S>> = {
@@ -442,7 +324,7 @@ export type ResourcePolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   resourcePolicy: ResourcePolicySchema<S>;
 };
 export class ResourcePolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: ResourcePolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: ResourcePolicyRootSchema<S>);
   check(req: BaseRequest<S>, derivedRoles: Set<string>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -451,15 +333,6 @@ export class ResourcePolicy<S extends KerberosSchema = AnySchema> {
       effectiveDerivedRoles: string[];
     };
   };
-}
-export class ResourcePolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class ResourcePolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class ResourcePolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 type PrincipalPolicyActionRuleSchema<
@@ -491,7 +364,7 @@ export type PrincipalPolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   principalPolicy: PrincipalPolicySchema<S>;
 };
 export class PrincipalPolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: PrincipalPolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: PrincipalPolicyRootSchema<S>);
   check(req: BaseRequest<S>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -500,15 +373,6 @@ export class PrincipalPolicy<S extends KerberosSchema = AnySchema> {
       effectiveDerivedRoles: string[];
     };
   };
-}
-export class PrincipalPolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class PrincipalPolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class PrincipalPolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 /** Discriminated over `resource:` — the kind narrows `allowActions`. */
@@ -534,7 +398,7 @@ export type RolePolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   rolePolicy: RolePolicySchema<S>;
 };
 export class RolePolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: RolePolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: RolePolicyRootSchema<S>);
   check(req: BaseRequest<S>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -542,15 +406,6 @@ export class RolePolicy<S extends KerberosSchema = AnySchema> {
       actions: Record<string, { matchedPolicy?: string; matchedRule?: string; matchedScope?: string; reason?: KerberosDecisionReason }>;
     };
   };
-}
-export class RolePolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class RolePolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class RolePolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 export type KerberosPolicy<S extends KerberosSchema = AnySchema> =
@@ -1257,7 +1112,7 @@ export type KerberosCacheRetry = {
   onExhausted?: 'throw' | 'miss';
 };
 
-export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOptions & {
+export type KerberosOptions<S extends KerberosSchema = AnySchema> = {
   logger?: KerberosLogger | boolean;
   telemetry?: KerberosTelemetryOptions;
   cache?: CacheLike;
@@ -1344,20 +1199,32 @@ export type AttributeValidationError = {
 };
 
 /**
- * One attribute-schema definition: a plain JSON Schema object (compiled with
- * the engine's `ajv` option), a Zod-like schema (anything with `safeParse`),
- * or a validator function returning error messages (nothing/empty = valid).
+ * How one attribute schema is given:
+ *
+ * - a Standard Schema of any library. It must validate synchronously;
+ * - a function that returns error messages (nothing or an empty list = valid),
+ *   or `false` with the reasons in its `errors`, as a compiled Ajv schema does;
+ * - a JSON Schema, which `compile` turns into one of the two.
+ *
+ * Only the verdict is used: conditions read the attributes of the request, not
+ * the output of the schema.
  */
 export type AttributeSchemaDefinition =
-  | Record<string, unknown>
-  | { safeParse(value: unknown): { success: boolean; error?: { issues?: unknown[] } } }
-  | ((value: unknown) => void | boolean | Array<string | { path?: string; message?: string }>);
+  | StandardSchema
+  | ((value: unknown) => void | null | boolean | Array<string | { path?: string; message?: string }>)
+  | Record<string, unknown>;
 
 export type KerberosAttributeSchemasOptions = {
   /** `'reject'` (default when the option is set) denies invalid requests; `'warn'` only reports; `'none'` disables. */
   enforcement?: 'none' | 'warn' | 'reject';
   /** Maps the `ref` strings used in policies' `schemas:` blocks to validators. */
   definitions?: Record<string, AttributeSchemaDefinition>;
+  /**
+   * Makes a validator of every definition that is a JSON Schema, for example
+   * `(schema) => ajv.compile(schema)`. Called once per definition at
+   * construction.
+   */
+  compile?: (schema: Record<string, unknown>, ref: string) => AttributeSchemaDefinition;
 };
 
 /** Wildcard action token used in policy rules. */
@@ -1553,18 +1420,25 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
   static generateCallId(): string;
   static normalizeScope(scope?: string): string;
   static getScopeSearchChain(scope?: string): string[];
-  /** Parses/validates one policy shape or instance with the configured backend. */
-  static parsePolicy(policy: unknown, options?: ValidationOptions & { schema?: unknown; resourceSchema?: unknown; principalSchema?: unknown; roleSchema?: unknown }): ResourcePolicy | PrincipalPolicy | RolePolicy;
-  /** Parses/validates one derived-roles shape or instance with the configured backend. */
-  static parseDerivedRoles(roles: unknown, options?: ValidationOptions & { schema?: unknown }): DerivedRoles;
-  /** Builds and validates the internal request envelope (external-caller seam; the engine validates arguments once at the public-method boundary instead). */
-  static parseRequest(request: { principal: RequestPrincipal; resource: RequestResource; actions: string[]; reqId?: string; callId?: string; includeMeta?: boolean }, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `isAllowed` arguments with the configured backend. */
-  static parseIsAllowedArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `checkResources` arguments with the configured backend. */
-  static parseCheckResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `planResources` arguments with the configured backend. */
-  static parsePlanResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
+  /** The policy as an instance of its class; a shape is checked, an instance returned as it is. */
+  static parsePolicy(policy: unknown): ResourcePolicy | PrincipalPolicy | RolePolicy;
+  /** A derived-roles set as an instance; a shape is checked, an instance returned as it is. */
+  static parseDerivedRoles(roles: unknown): DerivedRoles;
+  /** Checks a request and builds the object conditions receive (`P`, `R` and the rest). */
+  static parseRequest(request: {
+    principal: RequestPrincipal;
+    resource: RequestResource;
+    actions: string[];
+    reqId?: string;
+    callId?: string;
+    includeMeta?: boolean;
+  }): Record<string, unknown>;
+  /** Checks `isAllowed` arguments and returns them; throws `KerberosValidationError`. */
+  static parseIsAllowedArgs(args: unknown): IsAllowedArgs;
+  /** Checks `checkResources` arguments and returns them; throws `KerberosValidationError`. */
+  static parseCheckResourcesArgs(args: unknown): CheckResourcesArgs;
+  /** Checks `planResources` arguments and returns them; throws `KerberosValidationError`. */
+  static parsePlanResourcesArgs(args: unknown): PlanResourcesArgs;
   /**
    * Whether the principal may perform one action on one resource. Rejects with
    * the error of a failed evaluation, or resolves to `false` with
@@ -1595,52 +1469,3 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
    */
   planResources<K extends ResourceKindOf<S>>(args: PlanResourcesArgs<S, K>): Promise<PlanResourcesResponse<S>>;
 }
-export class KerberosZodSchemas {
-  static buildResourcePolicyInstance(z: unknown): unknown;
-  static buildPrincipalPolicyInstance(z: unknown): unknown;
-  static buildRolePolicyInstance(z: unknown): unknown;
-  static buildDerivedRolesInstance(z: unknown): unknown;
-  static buildIsAllowedArgs(z: unknown): unknown;
-  static buildCheckResourcesArgs(z: unknown): unknown;
-  static buildPlanResourcesArgs(z: unknown): unknown;
-}
-export class KerberosJsonSchemas {
-  static buildResourcePolicyInstance(): Record<string, unknown>;
-  static buildPrincipalPolicyInstance(): Record<string, unknown>;
-  static buildRolePolicyInstance(): Record<string, unknown>;
-  static buildDerivedRolesInstance(): Record<string, unknown>;
-  static buildIsAllowedArgs(): Record<string, unknown>;
-  static buildCheckResourcesArgs(): Record<string, unknown>;
-  static buildPlanResourcesArgs(): Record<string, unknown>;
-}
-export class KerberosTypeBoxSchemas {
-  static buildResourcePolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildPrincipalPolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildRolePolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildDerivedRolesInstance(typebox: TypeBoxLike): unknown;
-  static buildIsAllowedArgs(typebox: TypeBoxLike): unknown;
-  static buildCheckResourcesArgs(typebox: TypeBoxLike): unknown;
-  static buildPlanResourcesArgs(typebox: TypeBoxLike): unknown;
-}
-
-export function registerAjvKeywords(ajv: AjvLike): AjvLike;
-export function createAjvAdapter(ajv: AjvLike, schema: Record<string, unknown>): ParseLikeValidator;
-export function toValidationAdapter(validator: ValidationSchema): ParseLikeValidator | null;
-export function resolveValidationAdapter(options: {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
-  buildZod?: (z: unknown) => unknown;
-  buildTypeBox?: (typebox: TypeBoxLike) => Record<string, unknown>;
-  buildJson?: () => Record<string, unknown>;
-}): ParseLikeValidator | null;
-export function parseWithValidation(value: unknown, options: {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
-  buildZod?: (z: unknown) => unknown;
-  buildTypeBox?: (typebox: TypeBoxLike) => Record<string, unknown>;
-  buildJson?: () => Record<string, unknown>;
-}): unknown;

@@ -13,7 +13,7 @@
  * Usage: pnpm size [--check]   (`--check` exits 1 when an entry is over its
  * row in size-budgets.json, in bytes of min+gzip, or has no row there)
  *
- * Optional peer tooling (jsep, zod, ajv, typebox, @opentelemetry/api) is not
+ * What a consumer passes in (jsep, a schema library, @opentelemetry/api) is not
  * part of the package and not included.
  */
 

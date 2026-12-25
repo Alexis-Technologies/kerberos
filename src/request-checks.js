@@ -88,6 +88,14 @@ const assertCheckResourcesArgs = (args, label = 'Invalid checkResources argument
   }
 };
 
+/** One resource of a batch with what is common to all, as conditions see it. */
+const assertRequest = (request, label = 'Invalid request') => {
+  assertCommon(request, label);
+  assertResource(request.resource, label, '/resource');
+  assertTexts(request.actions, label, '/actions');
+  if (!isAbsent(request.callId)) assertText(request.callId, label, '/callId');
+};
+
 /** Which of `action` and `actions` is given is checked where the plan reads them. */
 const assertPlanResourcesArgs = (args, label = 'Invalid planResources arguments') => {
   assertCommon(args, label);
@@ -101,5 +109,6 @@ module.exports = {
   assertIsAllowedArgs,
   assertPlanResourcesArgs,
   assertPrincipal,
+  assertRequest,
   assertResource,
 };

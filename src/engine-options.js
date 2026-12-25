@@ -4,7 +4,6 @@ const { KerberosConfigError } = require('./errors.js');
 const {
   DEFAULT_HOOKS_TIMEOUT_MS,
   DEFAULT_MAX_CONCURRENCY,
-  assertBackends,
   isAbsent,
   isRecord,
   readCacheRetry,
@@ -30,9 +29,6 @@ const ENGINE_OPTIONS = [
   'relationsTimeoutMs',
   'maxConcurrency',
   'schemas',
-  'z',
-  'ajv',
-  'typebox',
   'getCallId',
   'hooks',
   'hooksTimeoutMs',
@@ -73,10 +69,8 @@ const readRelations = ({ relations }) => {
 
 const readEngineOptions = (input) => {
   const options = readRecord(input, ENGINE_OPTIONS, 'engine options');
-  assertBackends(options);
   const cacheRetry = readCacheRetry(options, ['onExhausted']);
   return {
-    ajv: options.ajv ?? null,
     auditIncludeMeta: readAudit(options),
     cache: options.cache,
     cacheKeyPrefix: readCacheKeyPrefix(options),
@@ -95,8 +89,6 @@ const readEngineOptions = (input) => {
     relationsTimeoutMs: readDuration(options, 'relationsTimeoutMs', DEFAULT_RELATIONS_TIMEOUT_MS),
     schemas: options.schemas ?? null,
     telemetry: options.telemetry,
-    typebox: options.typebox ?? null,
-    z: options.z ?? null,
   };
 };
 

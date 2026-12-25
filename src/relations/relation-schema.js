@@ -1,9 +1,7 @@
-const { parseRelationSchemaShape } = require('./validation/index.js');
-
 const { Conditions } = require('../conditions/index.js');
 const { KerberosRelationsError } = require('../errors.js');
 const { messageOf } = require('../error-tools.js');
-const { isAbsent, isRecord } = require('../options.js');
+const { isAbsent, isRecord, readRecord } = require('../options.js');
 
 const schemaError = (message, cause) => new KerberosRelationsError(message, cause === undefined ? {} : { cause });
 const tupleError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_TUPLE' });
@@ -178,11 +176,6 @@ const parseTuple = (raw) => {
  * running resolver.
  */
 class RelationSchema {
-  /** Parses a relation schema shape with the configured validation backend. */
-  static parseShape(shape, options = {}) {
-    return parseRelationSchemaShape(shape, options);
-  }
-
   /**
    * Builds the caveat condition for a definition. JSON-authored caveats use
    * `{ match: { $expr } }` descriptors and require a codec to compile — the
@@ -210,11 +203,8 @@ class RelationSchema {
       }
     }
 
-    // `schema`/`codec` are relation-schema options and must not leak into the
-    // Conditions parser (an explicit schema there would validate the wrong shape).
-    const { schema, codec, ...conditionOptions } = options;
     try {
-      return new Conditions(shape, conditionOptions);
+      return new Conditions(shape);
     } catch (error) {
       throw schemaError(`Invalid caveat "${name}": ${messageOf(error)}`, error);
     }
@@ -229,8 +219,9 @@ class RelationSchema {
   #definitions = new Map();
 
   constructor(shape, options = {}) {
-    this.#shape = RelationSchema.parseShape(shape, options);
-    const root = this.#shape?.relationSchema;
+    readRecord(options, ['codec'], 'relation schema options');
+    this.#shape = shape;
+    const root = shape?.relationSchema;
     if (!isRecord(root)) throw schemaError('A relation schema must define a "relationSchema" object');
     assertKeys(root, ROOT, 'relationSchema');
     this.#compileCaveats(root.caveats, options);

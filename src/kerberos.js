@@ -3,7 +3,7 @@ const { readEngineOptions } = require('./engine-options.js');
 const { CachedDocuments } = require('./engine/cached-documents.js');
 const { Evaluator } = require('./engine/evaluator.js');
 const { EngineObserver } = require('./engine/observer.js');
-const { createValidators, parseDerivedRoles, parsePolicy, parseWith } = require('./engine/parsing.js');
+const { parseDerivedRoles, parsePolicy } = require('./engine/parsing.js');
 const { PolicyStore } = require('./engine/policy-store.js');
 const { RelationRoles } = require('./engine/relation-roles.js');
 const {
@@ -15,56 +15,30 @@ const {
   responseEntry,
 } = require('./engine/results.js');
 const { getScopeSearchChain, normalizeScope } = require('./engine/scopes.js');
-const { toValidationError } = require('./error-tools.js');
 const { KerberosValidationError } = require('./errors.js');
 const { createRun, enrichRun, finishRun } = require('./lifecycle.js');
 const { isAbsent } = require('./options.js');
 const { PlanKind, countLeaves, toDebugString, toFilter } = require('./planning/nodes.js');
-const { assertCheckResourcesArgs, assertIsAllowedArgs, assertPlanResourcesArgs } = require('./request-checks.js');
+const {
+  assertCheckResourcesArgs,
+  assertIsAllowedArgs,
+  assertPlanResourcesArgs,
+  assertRequest,
+} = require('./request-checks.js');
 // Bundlers swap this for `./runtime/browser.js` through the `browser` map of
 // package.json.
 const { generateCallId, getChannel, getNow } = require('./runtime/node.js');
-const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./schemas/index.js');
 const { ALL_ACTIONS, Effect } = require('./tokens.js');
-const { KerberosJsonSchemas, KerberosTypeBoxSchemas, KerberosZodSchemas } = require('./schemas/kerberos.js');
-const { parseWithValidation, registerAjvKeywords } = require('./validation/index.js');
 
 // Loaded on first use: many engines never plan a query, and cold start pays for
 // every module.
 let planner = null;
 const loadPlanner = () => (planner ??= require('./planning/planner.js'));
 
-/** How each public method checks its arguments: with the backend, or by shape without one. */
-const createContracts = (validators) => ({
-  IsAllowed: {
-    validator: validators.isAllowedArgs,
-    label: 'Invalid isAllowed arguments',
-    assertShape: assertIsAllowedArgs,
-  },
-  CheckResources: {
-    validator: validators.checkResourcesArgs,
-    label: 'Invalid checkResources arguments',
-    assertShape: assertCheckResourcesArgs,
-  },
-  PlanResources: {
-    validator: validators.planResourcesArgs,
-    label: 'Invalid planResources arguments',
-    assertShape: assertPlanResourcesArgs,
-  },
-});
-
-const parseArgs = ({ validator, label, assertShape }, args) => {
-  if (validator === null) {
-    assertShape(args, label);
-    return args;
-  }
-  try {
-    return validator.parse(args);
-  } catch (error) {
-    const refusal = toValidationError(error);
-    const { details, cause = refusal } = refusal;
-    throw new KerberosValidationError(`${label}: ${refusal.message}`, { cause, details });
-  }
+const ASSERTIONS = {
+  IsAllowed: assertIsAllowedArgs,
+  CheckResources: assertCheckResourcesArgs,
+  PlanResources: assertPlanResourcesArgs,
 };
 
 /** The request a resource is evaluated with, made of arguments that are already validated. */
@@ -131,37 +105,34 @@ class Kerberos {
     return getScopeSearchChain(scope);
   }
 
-  static parsePolicy(policy, options) {
-    return parsePolicy(policy, options);
+  static parsePolicy(policy) {
+    return parsePolicy(policy);
   }
 
-  static parseDerivedRoles(roles, options) {
-    return parseDerivedRoles(roles, options);
+  static parseDerivedRoles(roles) {
+    return parseDerivedRoles(roles);
   }
 
-  static parseRequest({ principal, resource, actions, reqId, callId, includeMeta }, options = {}) {
-    const request = { principal, resource, P: principal, R: resource, actions, reqId, callId, includeMeta };
-    return parseWithValidation(request, {
-      ...options,
-      buildJson: () => JsonSchemas.buildRequest(),
-      buildTypeBox: (t) => TypeBoxSchemas.buildRequest(t),
-      buildZod: (z) => ZodSchemas.buildRequest(z),
-    });
+  static parseRequest(request) {
+    assertRequest(request);
+    const { principal, resource, actions, reqId, callId, includeMeta } = request;
+    return { principal, resource, P: principal, R: resource, actions, reqId, callId, includeMeta };
   }
 
-  static parseIsAllowedArgs(args, options) {
-    return parseWith('buildIsAllowedArgs', args, options);
+  static parseIsAllowedArgs(args) {
+    assertIsAllowedArgs(args);
+    return args;
   }
 
-  static parseCheckResourcesArgs(args, options) {
-    return parseWith('buildCheckResourcesArgs', args, options);
+  static parseCheckResourcesArgs(args) {
+    assertCheckResourcesArgs(args);
+    return args;
   }
 
-  static parsePlanResourcesArgs(args, options) {
-    return parseWith('buildPlanResourcesArgs', args, options);
+  static parsePlanResourcesArgs(args) {
+    assertPlanResourcesArgs(args);
+    return args;
   }
-
-  #contracts;
 
   #evaluator;
 
@@ -183,10 +154,6 @@ class Kerberos {
 
   constructor(policies, derivedRoles, options = {}) {
     const settings = readEngineOptions(options);
-    const { ajv, typebox, z } = settings;
-    if (ajv) registerAjvKeywords(ajv);
-    const validators = createValidators(settings);
-    this.#contracts = createContracts(validators);
     this.#getCallId = settings.getCallId;
     this.#maxConcurrency = settings.maxConcurrency;
     this.#onError = settings.onError;
@@ -195,8 +162,7 @@ class Kerberos {
     this.#observer = new EngineObserver(settings, { getChannel, kindLabel, now: getNow });
     this.#tracesForAudit = settings.auditIncludeMeta && this.#observer.isLogging;
     const documents = new CachedDocuments(settings, this.#observer, getNow);
-    const backends = { ajv, typebox, z };
-    this.#store = new PolicyStore({ policies, derivedRoles, backends, validators, documents });
+    this.#store = new PolicyStore({ policies, derivedRoles, documents });
     this.#relationRoles = new RelationRoles(settings, this.#observer);
     this.#evaluator = new Evaluator(this.#store, this.#relationRoles, settings);
   }
@@ -383,7 +349,8 @@ class Kerberos {
   }
 
   #accept(run, args) {
-    return parseArgs(this.#contracts[run.reqKind], args);
+    ASSERTIONS[run.reqKind](args);
+    return args;
   }
 
   /**
@@ -474,9 +441,4 @@ class Kerberos {
   }
 }
 
-module.exports = {
-  Kerberos,
-  KerberosJsonSchemas,
-  KerberosTypeBoxSchemas,
-  KerberosZodSchemas,
-};
+module.exports = { Kerberos };
