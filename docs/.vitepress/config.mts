@@ -115,6 +115,8 @@ export default withMermaid(
     lang: 'en-US',
     base,
     cleanUrls: true,
+    // Notes for agents sit next to the pages; they are not pages.
+    srcExclude: ['**/CLAUDE.md'],
     lastUpdated: true,
     sitemap: { hostname },
 
