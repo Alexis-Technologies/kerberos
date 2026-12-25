@@ -95,6 +95,41 @@ describe('schema builders smoke (all three backends)', () => {
     });
   }
 
+  it('should accept the metadata the engine produces, in every backend', async () => {
+    const { z } = require('zod');
+    const Ajv = require('ajv');
+    const { Type } = require('@sinclair/typebox');
+    const match = () => {
+      throw new Error('boom');
+    };
+    const rules = [{ actions: ['view'], effect: Effect.Allow, roles: ['USER'], condition: { match } }];
+    const schemas = { principalSchema: { ref: 'strict' } };
+    const failing = { resourcePolicy: { version: 'default', resource: 'doc', rules } };
+    const strict = { resourcePolicy: { version: 'default', resource: 'strict', rules, schemas } };
+    const kerberos = new Kerberos([failing, strict], [], {
+      schemas: { enforcement: 'reject', definitions: { strict: () => ['wrong'] } },
+    });
+    const { results } = await kerberos.checkResources({
+      principal: { id: 'u1', roles: ['USER'] },
+      resources: [
+        { resource: { id: '1', kind: 'doc' }, actions: ['view'] },
+        { resource: { id: '2', kind: 'strict' }, actions: ['view'] },
+        { resource: { id: '3', kind: 'unknown' }, actions: ['view'] },
+      ],
+      includeMeta: true,
+    });
+    const reasons = results.map(({ meta }) => meta.actions.view.reason);
+    assert.deepEqual(reasons, ['evaluation-error', 'invalid-attributes', 'policy-miss']);
+    const ajv = new Ajv({ strict: false });
+    const byJsonSchema = ajv.compile(MetadataJsonSchemas.buildShape());
+    const byTypeBox = ajv.compile(MetadataTypeBoxSchemas.buildShape(Type));
+    for (const { meta } of results) {
+      assert.deepEqual(MetadataZodSchemas.buildShape(z).parse(meta).actions, meta.actions);
+      assert.ok(byJsonSchema(meta), JSON.stringify(byJsonSchema.errors));
+      assert.ok(byTypeBox(meta), JSON.stringify(byTypeBox.errors));
+    }
+  });
+
   it('should build Metadata schemas across all three backends', () => {
     const { z } = require('zod');
     const t = require('@sinclair/typebox').Type;

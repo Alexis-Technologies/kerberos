@@ -4,8 +4,8 @@ const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('../../schemas/index
 // index.d.ts): 'policy-miss' entries carry NO matchedPolicy at all, which is
 // why every action-metadata field below is optional. 'evaluation-error' marks
 // fail-closed denials from a rejected per-resource evaluation in
-// checkResources (paired with an optional errorName).
-const DECISION_REASONS = ['policy-miss', 'rule-miss', 'condition-not-met', 'evaluation-error'];
+// checkResources (paired with errorName and errorCode).
+const DECISION_REASONS = ['policy-miss', 'rule-miss', 'condition-not-met', 'evaluation-error', 'invalid-attributes'];
 
 const POLICY_TRACE_SOURCES = ['principal', 'role', 'resource'];
 
@@ -17,6 +17,7 @@ class MetadataZodSchemas extends ZodSchemas {
       matchedScope: z.string().optional(),
       reason: z.enum(DECISION_REASONS).optional(),
       errorName: z.string().optional(),
+      errorCode: z.string().optional(),
     });
   }
 
@@ -68,6 +69,7 @@ class MetadataJsonSchemas extends JsonSchemas {
         matchedScope: { type: 'string' },
         reason: { type: 'string', enum: DECISION_REASONS },
         errorName: { type: 'string' },
+        errorCode: { type: 'string' },
       },
       [],
     );
@@ -148,6 +150,7 @@ class MetadataTypeBoxSchemas extends TypeBoxSchemas {
       matchedScope: t.Optional(t.String()),
       reason: t.Optional(literalsOf(t, DECISION_REASONS)),
       errorName: t.Optional(t.String()),
+      errorCode: t.Optional(t.String()),
     });
   }
 
