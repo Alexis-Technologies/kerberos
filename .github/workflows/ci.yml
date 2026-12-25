@@ -4,10 +4,24 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+# Read-only by default: nothing here writes to the repository.
+permissions:
+  contents: read
+
+# A new push to the same branch supersedes the run in progress.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
+  # oxlint/oxfmt native bindings need Node >= 20.19, so lint and format run
+  # once on Node 22 rather than across the engines matrix. The declarations and
+  # the tarball do not depend on the Node version either.
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -18,14 +32,35 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm format:check
-      # Smoke: keeps the bundle-size script working and its numbers visible in CI logs.
-      - run: pnpm size
+      - run: pnpm test:types
+      - run: pnpm check:dts
+      # Every entry of the exports map fits its row of scripts/size-budgets.json.
+      - run: pnpm run size --check
+      # The tarball holds what package.json points at and nothing else.
+      - run: pnpm check:pack
+      # Runtime dependencies only: there are none, and this keeps it that way.
+      - run: pnpm audit --prod --audit-level high
 
+  # The matrix starts at 18.12.0, the lowest version pnpm 10 runs on, written
+  # exactly: a floating `18` is the newest 18.x and proves nothing about the
+  # floor. `engines` stays at 18.0.0; CLAUDE.md records the gap.
+  #
+  # `node --test test/*.test.js` relies on the shell to expand the glob before
+  # Node 21, which cmd.exe does not do, so Windows runs only on the versions
+  # that expand test globs themselves.
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
     strategy:
+      fail-fast: false
       matrix:
-        node-version: [18, 20, 22]
+        os: [ubuntu-latest, windows-latest]
+        node-version: ['18.12.0', 20, 22, 24, 26]
+        exclude:
+          - os: windows-latest
+            node-version: '18.12.0'
+          - os: windows-latest
+            node-version: 20
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -34,11 +69,23 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
       - run: pnpm test:coverage
-      - run: pnpm test:types
 
   # Node 22 only: the docs build exercises VitePress, not the package runtime,
-  # so the 18/20/22 matrix would just repeat the same work three times.
+  # so the engines matrix would just repeat the same work.
   docs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -102,3 +149,16 @@ jobs:
 
       - if: always()
         run: docker logs cerbos || true
+
+  # Single aggregate check for branch protection: require only "ci-success"
+  # instead of naming every matrix leg (which silently un-requires new legs).
+  ci-success:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [lint, test, coverage, docs, conformance]
+    if: always()
+    steps:
+      - name: Fail when any needed job failed, was cancelled or was skipped
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
+      - run: echo "All CI jobs passed"

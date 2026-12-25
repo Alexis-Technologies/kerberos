@@ -1,8 +1,13 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
+const diagnosticsChannel = require('node:diagnostics_channel');
 const { Writable } = require('node:stream');
 
-const pino = require('pino');
+// pino 10 calls `diagnostics_channel.tracingChannel` while loading, which Node
+// has since 18.19. That is a floor of the logger under test here, not of
+// Kerberos: the other suites of this file run on every supported Node.
+const pinoSkip = diagnosticsChannel.tracingChannel ? false : 'pino 10 needs Node 18.19 or newer';
+const pino = pinoSkip ? null : require('pino');
 const { z } = require('zod');
 
 const { commonRolesPolicy, principalsPolicy, resourcesPolicy, expensePolicy } = require('./mocks/index.js');
@@ -210,7 +215,7 @@ describe('Kerberos logger support', () => {
     assert.strictEqual(events.debug[3][0].event, 'CheckResources.finish');
   });
 
-  it('should emit structured audit entries with pino', async () => {
+  it('should emit structured audit entries with pino', { skip: pinoSkip }, async () => {
     const collector = createPinoCollector('debug');
     const kerberos = createKerberosWithLogger(collector.logger);
 
@@ -304,7 +309,7 @@ describe('Kerberos logger support', () => {
     assert.ok(calls.debug.length >= 2);
   });
 
-  it('should use structured summaries for pino isAllowed logs', async () => {
+  it('should use structured summaries for pino isAllowed logs', { skip: pinoSkip }, async () => {
     const collector = createPinoCollector('debug');
     const kerberos = createKerberosWithLogger(collector.logger);
 
@@ -337,7 +342,7 @@ describe('Kerberos logger support', () => {
     assert.strictEqual(auditEntries[0].msg, 'Kerberos.js authorization decision for sally on expense1');
   });
 
-  it('should log structured method errors with pino and rethrow validation errors', async () => {
+  it('should log structured method errors with pino and rethrow validation errors', { skip: pinoSkip }, async () => {
     const collector = createPinoCollector('debug');
     const kerberos = createKerberosWithLogger(collector.logger, { z });
 
