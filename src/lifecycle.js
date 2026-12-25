@@ -1,6 +1,6 @@
 /**
- * Request-lifecycle plumbing shared by the engine (`src/Kerberos.js`) and the
- * relations resolver (`src/Relations/RelationResolver.js`): the run record
+ * Request-lifecycle plumbing shared by the engine (`src/kerberos.js`) and the
+ * relations resolver (`src/relations/relation-resolver.js`): the run record
  * that enforces the hooks pairing invariant, the `request:*` event emitters,
  * identity-only payload projections and the swallowed-sink reporter. One
  * implementation of the contract on both classes — they must not drift.

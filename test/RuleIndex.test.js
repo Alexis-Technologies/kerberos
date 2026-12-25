@@ -2,7 +2,7 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 
 const { Effect, Kerberos, PrincipalPolicy, ResourcePolicy, RolePolicy } = require('../src/index.js');
-const { createKeyedSelector, createRuleIndex, MAX_CACHED_KEYS, SPLIT_THRESHOLD } = require('../src/ruleIndex.js');
+const { createKeyedSelector, createRuleIndex, MAX_CACHED_KEYS, SPLIT_THRESHOLD } = require('../src/rule-index.js');
 const { compileMatcher } = require('../src/matching.js');
 
 /** mulberry32 — tiny deterministic PRNG (same as test/Fuzz.test.js). */
@@ -286,7 +286,7 @@ describe('Rule index — role buckets without catch-all rules', () => {
 });
 
 describe('DerivedRoleView', () => {
-  const { DerivedRoleView } = require('../src/derivedRoleView.js');
+  const { DerivedRoleView } = require('../src/derived-role-view.js');
 
   function activation(answers, { throwing = [] } = {}) {
     const calls = [];

@@ -1,7 +1,7 @@
-const { ResourcePolicy } = require('../ResourcePolicy/index.js');
-const { PrincipalPolicy } = require('../PrincipalPolicy/index.js');
-const { RolePolicy } = require('../RolePolicy/index.js');
-const { DerivedRoles } = require('../DerivedRoles/index.js');
+const { ResourcePolicy } = require('../resource-policy/index.js');
+const { PrincipalPolicy } = require('../principal-policy/index.js');
+const { RolePolicy } = require('../role-policy/index.js');
+const { DerivedRoles } = require('../derived-roles/index.js');
 const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./index.js');
 
 class KerberosZodSchemas extends ZodSchemas {

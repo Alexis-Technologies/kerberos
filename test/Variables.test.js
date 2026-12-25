@@ -2,7 +2,7 @@ const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 const { z } = require('zod');
 
-const { Variables } = require('../src/Variables/index.js');
+const { Variables } = require('../src/variables/index.js');
 
 const principalMock = {
   id: 'user-123',

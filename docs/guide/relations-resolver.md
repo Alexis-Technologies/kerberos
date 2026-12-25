@@ -56,7 +56,7 @@ await relations.lookupResources({ subject: 'user:sara', permission: 'view', reso
 const kerberos = new Kerberos([policy], [derivedRoles], { relations });
 ```
 
-What it borrows from SpiceDB (see [`src/Relations/`](https://github.com/Alexis-Technologies/kerberos/blob/main/src/Relations)):
+What it borrows from SpiceDB (see [`src/relations/`](https://github.com/Alexis-Technologies/kerberos/blob/main/src/relations)):
 
 - the **userset-rewrite algebra** (`union` / `intersection` / `exclusion` / arrows incl. `.all`, wildcard subjects `user:*`, subject relations `group#member`) with fail-fast schema compilation (unknown references, relation↔permission collisions and invalid arrows throw at construction);
 - the **recursive check** with short-circuiting (union stops at the first ALLOW, intersection at the first DENY, exclusion is base-first and order-sensitive);

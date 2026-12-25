@@ -73,8 +73,8 @@ function ruleCoversRole(rule, role, derivedRoles) {
  * @param {Record<string, unknown>} input.req - narrowed to the undecided actions
  * @param {Array<{
  *   scope: string,
- *   resource: { policy: import('./ResourcePolicy').ResourcePolicy, derivedRoles: Map<string, string[]|null> } | null,
- *   rows: Map<string|null, Array<import('./RolePolicy').RolePolicy>>,
+ *   resource: { policy: import('./resource-policy').ResourcePolicy, derivedRoles: Map<string, string[]|null> } | null,
+ *   rows: Map<string|null, Array<import('./role-policy').RolePolicy>>,
  * }>} input.scopes - one entry per scope of the resource scope chain, most specific first
  * @param {boolean} [input.settleDerivedRoles] - resolve every imported derived
  *   role after the walk so `meta.effectiveDerivedRoles` is complete (tracing only)

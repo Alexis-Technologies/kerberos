@@ -38,14 +38,14 @@ The alexiskills packs are linked into `.claude/skills` on install (`prepare`), a
 
 | Path | What it holds |
 | --- | --- |
-| `src/Kerberos.js`, `src/decision.js` | the engine and the decision walk ([src/CLAUDE.md](src/CLAUDE.md)) |
-| `src/<Name>/` | one DSL concept each: class, schema builders, validation |
+| `src/kerberos.js`, `src/decision.js` | the engine and the decision walk ([src/CLAUDE.md](src/CLAUDE.md)) |
+| `src/<name>/` | one DSL concept each: class, schema builders, validation |
 | `src/caching/` | cache reader and the eval-free `$expr` codec ([notes](src/caching/CLAUDE.md)) |
 | `src/planning/` | query plans ([notes](src/planning/CLAUDE.md)) |
-| `src/Relations/` | the ReBAC resolver, `/relations` ([notes](src/Relations/CLAUDE.md)) |
+| `src/relations/` | the ReBAC resolver, `/relations` ([notes](src/relations/CLAUDE.md)) |
 | `src/cerbos/` | the Cerbos importer, `/cerbos` ([notes](src/cerbos/CLAUDE.md)) |
 | `src/loader/` | files, directories and bundles, `/loader`, Node only ([notes](src/loader/CLAUDE.md)) |
-| `src/Tests/` | the policy test runner, `/tests` ([notes](src/Tests/CLAUDE.md)) |
+| `src/tests/` | the policy test runner, `/tests` ([notes](src/tests/CLAUDE.md)) |
 | `bin/`, `src/cli/` | the CLI ([notes](bin/CLAUDE.md)) |
 | `conformance/` | the corpus shared with Cerbos ([notes](conformance/CLAUDE.md)) |
 | `docs/`, `bench/` | the site ([notes](docs/CLAUDE.md)) and the benchmarks ([notes](bench/CLAUDE.md)) |
@@ -65,6 +65,6 @@ The full package surface is assembled in `src/index.js` (main entry), `tests.js`
 
 ## Why there is no separate ESM build
 
-CJS doesn't give property-level tree-shaking inside a single module, but the real size control for this package is the subpath exports (`/relations`, `/tests`, `/cerbos`, `/loader`), which drop entire files rather than individual exports. The main entry's DSL classes (Conditions, ResourcePolicy, RolePolicy, DerivedRoles, ...) are interdependent — Kerberos.js needs all of them at once — so there's no dead code to shake there regardless of module format.
+CJS doesn't give property-level tree-shaking inside a single module, but the real size control for this package is the subpath exports (`/relations`, `/tests`, `/cerbos`, `/loader`), which drop entire files rather than individual exports. The main entry's DSL classes (Conditions, ResourcePolicy, RolePolicy, DerivedRoles, ...) are interdependent — `src/kerberos.js` needs all of them at once — so there's no dead code to shake there regardless of module format.
 
 A full ESM+CJS dual build is a deliberate non-goal: (1) it would contradict the "src/ ships as-is, no build step" philosophy; (2) heavy use of `instanceof` for self-classification (parsePolicy, schema builders, RelationResolver) creates a real dual package hazard risk if a CJS and an ESM copy ever load simultaneously in the same dependency tree.

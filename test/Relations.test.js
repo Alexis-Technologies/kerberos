@@ -1,7 +1,7 @@
 const { describe, it } = require('node:test');
 const assert = require('node:assert').strict;
 
-const { RelationSchema, parseObjectRef, parseSubjectRef, parseTuple } = require('../src/Relations/index.js');
+const { RelationSchema, parseObjectRef, parseSubjectRef, parseTuple } = require('../src/relations/index.js');
 const { createSafeExprCodec } = require('../src/caching/codec.js');
 const { KerberosRelationsError } = require('../src/errors.js');
 
@@ -481,7 +481,7 @@ function buildStaticTuples() {
 }
 
 describe('RelationResolver', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   function buildResolver(extra = {}) {
     return new RelationResolver({ schema: buildSchemaShape(), tuples: buildStaticTuples(), ...extra });
@@ -1175,7 +1175,7 @@ describe('RelationResolver', () => {
 
 describe('Kerberos relations integration', () => {
   const { Effect, Kerberos } = require('../src/index.js');
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   const documentPolicy = {
     resourcePolicy: {
@@ -1529,7 +1529,7 @@ describe('Kerberos relations integration', () => {
 });
 
 describe('RelationResolver telemetry', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   // Minimal fake OTel tracer/meter capturing spans, counters and histograms.
   function buildFakeTelemetry() {
@@ -1739,7 +1739,7 @@ describe('RelationResolver telemetry', () => {
 });
 
 describe('RelationResolver parallel error propagation', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   it('surfaces the first failure from a settled verification wave', async () => {
     // Exclusion forces candidate verification; the editor document read fails
@@ -1782,7 +1782,7 @@ describe('RelationResolver parallel error propagation', () => {
 });
 
 describe('RelationResolver code-review regressions', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   describe('decision-memo scoping (R1)', () => {
     it('never replays a caveated decision for a different principal on a shared memo', async () => {
@@ -2025,7 +2025,7 @@ describe('RelationResolver code-review regressions', () => {
 });
 
 describe('RelationResolver contract hardening', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
   const { Effect, Kerberos } = require('../src/index.js');
 
   it('compiled schema getters return copies and frozen structures (R5)', () => {
@@ -2224,7 +2224,7 @@ describe('RelationResolver contract hardening', () => {
 });
 
 describe('RelationResolver lookup edge cases', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   it("should truncate lookupSubjects deterministically under onTruncated: 'ignore'", async () => {
     const relations = new RelationResolver({
@@ -2276,7 +2276,7 @@ describe('RelationResolver lookup edge cases', () => {
 });
 
 describe('RelationResolver — sharing unfinished subproblems', () => {
-  const { RelationResolver } = require('../src/Relations/index.js');
+  const { RelationResolver } = require('../src/relations/index.js');
 
   /** mulberry32 — tiny deterministic PRNG (same as test/Fuzz.test.js). */
   function createRandom(seed) {

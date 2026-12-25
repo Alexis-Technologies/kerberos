@@ -10,7 +10,7 @@ const {
   subtractSubjectSets,
   unionSubjectSets,
   wildcardCovers,
-} = require('../src/Relations/subjectSet.js');
+} = require('../src/relations/subject-set.js');
 
 // Direct unit tests for the subject-set algebra (previously only reachable
 // through end-to-end lookupSubjects walks). The semantics are subtle and

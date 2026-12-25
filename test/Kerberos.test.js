@@ -383,7 +383,7 @@ describe('Kerberos', () => {
       const mockNodeCrypto = { randomUUID: () => mockUUID };
 
       // We need to temporarily modify the module's nodeCrypto reference
-      const KerberosModule = require('../src/Kerberos.js');
+      const KerberosModule = require('../src/kerberos.js');
       const originalGenerateCallId = KerberosModule.Kerberos.generateCallId;
 
       // Create a test version that uses our mock
@@ -415,7 +415,7 @@ describe('Kerberos', () => {
         },
       };
 
-      const KerberosModule = require('../src/Kerberos.js');
+      const KerberosModule = require('../src/kerberos.js');
       const originalGenerateCallId = KerberosModule.Kerberos.generateCallId;
 
       // Create a test version that simulates no Node.js crypto but has window.crypto
@@ -438,7 +438,7 @@ describe('Kerberos', () => {
     });
 
     it('should use fallback UUID generator when no crypto is available', () => {
-      const KerberosModule = require('../src/Kerberos.js');
+      const KerberosModule = require('../src/kerberos.js');
       const originalGenerateCallId = KerberosModule.Kerberos.generateCallId;
 
       // Create a test version that has no crypto available

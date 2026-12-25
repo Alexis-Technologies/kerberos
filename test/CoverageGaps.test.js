@@ -31,12 +31,12 @@ const {
   resolveValidationAdapter,
 } = require('../src/index.js');
 const { createLoggerWriter, buildAuditEntries } = require('../src/logging.js');
-const { RelationResolver } = require('../src/Relations/index.js');
+const { RelationResolver } = require('../src/relations/index.js');
 const {
   RelationsJsonSchemas,
   RelationsTypeBoxSchemas,
   RelationsZodSchemas,
-} = require('../src/Relations/schemas/index.js');
+} = require('../src/relations/schemas/index.js');
 const {
   KerberosTest,
   KerberosTests,

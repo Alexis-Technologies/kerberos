@@ -8,7 +8,7 @@
  * with the backend (Zod, Ajv, TypeBox).
  */
 
-const { Conditions } = require('./Conditions');
+const { Conditions } = require('./conditions');
 const { KerberosPolicyError } = require('./errors.js');
 const { Effect } = require('./schemas');
 

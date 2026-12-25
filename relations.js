@@ -1,1 +1,1 @@
-module.exports = require('./src/Relations/index.js');
+module.exports = require('./src/relations/index.js');

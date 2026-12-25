@@ -32,7 +32,7 @@
  */
 
 const { FALSE, andNode, constNode, notNode, orNode, relationNode } = require('./nodes.js');
-const { createExprPlanner } = require('./partialEval.js');
+const { createExprPlanner } = require('./partial-eval.js');
 const { matchesPattern, sanitizeResourceKind } = require('../matching.js');
 
 /**
@@ -42,11 +42,11 @@ const { matchesPattern, sanitizeResourceKind } = require('../matching.js');
  * @param {Record<string, unknown>} input.principal
  * @param {{ kind: string, scope?: string, policyVersion?: string, attr?: Record<string, unknown> }} input.resource
  * @param {string[]} input.actions
- * @param {Array<{ policy: import('../PrincipalPolicy').PrincipalPolicy, scope: string }>} input.principalChain
+ * @param {Array<{ policy: import('../principal-policy').PrincipalPolicy, scope: string }>} input.principalChain
  * @param {Array<{
  *   scope: string,
- *   resource: { policy: import('../ResourcePolicy').ResourcePolicy, derivedRolesSets: import('../DerivedRoles').DerivedRoles[] } | null,
- *   rows: Map<string, import('../RolePolicy').RolePolicy[]>,
+ *   resource: { policy: import('../resource-policy').ResourcePolicy, derivedRolesSets: import('../derived-roles').DerivedRoles[] } | null,
+ *   rows: Map<string, import('../role-policy').RolePolicy[]>,
  * }>} input.scopes - resource scope chain entries, most specific first
  * @param {boolean} input.hasRelations
  * @param {Array<object> | null} [input.trace] - decision trace (includeMeta); receives no-resolver entries

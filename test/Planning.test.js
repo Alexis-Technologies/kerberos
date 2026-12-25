@@ -16,7 +16,7 @@ const {
   toFilter,
   toOperand,
 } = require('../src/planning/nodes.js');
-const { createExprPlanner } = require('../src/planning/partialEval.js');
+const { createExprPlanner } = require('../src/planning/partial-eval.js');
 const { createSafeExprCodec } = require('../src/index.js');
 
 const jsepModule = require('jsep');

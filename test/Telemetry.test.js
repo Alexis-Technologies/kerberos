@@ -672,7 +672,7 @@ describe('Telemetry wave-2 observability', () => {
 
 describe('Relations span correlation (callId through the seam)', () => {
   it('stamps the engine kerberosCallId on resolver spans via opts.callId', async () => {
-    const { RelationResolver } = require('../src/Relations/index.js');
+    const { RelationResolver } = require('../src/relations/index.js');
     const { exporter, tracer } = createTraceSetup();
     const resolver = new RelationResolver({
       schema: {
