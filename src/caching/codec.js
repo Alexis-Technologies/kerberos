@@ -577,6 +577,9 @@ const isExprDescriptor = (value) => hasExprDescriptorKey(value) && typeof value.
 const deepTransform = (value, handlers) => {
   if (hasExprDescriptorKey(value)) {
     if (typeof value.$expr !== 'string') throw syntaxError('$expr must be a string');
+    // The rest would be dropped without a word, a `none` beside it included.
+    const keys = Object.keys(value);
+    if (keys.length > 1) throw syntaxError(`An $expr stands alone, got ${keys.join(', ')}`);
     return handlers.expr(value);
   }
   if (typeof value === 'function') return handlers.func(value);
