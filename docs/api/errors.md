@@ -49,6 +49,7 @@ try {
 | `ALX_ERR_PLAN_NOT_TRANSLATABLE` | `KerberosValidationError` | `toCerbosQueryPlan` met a `relation` or `opaque` operand, or something that is not a plan. |
 | `ALX_ERR_CACHE_READ` | `KerberosCacheError` | `cache.get` kept failing. |
 | `ALX_ERR_CACHE_TIMEOUT` | `KerberosCacheError` | `cache.get` did not answer within `cacheRetry.timeoutMs`. |
+| `ALX_ERR_UNAVAILABLE` | `KerberosCacheError` | The circuit of `cacheRetry.breaker` is open. `details.retryAfterMs` says when the next read is tried. |
 | `ALX_ERR_CORRUPT_DOCUMENT` | `KerberosCodecError` | A cached document cannot be read. |
 | `ALX_ERR_EXPR_SYNTAX` | `KerberosExprError` | An expression cannot be parsed. |
 | `ALX_ERR_EXPR_FORBIDDEN` | `KerberosExprError` | An expression uses a name, operator, method or node outside the allowlist, or a raw function was serialized. |

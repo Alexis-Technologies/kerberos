@@ -13,23 +13,28 @@ Static policies passed to the constructor stay in memory; the `cache` is a fallb
 
 ```mermaid
 flowchart TD
-    IN(["lookup<br/>resource · expense ·<br/>default · acme.corp"]) --> S["next scope:<br/>acme.corp → acme<br/>→ (base)"]
+    IN(["lookup<br/>resource · expense ·<br/>default · acme.corp"]) --> S["every scope at once:<br/>acme.corp, acme,<br/>(base)"]
     S --> MEM{{"in memory?"}}
-    MEM -->|yes| ADD["add to the chain"]
+    MEM -->|yes| ADD["collect the policy"]
     MEM -->|no| C{{"cache configured?"}}
-    C -->|no| MORE
+    C -->|no| NONE["nothing here"]
     C -->|yes| GET["cache.get(key)<br/>retries per cacheRetry"]
     GET -->|"document"| DES["codec → constructor<br/>memoized per raw value"]
     DES -->|built| ADD
     DES -->|corrupt| BAD(["KerberosCodecError<br/>(onCorruptPolicy)"])
-    GET -->|empty| MORE
+    GET -->|empty| NONE
     GET -->|"retries exhausted"| FAIL(["KerberosCacheError"])
-    ADD --> MORE{{"more scopes?"}}
-    MORE -->|yes| S
-    MORE -->|no| OUT(["the chain,<br/>most specific first"])
+    ADD --> OUT(["the chain,<br/>most specific first"])
+    NONE --> OUT
 ```
 
 Within one `checkResources` batch each distinct lookup (source, id, version and scope) resolves once, however many resources need it — concurrent resources share the pending promise — and a raw value the cache returns again (same object, or same string under the same key) reuses the policy instance built from it instead of deserializing it again.
+
+Reads are kept few and short, which matters once the cache is across a network:
+
+- **Overlapping reads of one key share one call**, across requests: a hundred concurrent `isAllowed` calls of one scope cost the reads of one. Nothing is kept once the read is over, so a request that starts after a policy changed reads the change.
+- **A request takes at most a few waves of reads**: the scopes of the principal chain, then role and resource policies together, then the derived roles they import. Role and resource policies are read only when the principal's own policies left something to decide.
+- **Every read has a deadline** (`cacheRetry.timeoutMs`, one second), and `cacheRetry.breaker` stops asking a backend that keeps failing. See [`cacheRetry`](/guide/configuration).
 
 ::: info
 Precedence is **per scope**: an in-memory policy wins at its own scope, but no longer shadows a *more specific* cached policy at a deeper scope. Hybrid deployments (static org-wide defaults in code + per-tenant overrides in the store) resolve the way scope specificity implies.

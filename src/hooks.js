@@ -1,5 +1,5 @@
 const { KerberosConfigError, KerberosHookError } = require('./errors.js');
-const { withTimeout } = require('./async.js');
+const { Deadline, withTimeout } = require('./async.js');
 
 /**
  * Lifecycle hooks — user callbacks configured up front via the `hooks` option
@@ -22,10 +22,11 @@ const { withTimeout } = require('./async.js');
  * re-validates it and evaluates the replacement. Every other return value is
  * ignored.
  *
- * `timeoutMs` (opt-in) bounds every hook invocation through `withTimeout`; a
+ * `timeoutMs` bounds every hook invocation (`0` waits without a limit); a
  * timed-out hook fails as `KerberosHookError` with `timedOut: true` and then
- * follows the same throwing/swallowing rule as any other hook failure. The
- * abandoned hook keeps running — the timeout only unblocks the request.
+ * follows the same throwing/swallowing rule as any other hook failure. Every
+ * hook gets `{ signal }` as its last argument, aborted by its own timeout, so
+ * it can stop the work the request no longer waits for.
  *
  * `now` + `onTiming(hookName, durationMs)` (both optional) report the wall
  * time of every invocation; the caller passes them only when telemetry is
@@ -104,10 +105,11 @@ function createHookRunner(hooks, { allowed = ENGINE_HOOKS, onSwallowed, timeoutM
   // duration is reported when a clock was provided.
   async function invoke(hook, name, args) {
     const startedAt = clock ? clock() : 0;
+    const deadline = new Deadline();
     try {
-      let pending = hook(...args);
+      let pending = hook(...args, deadline);
       if (timeoutMs && pending !== null && typeof pending === 'object' && typeof pending.then === 'function') {
-        pending = withTimeout(pending, timeoutMs, makeTimeoutError(name));
+        pending = withTimeout(pending, timeoutMs, makeTimeoutError(name), (error) => Deadline.expire(deadline, error));
       }
       return await pending;
     } finally {

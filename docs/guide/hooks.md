@@ -12,7 +12,7 @@ Both live on `Kerberos` and on the built-in [`RelationResolver`](/guide/relation
 ```javascript
 const kerberos = new Kerberos(policies, derivedRoles, {
   onError: 'deny',
-  hooksTimeoutMs: 500, // optional: a hanging hook fails instead of hanging authorization
+  hooksTimeoutMs: 500, // optional (default 5000): a hanging hook fails instead of hanging authorization
   hooks: {
     // Once per request, after the arguments validated. Throw to veto, return
     // a replacement to enrich.
@@ -143,7 +143,7 @@ Hooks never run for malformed arguments (`KerberosValidationError`), and the pai
 
 ### Timeouts
 
-Hooks run inside the request, so a hook that never settles hangs every authorization call behind it. `hooksTimeoutMs` (off by default, like `relationsTimeoutMs`) bounds every hook invocation: on expiry the hook fails as `KerberosHookError { hook, timedOut: true }` and then follows the error contract of that hook — a timed-out `beforeRequest` vetoes (following `onError`), a timed-out `afterResource` in a batch fails that resource, a timed-out `onError` is swallowed. The abandoned hook keeps running in the background; the timeout only unblocks the request. Synchronous hooks are never raced.
+Hooks run inside the request, so a hook that never settles would hang every authorization call behind it. `hooksTimeoutMs` (default `5000`; `0` waits without a limit) bounds every hook invocation: on expiry the hook fails as `KerberosHookError { hook, timedOut: true }` and then follows the error contract of that hook — a timed-out `beforeRequest` vetoes (following `onError`), a timed-out `afterResource` in a batch fails that resource, a timed-out `onError` is swallowed. Every hook receives `{ signal }` as its **last** argument, an `AbortSignal` of that one call: pass it on (`fetch(url, { signal })`), or the abandoned hook keeps running in the background. Synchronous hooks are never raced.
 
 ### Performance notes
 

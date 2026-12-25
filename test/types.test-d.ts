@@ -156,7 +156,8 @@ const hooks: KerberosHooks = {
     if (ctx.reqKind === 'IsAllowed') return { ...ctx.args, principal: { id: 'x', roles: ['USER'] } };
     return undefined;
   },
-  async afterRequest(ctx, summary) {
+  async afterRequest(ctx, summary, { signal }) {
+    expectType<AbortSignal>(signal);
     expectType<KerberosRequestSummary>(summary);
     expectType<boolean>(summary.success);
     expectType<true | undefined>(summary.failClosed);
@@ -180,7 +181,19 @@ const hookedEngine = new Kerberos([mutablePolicy], [mutableDerivedRoles], {
   hooks,
   hooksTimeoutMs: 500,
   maxListeners: 0,
+  onCorruptPolicy: 'last-valid',
+  cacheRetry: { timeoutMs: 200, breaker: { threshold: 3, resetMs: 1000 } },
+  relations: {
+    check: async (args, opts) => {
+      expectType<AbortSignal | undefined>(opts?.signal);
+      return false;
+    },
+  },
 });
+// @ts-expect-error — the modes are a closed set.
+new Kerberos([mutablePolicy], [mutableDerivedRoles], { onCorruptPolicy: 'ignore' });
+// @ts-expect-error — unknown breaker options are rejected.
+new Kerberos([mutablePolicy], [mutableDerivedRoles], { cacheRetry: { breaker: { limit: 3 } } });
 // @ts-expect-error — unknown hook names are rejected.
 new Kerberos([mutablePolicy], [mutableDerivedRoles], { hooks: { beforeAll() {} } });
 // @ts-expect-error — ctx is frozen: args is read-only.

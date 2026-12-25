@@ -2,6 +2,9 @@ import type {
   CacheLike,
   Conditions,
   ConditionsSchema,
+  KerberosAbortSignal,
+  KerberosCacheRetry,
+  KerberosHookCall,
   KerberosLogger,
   KerberosTelemetryOptions,
   PolicyCodec,
@@ -43,9 +46,14 @@ export type RelationRequestSummary = { success: boolean; durationMs: number; err
 export type RelationResolverHooks = {
   beforeRequest?: (
     ctx: RelationHookContext,
+    call: KerberosHookCall,
   ) => void | Record<string, unknown> | Promise<void | Record<string, unknown>>;
-  afterRequest?: (ctx: RelationHookContext, summary: RelationRequestSummary) => void | Promise<void>;
-  onError?: (error: unknown, ctx: RelationHookContext) => void | Promise<void>;
+  afterRequest?: (
+    ctx: RelationHookContext,
+    summary: RelationRequestSummary,
+    call: KerberosHookCall,
+  ) => void | Promise<void>;
+  onError?: (error: unknown, ctx: RelationHookContext, call: KerberosHookCall) => void | Promise<void>;
 };
 
 export type RelationRequestEventBase = { callId: string; kind: RelationRequestKind };
@@ -203,7 +211,7 @@ export type RelationResolverOptions = ValidationOptions & {
   /** Dynamic tuples: read-only fallback keyed `rel:<type>:<id>:<relation>`. */
   cache?: CacheLike;
   /** Retry/backoff/timeout policy (same shape as the engine's `cacheRetry`, minus `onExhausted` — relation reads never degrade to a miss, since "not found" would widen access in exclusion positions). */
-  cacheRetry?: { attempts?: number; delayMs?: number; jitter?: boolean; timeoutMs?: number } | null;
+  cacheRetry?: Omit<KerberosCacheRetry, 'onExhausted'> | null;
   /** Compiles `{ $expr }` caveat conditions (eval-free). */
   codec?: PolicyCodec;
   logger?: KerberosLogger | boolean;
@@ -243,12 +251,13 @@ export type RelationResolverOptions = ValidationOptions & {
   onTruncated?: 'throw' | 'ignore';
   /**
    * Caps the concurrent candidate-verification checks of `lookupResources`
-   * (the fan-out that scales with tuple volume). Unbounded by default.
+   * (the fan-out that scales with tuple volume). Default 64; `Infinity` lifts
+   * the limit.
    */
   maxConcurrency?: number;
   /** Lifecycle hooks around every public call (see {@link RelationResolverHooks}). */
   hooks?: RelationResolverHooks | null;
-  /** Bounds every awaited hook invocation (`KerberosHookError`, `timedOut: true`). Off by default. */
+  /** Bounds every awaited hook invocation (`KerberosHookError`, `timedOut: true`). Default 5000 ms; `0` waits without a limit. */
   hooksTimeoutMs?: number | null;
   /** Listener-leak warning threshold per event name (default 10; `0` disables). Never a limit. */
   maxListeners?: number | null;
@@ -266,6 +275,8 @@ export type RelationCallOptions = {
   memo?: Map<string, unknown> | null;
   /** Correlation id stamped on the call's telemetry span as `kerberos.call_id` — the engine passes its kerberosCallId through the relations seam automatically. */
   callId?: string | null;
+  /** Passed by the engine; this resolver does not need it, its reads are bounded by `cacheRetry`. */
+  signal?: KerberosAbortSignal;
 };
 
 export type RelationCheckArgs = {

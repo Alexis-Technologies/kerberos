@@ -35,7 +35,7 @@ const { readEngineOptions } = require('./engine-options.js');
 const { getOwn, setOwn } = require('./own-property.js');
 const { assertDerivedRoles } = require('./policy-checks.js');
 const { assertCheckResourcesArgs, assertIsAllowedArgs, assertPlanResourcesArgs } = require('./request-checks.js');
-const { createLimiter, settleAll, withTimeout } = require('./async.js');
+const { Deadline, createLimiter, settleAll, withTimeout } = require('./async.js');
 const { createSafeExprCodec } = require('./caching/codec.js');
 const { sanitizeResourceKind } = require('./matching.js');
 const { PlanKind, countLeaves, toDebugString, toFilter } = require('./planning/nodes.js');
@@ -55,7 +55,26 @@ const loadPlanner = () => (plannerModule ??= require('./planning/planner.js'));
 
 const EMPTY_ROWS = new Map();
 
-const duplicatePolicy = (message) => new KerberosPolicyError(message, { code: 'ALX_ERR_DUPLICATE_POLICY' });
+/** The options of one call to the `relations` resolver: `{ memo, callId, signal }`. */
+class RelationCall extends Deadline {
+  constructor(memo, callId) {
+    super();
+    this.memo = memo;
+    this.callId = callId;
+  }
+}
+
+const duplicateError = (message) => new KerberosPolicyError(message, { code: 'ALX_ERR_DUPLICATE_POLICY' });
+
+const duplicatePolicy = (kind, id, { version, scope }) =>
+  duplicateError(`Duplicate ${kind} policy "${id}.${version}.${Kerberos.normalizeScope(scope)}"`);
+
+/**
+ * Key of a policy in the in-memory maps and the per-request memo. Ids, versions
+ * and scopes may all contain dots, so the lengths keep `a.b` + `c` apart from
+ * `a` + `b.c`.
+ */
+const policyKey = (id, version, scope) => `${id.length}.${version.length}.${id}${version}${scope}`;
 
 // Correlation fields of every engine event payload (the `fieldsOf` of the
 // shared lifecycle emitters in src/lifecycle.js).
@@ -468,7 +487,7 @@ class Kerberos {
 
     this.#logger = createLoggerWriter(settings.logger);
     this.#telemetry = createTelemetryWriter(settings.telemetry);
-    this.#cache = createCacheReader(settings.cache, cacheRetry);
+    this.#cache = createCacheReader(settings.cache, cacheRetry, { now: getNow });
     if (!this.#cache.enabled) this.#assertImports();
     // Built after the telemetry writer so swallowed-sink failures count from
     // the very first request. The hook runner validates its option (TypeError
@@ -648,6 +667,7 @@ class Kerberos {
     const resourcePolicies = new Map();
     const principalPolicies = new Map();
     const rolePolicies = new Map();
+    const keyOf = (id, { version, scope }) => policyKey(id, version, Kerberos.normalizeScope(scope));
     for (const policy of policies) {
       const handledPolicy = Kerberos.parsePolicy(policy, {
         resourceSchema: this.#resourcePolicyValidator,
@@ -664,15 +684,15 @@ class Kerberos {
       // Duplicate keys throw: silently letting the last policy win could drop
       // a deny rule — a privilege-escalation hazard, not a convenience.
       if (handledPolicy instanceof PrincipalPolicy) {
-        const key = `${handledPolicy.principal}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-        if (principalPolicies.has(key)) throw duplicatePolicy(`Duplicate principal policy "${key}"`);
+        const key = keyOf(handledPolicy.principal, handledPolicy);
+        if (principalPolicies.has(key)) throw duplicatePolicy('principal', handledPolicy.principal, handledPolicy);
         principalPolicies.set(key, handledPolicy);
         continue;
       }
 
       if (handledPolicy instanceof RolePolicy) {
-        const key = `${handledPolicy.role}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-        if (rolePolicies.has(key)) throw duplicatePolicy(`Duplicate role policy "${key}"`);
+        const key = keyOf(handledPolicy.role, handledPolicy);
+        if (rolePolicies.has(key)) throw duplicatePolicy('role', handledPolicy.role, handledPolicy);
         rolePolicies.set(key, handledPolicy);
         continue;
       }
@@ -681,8 +701,8 @@ class Kerberos {
       // `a_b` are the same resource there (and a duplicate-definition compile
       // error), so they must not silently shadow each other here.
       const kind = sanitizeResourceKind(handledPolicy.kind);
-      const key = `${kind}.${handledPolicy.version}.${Kerberos.normalizeScope(handledPolicy.scope)}`;
-      if (resourcePolicies.has(key)) throw duplicatePolicy(`Duplicate resource policy "${key}"`);
+      const key = keyOf(kind, handledPolicy);
+      if (resourcePolicies.has(key)) throw duplicatePolicy('resource', kind, handledPolicy);
       resourcePolicies.set(key, handledPolicy);
     }
     return { resourcePolicies, principalPolicies, rolePolicies };
@@ -699,7 +719,7 @@ class Kerberos {
         typebox: this.#typebox,
       });
       if (derivedRolesMap.has(handledRole.name)) {
-        throw duplicatePolicy(`Duplicate derived roles definition "${handledRole.name}"`);
+        throw duplicateError(`Duplicate derived roles definition "${handledRole.name}"`);
       }
       derivedRolesMap.set(handledRole.name, handledRole);
     }
@@ -710,33 +730,19 @@ class Kerberos {
    * Resolves one derived-roles definition set by name: in-memory first, then
    * the cache fallback. Shared by runtime evaluation and query planning.
    */
-  async #resolveDerivedRolesSetByName(name, lookups, trace) {
-    const role = this.#derivedRoles.get(name);
-    if (role) {
-      trace?.push({ source: 'derivedRoles', name, matched: true });
-      return role;
-    }
-    // Same per-call singleflight memo as policy lookups ('derivedRoles:' can
-    // never collide with the 'principal'/'role'/'resource' source prefixes).
+  async #resolveDerivedRolesSetByName(name, lookups) {
+    const set = this.#derivedRoles.get(name);
+    if (set) return set;
+    // The same memo as policy lookups: 'derivedRoles:' cannot collide with the
+    // 'principal'/'role'/'resource' sources.
     const memoKey = `derivedRoles:${name}`;
     let promise = lookups?.get(memoKey);
     if (!promise) {
-      promise = this.#resolveFromCache(
-        `${this.#cacheKeyPrefix}derivedRoles:${name}`,
-        (shape) => new DerivedRoles(shape, this.#policyOptions()),
-      );
+      const build = (shape) => new DerivedRoles(shape, this.#policyOptions());
+      promise = this.#resolveFromCache(`${this.#cacheKeyPrefix}derivedRoles:${name}`, build);
       lookups?.set(memoKey, promise);
     }
-    const resolved = await promise;
-    // Imports were the one cache-backed resolution step invisible to
-    // meta.resolution: a vanished/corrupt derived-roles document silently
-    // stops rules from matching, so the outcome must be traceable.
-    trace?.push(
-      resolved
-        ? { source: 'derivedRoles', name, matched: true, origin: 'cache' }
-        : { source: 'derivedRoles', name, matched: false },
-    );
-    return resolved;
+    return promise;
   }
 
   // Returns the policy's active derived roles as a lazy view (name →
@@ -797,20 +803,23 @@ class Kerberos {
   }
 
   /**
-   * One call to the `relations` resolver. With `relationsTimeoutMs` set, a call
-   * that neither resolves nor rejects fails instead of hanging authorization.
+   * One call to the `relations` resolver. A call that does not answer within
+   * `relationsTimeoutMs` fails instead of hanging authorization, and its
+   * `signal` is aborted so the resolver can stop.
    * The resolver is user code: what it throws becomes the `cause` of a
    * `KerberosRelationsError`, whatever value it was.
    */
-  async #askRelations(op, args, options) {
+  async #askRelations(op, args, memo, callId) {
     const timeoutMs = this.#relationsTimeoutMs;
     const timedOut = () =>
       new KerberosRelationsError(`relations.${op} timed out after ${timeoutMs}ms`, {
         code: 'ALX_ERR_RELATION_TIMEOUT',
       });
+    const options = new RelationCall(memo, callId);
+    const expire = (error) => Deadline.expire(options, error);
     const ask = async () => this.#relations[op](args, options);
     try {
-      return await withTimeout(ask(), timeoutMs, timedOut);
+      return await withTimeout(ask(), timeoutMs, timedOut, expire);
     } catch (error) {
       if (isKerberosError(error)) throw error;
       const message = `relations.${op} failed: ${messageOf(error)}`;
@@ -847,7 +856,7 @@ class Kerberos {
     if (mode === 'list') {
       const args = { principal: req.P, resource: req.R, relations: relationNames };
       // callId joins resolver-side spans/diagnostics to this decision.
-      const listed = await this.#askRelations('list', args, { memo, callId: req.callId });
+      const listed = await this.#askRelations('list', args, memo, req.callId);
       granted = listed instanceof Set ? listed : new Set(listed ?? []);
     } else {
       // Parallel checks; allSettled so one rejection never leaves siblings
@@ -856,7 +865,7 @@ class Kerberos {
       const checks = [];
       for (const relation of relationNames) {
         const args = { principal: req.P, resource: req.R, relation };
-        checks.push(this.#askRelations('check', args, { memo, callId: req.callId }));
+        checks.push(this.#askRelations('check', args, memo, req.callId));
       }
       const answers = await settleAll(checks);
       granted = new Set();
@@ -1052,17 +1061,18 @@ class Kerberos {
    * walk no longer stops at the first hit.)
    */
   async #resolvePolicyChain(source, map, id, version, scope, Constructor, trace, lookups) {
+    if (!this.#cache.enabled) return this.#resolvePolicyChainFromMemory(source, map, id, version, scope, trace);
     if (!lookups) {
-      const { chain, entry } = await this.#resolvePolicyChainUncached(source, map, id, version, scope, Constructor);
+      const { chain, entry } = await this.#readPolicyChain(source, map, id, version, scope, Constructor);
       trace?.push(entry);
       return chain;
     }
 
     const normalizedScope = Kerberos.normalizeScope(scope);
-    const memoKey = `${source}:${id}:${version}:${normalizedScope}`;
+    const memoKey = `${source}:${policyKey(id, version, normalizedScope)}`;
     let promise = lookups.get(memoKey);
     if (!promise) {
-      promise = this.#resolvePolicyChainUncached(source, map, id, version, normalizedScope, Constructor);
+      promise = this.#readPolicyChain(source, map, id, version, normalizedScope, Constructor);
       lookups.set(memoKey, promise);
     }
     const { chain, entry } = await promise;
@@ -1070,32 +1080,25 @@ class Kerberos {
     return chain;
   }
 
-  async #resolvePolicyChainUncached(source, map, id, version, scope, Constructor) {
-    const scopeSearchChain = this.#getScopeChain(scope);
-    if (!this.#cache.enabled && !this.#policyIds[source].has(id)) {
-      return { chain: [], entry: { source, id, version, scopesSearched: scopeSearchChain, matchedScope: null } };
+  // Every scope of the chain is needed whatever the others hold, so all of
+  // them are read in one wave.
+  async #readPolicyChain(source, map, id, version, scope, Constructor) {
+    const scopesSearched = this.#getScopeChain(scope);
+    const build = (shape) => new Constructor(shape, this.#policyOptions());
+    const reads = [];
+    for (const searchScope of scopesSearched) {
+      const policy = map.get(policyKey(id, version, searchScope));
+      const key = `${this.#cacheKeyPrefix}${source}:${id}:${version}:${searchScope}`;
+      reads.push(policy ?? this.#resolveFromCache(key, build));
     }
+    const policies = await settleAll(reads);
+
     const chain = [];
-    let firstOrigin = null;
-
-    for (const searchScope of scopeSearchChain) {
-      let policy = map.get(`${id}.${version}.${searchScope}`) ?? null;
-      let origin = 'memory';
-      if (!policy && this.#cache.enabled) {
-        policy = await this.#resolveFromCache(
-          `${this.#cacheKeyPrefix}${source}:${id}:${version}:${searchScope}`,
-          (shape) => new Constructor(shape, this.#policyOptions()),
-        );
-        origin = 'cache';
-      }
-      if (policy) {
-        chain.push({ policy, scope: searchScope });
-        firstOrigin ??= origin;
-      }
+    for (let i = 0; i < policies.length; i++) {
+      if (policies[i]) chain.push({ policy: policies[i], scope: scopesSearched[i] });
     }
-
-    const entry = { source, id, version, scopesSearched: scopeSearchChain, matchedScope: chain[0]?.scope ?? null };
-    if (firstOrigin === 'cache') entry.origin = 'cache';
+    const entry = { source, id, version, scopesSearched, matchedScope: chain[0]?.scope ?? null };
+    if (chain.length > 0 && !map.has(policyKey(id, version, chain[0].scope))) entry.origin = 'cache';
     return { chain, entry };
   }
 
@@ -1219,8 +1222,14 @@ class Kerberos {
    * inherited) and the role-policy rows found at that scope.
    */
   async #getDecisionScopes(req, trace, relationsMemo, lookups, otel, precomputedResourceChain = null) {
-    const { rowsByScope } = await this.#getRoleRows(req, trace, lookups);
-    const resourceChain = precomputedResourceChain ?? (await this.#getResourcePolicyChain(req, trace, lookups));
+    // One wave of reads. It starts only after the principal chain left something
+    // to decide, so a cache error here cannot fail a request already decided.
+    const resourceTrace = trace ? [] : null;
+    const [{ rowsByScope }, resourceChain] = await settleAll([
+      this.#getRoleRows(req, trace, lookups),
+      precomputedResourceChain ?? this.#getResourcePolicyChain(req, resourceTrace, lookups),
+    ]);
+    if (trace) for (const entry of resourceTrace) trace.push(entry);
 
     const chainByScope = new Map();
     for (const entry of resourceChain) chainByScope.set(entry.scope, entry);
@@ -1251,10 +1260,21 @@ class Kerberos {
   }
 
   async #resolveDerivedRolesSets(policy, actions, lookups, trace) {
+    const reads = [];
+    for (const name of policy.importDerivedRoles) reads.push(this.#resolveDerivedRolesSetByName(name, lookups));
+    const resolved = await settleAll(reads);
     const sets = [];
-    for (const name of policy.importDerivedRoles) {
-      const set = await this.#resolveDerivedRolesSetByName(name, lookups, trace);
-      if (set) sets.push(set);
+    for (let i = 0; i < resolved.length; i++) {
+      const name = policy.importDerivedRoles[i];
+      const set = resolved[i];
+      // An import is traced too: without it, a document that vanished would
+      // stop rules from matching with nothing to see in `meta.resolution`.
+      const entry = { source: 'derivedRoles', name, matched: Boolean(set) };
+      if (set) {
+        sets.push(set);
+        if (!this.#derivedRoles.has(name)) entry.origin = 'cache';
+      }
+      trace?.push(entry);
     }
     // Checked at construction already when nothing can come from a cache.
     if (this.#cache.enabled) assertDerivedRoles(policy, policy.referencedDerivedRoles(actions), sets);
@@ -1493,7 +1513,7 @@ class Kerberos {
       return chain;
     }
     for (const searchScope of scopeSearchChain) {
-      const policy = map.get(`${id}.${version}.${searchScope}`);
+      const policy = map.get(policyKey(id, version, searchScope));
       if (policy) chain.push({ policy, scope: searchScope });
     }
     trace?.push({ source, id, version, scopesSearched: scopeSearchChain, matchedScope: chain[0]?.scope ?? null });
@@ -2094,7 +2114,7 @@ class Kerberos {
             }
           }
         } else {
-          const limit = Number.isFinite(this.#maxConcurrency) ? createLimiter(this.#maxConcurrency) : null;
+          const limit = reqs.length > this.#maxConcurrency ? createLimiter(this.#maxConcurrency) : null;
           // Per-resource hooks over a sync configuration: the async wrapper
           // turns a sync throw into a rejection, keeping the settled shape.
           const evaluate = syncDriver

@@ -495,11 +495,14 @@ describe('Resilience', () => {
           return peak;
         },
         cache: {
-          async get() {
-            inFlight += 1;
+          // A resource reads its policy once, so those reads count the
+          // resources that evaluate at the same time.
+          async get(key) {
+            const counts = key.startsWith('resource:');
+            if (counts) inFlight += 1;
             peak = Math.max(peak, inFlight);
             await new Promise((resolve) => setTimeout(resolve, 5));
-            inFlight -= 1;
+            if (counts) inFlight -= 1;
             return undefined;
           },
         },

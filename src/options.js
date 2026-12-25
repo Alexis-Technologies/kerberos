@@ -6,6 +6,11 @@
 
 const { KerberosConfigError } = require('./errors.js');
 
+// Every wait of a request has a limit (0 lifts it), and so has a fan-out
+// (Infinity lifts it).
+const DEFAULT_HOOKS_TIMEOUT_MS = 5000;
+const DEFAULT_MAX_CONCURRENCY = 64;
+
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const isAbsent = (value) => value === undefined || value === null;
@@ -42,6 +47,13 @@ const readLimit = (options, name, fallback) => {
   return value;
 };
 
+const readBoolean = (options, name, fallback) => {
+  const value = options[name];
+  if (isAbsent(value)) return fallback;
+  if (typeof value !== 'boolean') throw new KerberosConfigError(`Invalid ${name} option — expected true or false`);
+  return value;
+};
+
 const readChoice = (options, name, choices) => {
   const value = options[name];
   if (isAbsent(value)) return choices[0];
@@ -69,7 +81,7 @@ const readFunction = (options, name) => {
   return value;
 };
 
-const CACHE_RETRY_OPTIONS = ['attempts', 'delayMs', 'jitter', 'timeoutMs'];
+const CACHE_RETRY_OPTIONS = ['attempts', 'delayMs', 'jitter', 'timeoutMs', 'breaker'];
 
 /** `extra` names the keys that only one of the two readers of `cacheRetry` knows. */
 const readCacheRetry = (options, extra = []) => {
@@ -86,9 +98,12 @@ const assertBackends = ({ z, ajv, typebox }) => {
 };
 
 module.exports = {
+  DEFAULT_HOOKS_TIMEOUT_MS,
+  DEFAULT_MAX_CONCURRENCY,
   assertBackends,
   isAbsent,
   isRecord,
+  readBoolean,
   readCacheRetry,
   readChoice,
   readDuration,

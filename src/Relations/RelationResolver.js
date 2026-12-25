@@ -28,7 +28,10 @@ const {
 const { KerberosCodecError, KerberosConfigError, KerberosHookError, KerberosRelationsError } = require('../errors.js');
 const { messageOf, toValidationError } = require('../error-tools.js');
 const {
+  DEFAULT_HOOKS_TIMEOUT_MS,
+  DEFAULT_MAX_CONCURRENCY,
   assertBackends,
+  readBoolean,
   readCacheRetry,
   readChoice,
   readDuration,
@@ -322,11 +325,8 @@ class RelationResolver {
   constructor(options = {}) {
     readRecord(options, RESOLVER_OPTIONS, 'resolver options');
     assertBackends(options);
-    const { schema, tuples, codec, subjectType = 'user', reverseIndex = false, hooks, z, ajv, typebox } = options;
-    if (typeof reverseIndex !== 'boolean') {
-      throw new KerberosConfigError('Invalid reverseIndex option — expected true or false');
-    }
-    this.#hooksTimeoutMs = readDuration(options, 'hooksTimeoutMs', 0);
+    const { schema, tuples, codec, subjectType = 'user', hooks, z, ajv, typebox } = options;
+    this.#hooksTimeoutMs = readDuration(options, 'hooksTimeoutMs', DEFAULT_HOOKS_TIMEOUT_MS);
 
     this.#schema = schema instanceof RelationSchema ? schema : new RelationSchema(schema, { z, ajv, typebox, codec });
     for (const type of this.#schema.definitions.keys()) this.#validKinds.add(type);
@@ -339,9 +339,9 @@ class RelationResolver {
       onTruncated: readChoice(options, 'onTruncated', ['throw', 'ignore']),
       // Bounds the candidate-verification fan-out of lookupResources (the one
       // wave that scales with tuple volume, not schema size).
-      maxConcurrency: readLimit(options, 'maxConcurrency', Infinity),
+      maxConcurrency: readLimit(options, 'maxConcurrency', DEFAULT_MAX_CONCURRENCY),
     };
-    this.#reader = createCacheReader(options.cache, readCacheRetry(options));
+    this.#reader = createCacheReader(options.cache, readCacheRetry(options), { now: getNow });
     this.#log = createLoggerWriter(options.logger);
     this.#telemetry = createTelemetryWriter(options.telemetry);
     // The runner validates the option (TypeError on unknown/non-function
@@ -369,7 +369,7 @@ class RelationResolver {
     this.#subjectType = subjectType;
     this.#mapPrincipal = readFunction(options, 'mapPrincipal');
     this.#mapResource = readFunction(options, 'mapResource');
-    this.#reverseIndex = reverseIndex;
+    this.#reverseIndex = readBoolean(options, 'reverseIndex', false);
 
     this.#checkArgsValidator = resolveValidationAdapter({
       z,
@@ -1690,9 +1690,10 @@ class RelationResolver {
     let ids = candidates;
     if (analysis.needsCheck || closure.caveated) {
       // Candidate verification is the wave that scales with tuple volume (one
-      // check chain per candidate) — the opt-in maxConcurrency limiter applies
-      // here so a 100k-candidate lookup cannot launch 100k chains at once.
-      const limit = Number.isFinite(this.#limits.maxConcurrency) ? createLimiter(this.#limits.maxConcurrency) : null;
+      // check chain per candidate): `maxConcurrency` keeps a 100k-candidate
+      // lookup from launching 100k chains at once.
+      const { maxConcurrency } = this.#limits;
+      const limit = candidates.size > maxConcurrency ? createLimiter(maxConcurrency) : null;
       // The verification chains run concurrently on this session: let them
       // share unfinished subproblems.
       session.sharesWork = true;

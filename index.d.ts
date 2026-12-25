@@ -806,7 +806,7 @@ export type KerberosValidationErrorCode =
   | 'ALX_ERR_PLAN_NOT_TRANSLATABLE'
   | 'ALX_ERR_INVALID_OPTION';
 
-export type KerberosCacheErrorCode = 'ALX_ERR_CACHE_READ' | 'ALX_ERR_CACHE_TIMEOUT';
+export type KerberosCacheErrorCode = 'ALX_ERR_CACHE_READ' | 'ALX_ERR_CACHE_TIMEOUT' | 'ALX_ERR_UNAVAILABLE';
 
 export type KerberosCodecErrorCode = 'ALX_ERR_CORRUPT_DOCUMENT';
 
@@ -1015,6 +1015,14 @@ export type KerberosResourceHookResult = {
   errorName?: string;
 };
 
+/** The global `AbortSignal` where the project's `lib` or `@types/node` declares one. */
+export type KerberosAbortSignal = typeof globalThis extends { AbortSignal: { prototype: infer Signal } }
+  ? Signal
+  : { readonly aborted: boolean; readonly reason: unknown };
+
+/** The last argument of every hook; `signal` is aborted when this call exceeds `hooksTimeoutMs`. */
+export type KerberosHookCall = { readonly signal: KerberosAbortSignal };
+
 /**
  * Lifecycle hooks — configured up front, AWAITED inside the request flow
  * (sync or async functions). A hook vetoes by throwing: `beforeRequest`,
@@ -1041,19 +1049,25 @@ export type KerberosHooks<S extends KerberosSchema = AnySchema> = {
    */
   beforeRequest?: (
     ctx: KerberosHookContext<S>,
+    call: KerberosHookCall,
   ) => void | KerberosRequestArgs<S> | Promise<void | KerberosRequestArgs<S>>;
   /** Once per request, on success, failure AND the `onError: 'deny'` fallback path. */
-  afterRequest?: (ctx: KerberosHookContext<S>, summary: KerberosRequestSummary) => void | Promise<void>;
+  afterRequest?: (ctx: KerberosHookContext<S>, summary: KerberosRequestSummary, call: KerberosHookCall) => void | Promise<void>;
   /** Before each resource evaluation (`isAllowed`, `checkResources`; not `planResources`). Forces the async evaluation driver. */
-  beforeResource?: (ctx: KerberosHookContext<S>, info: KerberosResourceHookInfo<S>) => void | Promise<void>;
+  beforeResource?: (
+    ctx: KerberosHookContext<S>,
+    info: KerberosResourceHookInfo<S>,
+    call: KerberosHookCall,
+  ) => void | Promise<void>;
   /** After each resource evaluation — successful (throwing vetoes) or failed (`result.reason`; a throw is swallowed). */
   afterResource?: (
     ctx: KerberosHookContext<S>,
     info: KerberosResourceHookInfo<S>,
     result: KerberosResourceHookResult,
+    call: KerberosHookCall,
   ) => void | Promise<void>;
   /** When the request fails — receives the error before `afterRequest`. Always swallowed. */
-  onError?: (error: unknown, ctx: KerberosHookContext<S>) => void | Promise<void>;
+  onError?: (error: unknown, ctx: KerberosHookContext<S>, call: KerberosHookCall) => void | Promise<void>;
 };
 
 /** Identity-only projections carried by event payloads (never the attribute bags). */
@@ -1200,11 +1214,11 @@ export function deserializePolicy(json: unknown, codec: PolicyCodec): unknown;
 export type KerberosRelationsResolver<S extends KerberosSchema = AnySchema> = {
   check(
     args: { principal: RequestPrincipal<S>; resource: RequestResource<S>; relation: string },
-    opts?: { memo?: Map<string, unknown> | null; callId?: string | null },
+    opts?: { memo?: Map<string, unknown> | null; callId?: string | null; signal?: KerberosAbortSignal },
   ): boolean | Promise<boolean>;
   list?(
     args: { principal: RequestPrincipal<S>; resource: RequestResource<S>; relations: string[] },
-    opts?: { memo?: Map<string, unknown> | null; callId?: string | null },
+    opts?: { memo?: Map<string, unknown> | null; callId?: string | null; signal?: KerberosAbortSignal },
   ): Set<string> | string[] | Promise<Set<string> | string[]>;
 };
 
@@ -1215,8 +1229,14 @@ export type KerberosCacheRetry = {
   delayMs?: number;
   /** Full-jitter randomization of the backoff delay (default true). */
   jitter?: boolean;
-  /** Optional bound on each read attempt; a hung `get` counts as a failed attempt. Off by default. */
+  /** Bound on each read attempt; a hung `get` counts as a failed attempt. Default 1000 ms; `0` waits without a limit. */
   timeoutMs?: number;
+  /**
+   * Circuit breaker, off by default. After `threshold` failed reads in a row
+   * (default 5) reads fail at once with `ALX_ERR_UNAVAILABLE` for `resetMs`
+   * (default 30000), then one trial read decides. `true` takes the defaults.
+   */
+  breaker?: boolean | { threshold?: number; resetMs?: number } | null;
   /**
    * What to do after the retry budget is exhausted: `'throw'` (default)
    * surfaces `KerberosCacheError` per the `onError` semantics; `'miss'` counts
@@ -1232,7 +1252,7 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   logger?: KerberosLogger | boolean;
   telemetry?: KerberosTelemetryOptions;
   cache?: CacheLike;
-  /** Retry/backoff/timeout policy for cache.get failures. Default { attempts: 3, delayMs: 25, jitter: true }. */
+  /** Retry/backoff/timeout policy for cache.get failures. Default { attempts: 3, delayMs: 25, jitter: true, timeoutMs: 1000 }. */
   cacheRetry?: KerberosCacheRetry | null;
   /** Prefix prepended to every cache key (policies + derived roles) for per-tenant/per-environment namespacing on shared stores. */
   cacheKeyPrefix?: string;
@@ -1247,7 +1267,11 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   codec?: PolicyCodec;
   /** ReBAC resolver used for relation-backed derived roles. */
   relations?: KerberosRelationsResolver<S> | null;
-  /** Optional bound on each `relations.check`/`relations.list` call; a hung resolver fails as `KerberosRelationsError` instead of hanging authorization. Off by default. */
+  /**
+   * Bound on each `relations.check`/`relations.list` call; a hung resolver
+   * fails as `KerberosRelationsError` instead of hanging authorization, and the
+   * `signal` of the call is aborted. Default 5000 ms; `0` waits without a limit.
+   */
   relationsTimeoutMs?: number;
   /**
    * Engine-level audit enrichment. `{ includeMeta: true }` runs decision
@@ -1259,8 +1283,8 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   audit?: { includeMeta?: boolean } | null;
   /**
    * Caps how many resources of a `checkResources` batch evaluate
-   * concurrently (each chain issues its own cache reads). Unbounded by
-   * default — the historical behavior.
+   * concurrently (each chain issues its own cache reads). Default 64;
+   * `Infinity` lifts the limit.
    */
   maxConcurrency?: number;
   /**
@@ -1290,8 +1314,8 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   /**
    * Bounds every awaited hook invocation; a hook that neither resolves nor
    * rejects fails as `KerberosHookError` (`timedOut: true`, following the
-   * hook's throwing/swallowing rule) instead of hanging authorization. Off by
-   * default (`0`), like `relationsTimeoutMs`.
+   * hook's throwing/swallowing rule) instead of hanging authorization.
+   * Default 5000 ms; `0` waits without a limit.
    */
   hooksTimeoutMs?: number | null;
   /**

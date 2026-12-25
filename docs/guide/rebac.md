@@ -78,4 +78,4 @@ sequenceDiagram
     K->>K: granted names → derived-role view
 ```
 
-Several definitions pointing at the same relation cost one call. With `relationsTimeoutMs` set, a resolver call that never settles fails as `KerberosRelationsError` instead of hanging the request. The `memo` is one `Map` per public call, shared by every resource of a `checkResources` batch, so a resolver that honours it (the built-in one does) evaluates each subproblem once per batch.
+Several definitions pointing at the same relation cost one call. A resolver call that does not answer within `relationsTimeoutMs` (default `5000`) fails as `KerberosRelationsError` instead of hanging the request, and the `signal` among its options is aborted so a custom resolver can cancel its query. The `memo` is one `Map` per public call, shared by every resource of a `checkResources` batch, so a resolver that honours it (the built-in one does) evaluates each subproblem once per batch.

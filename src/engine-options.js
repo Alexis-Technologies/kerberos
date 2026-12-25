@@ -2,6 +2,8 @@
 
 const { KerberosConfigError } = require('./errors.js');
 const {
+  DEFAULT_HOOKS_TIMEOUT_MS,
+  DEFAULT_MAX_CONCURRENCY,
   assertBackends,
   isAbsent,
   isRecord,
@@ -36,6 +38,8 @@ const ENGINE_OPTIONS = [
   'hooksTimeoutMs',
   'maxListeners',
 ];
+
+const DEFAULT_RELATIONS_TIMEOUT_MS = 5000;
 
 const CODEC_OPTIONS = ['jsep', 'relational', 'maxCachedExprs', 'maxExprLength', 'maxDepth', 'maxBuiltStringLength'];
 
@@ -81,14 +85,14 @@ const readEngineOptions = (input) => {
     codec: readCodec(options),
     getCallId: readFunction(options, 'getCallId'),
     hooks: options.hooks,
-    hooksTimeoutMs: readDuration(options, 'hooksTimeoutMs', 0),
+    hooksTimeoutMs: readDuration(options, 'hooksTimeoutMs', DEFAULT_HOOKS_TIMEOUT_MS),
     logger: options.logger,
-    maxConcurrency: readLimit(options, 'maxConcurrency', Infinity),
+    maxConcurrency: readLimit(options, 'maxConcurrency', DEFAULT_MAX_CONCURRENCY),
     maxListeners: readMaxListeners(options),
     onCorruptPolicy: readChoice(options, 'onCorruptPolicy', ['throw', 'last-valid', 'miss']),
     onError: readChoice(options, 'onError', ['throw', 'deny']),
     relations: readRelations(options),
-    relationsTimeoutMs: readDuration(options, 'relationsTimeoutMs', 0),
+    relationsTimeoutMs: readDuration(options, 'relationsTimeoutMs', DEFAULT_RELATIONS_TIMEOUT_MS),
     schemas: options.schemas ?? null,
     telemetry: options.telemetry,
     typebox: options.typebox ?? null,
