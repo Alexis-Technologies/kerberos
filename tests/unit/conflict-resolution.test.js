@@ -192,13 +192,9 @@ describe('resource policy conflict resolution', () => {
   });
 
   describe('a principal with no roles', () => {
-    it('should be still reached by wildcard rules', async () => {
-      // Rejected by every validation backend, but the engine runs without one
-      // by default — a `*` rule must not silently stop applying.
+    it('should be refused, as every request without a role is', async () => {
       const allow = [{ actions: ['close'], effect: Effect.Allow, roles: ['*'] }];
-      assert.equal(await decide(engine(allow), []), Effect.Allow);
-      const denied = [...allow, { actions: ['close'], effect: Effect.Deny, roles: ['*'] }];
-      assert.equal(await decide(engine(denied), []), Effect.Deny);
+      await assert.rejects(decide(engine(allow), []), { code: 'ALX_ERR_VALIDATION' });
     });
   });
 

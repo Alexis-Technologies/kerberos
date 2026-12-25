@@ -3,7 +3,7 @@ const { cloneShapeTree, deepFreeze } = require('../freeze.js');
 const { compileKindMatcher, compileMatcher, sanitizeResourceKind } = require('../matching.js');
 const { createKeyedSelector } = require('../rule-index.js');
 
-const { Effect } = require('../schemas/index.js');
+const { Effect } = require('../tokens.js');
 const { setOwn } = require('../own-property.js');
 const { assertRolePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policy-parsers.js');

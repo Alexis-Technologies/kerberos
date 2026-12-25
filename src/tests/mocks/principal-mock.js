@@ -1,3 +1,4 @@
+const { assertPrincipalMock } = require('./mock-checks.js');
 const { PrincipalMockZodSchemas } = require('./schemas/index.js');
 const { parsePrincipalMockShape } = require('./validation/index.js');
 
@@ -14,6 +15,7 @@ class PrincipalMock {
 
   constructor(shape, options = {}) {
     this.#shape = PrincipalMock.parseShape(shape, options);
+    assertPrincipalMock(this.#shape);
   }
 
   get id() {

@@ -19,7 +19,7 @@ const {
 // package.json.
 const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
 const { resolveValidationAdapter } = require('../validation/index.js');
-const { argumentError, createReaders, readName, readNames } = require('./call-arguments.js');
+const { argumentError, assertArguments, createReaders, readName, readNames } = require('./call-arguments.js');
 const { CheckEngine } = require('./check-engine.js');
 const { subjectToString } = require('./entries.js');
 const { InFlightCheck } = require('./in-flight-check.js');
@@ -251,7 +251,6 @@ class RelationResolver {
     const { reqKind } = METHODS[method];
     const callId = opts?.callId ?? null;
     return this.#observer.observe(reqKind, method, callId, async (otel, run) => {
-      if (typeof args !== 'object' || args === null) throw argumentError(`${method} requires an arguments object`);
       const accepted = await this.#enrich(run, method, this.#accept(method, args));
       const session = this.#sessions.open(accepted, opts?.memo, run === null ? callId : run.callId);
       return answer(accepted, session, otel, run);
@@ -259,6 +258,7 @@ class RelationResolver {
   }
 
   #accept(method, args) {
+    assertArguments(args, method);
     const validator = this.#validators[method];
     if (!validator) return args;
     try {

@@ -145,7 +145,7 @@ _Enforcement: corpus (`suites/conderr_test.yaml`, recorded via `cerbosActions`; 
 
 ### Conditions that are not boolean — Cerbos skips the rule, Kerberos refuses
 
-CEL has no truthiness: a condition whose value is `"abc"` or `1` compiles, and at runtime Cerbos treats it as not satisfied. Up to 4.3 Kerberos read the same value as true, so an ALLOW gated on a wrongly-typed attribute allowed. Since 4.4 a truthy `{ $expr }` value that is not `true` raises `KerberosExprError`, like a wrongly-typed comparison. A falsy value (`undefined`, `null`, `0`, `''`) means "not satisfied" in both engines. Verified on 0.55.0:
+CEL has no truthiness: a condition whose value is `"abc"` or `1` compiles, and at runtime Cerbos treats it as not satisfied. Up to 4.3 Kerberos read the same value as true, so an ALLOW gated on a wrongly-typed attribute allowed. Since 5.0 a truthy `{ $expr }` value that is not `true` raises `KerberosExprError`, like a wrongly-typed comparison. A falsy value (`undefined`, `null`, `0`, `''`) means "not satisfied" in both engines. Verified on 0.55.0:
 
 | rule gated on a bare `R.attr.flag` | value       | Cerbos         | Kerberos      |
 | ---------------------------------- | ----------- | -------------- | ------------- |
@@ -204,13 +204,15 @@ Kerberos up to 4.2 evaluated every policy of the chain before walking it. That e
 
 _Enforcement: corpus (`suites/lazy_eval_test.yaml`, decisions — the runner does not compare outputs), plus `tests/unit/lazy-scopes.test.js` (outputs and errors, both drivers)._
 
-### Policies both engines refuse — aligned in 4.4
+### Policies both engines refuse — aligned in 5.0
 
 Up to 4.3 Kerberos accepted policies Cerbos does not load: a rule with neither `roles` nor `derivedRoles`, an unknown derived-roles import, a derived role nobody defines, a derived role defined twice (in one set, or in two sets one policy imports). A DENY rule with such a mistake was skipped, which allowed the action. Each is now refused with a code. The importer refuses what one document shows (the rule and the definition repeated in one set); the engine refuses all of them when it is constructed, or on the request when the documents come from a cache.
 
+Since 5.0 the engine checks the whole shape of a policy itself, and the same holds for a misspelled condition operator next to a correct one, an output without a branch, a derived-roles document without definitions and an attribute schema without `ref`. Where one could read a shape more strictly than Cerbos, Cerbos decides: a rule may name both `roles` and `derivedRoles`, and a policy may have no rules (`suites/shapes_test.yaml`).
+
 _Enforcement: `conformance/invalid/`, one mistake per directory; with `CERBOS_IMAGE` set, `cerbos compile` must fail on each too._
 
-### Role policies that inherit from each other — aligned in 4.4
+### Role policies that inherit from each other — aligned in 5.0
 
 Cerbos loads role policies whose `parentRoles` form a cycle and applies all of them. Kerberos used to throw on every request that reached one.
 

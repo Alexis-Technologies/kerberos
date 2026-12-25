@@ -238,7 +238,7 @@ describe('cache circuit', () => {
       telemetry: { meter },
     });
     kerberos.on('cache:breaker', ({ state }) => states.push(state));
-    const readOnce = () => kerberos.isAllowed({ ...request, principal: { id: 'sally', roles: [] } });
+    const readOnce = () => kerberos.isAllowed(request);
     await readOnce();
     isDown = false;
     await readOnce();

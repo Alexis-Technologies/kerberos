@@ -2,6 +2,7 @@ const { parseConditionsShape } = require('./validation/index.js');
 const { EXPR_META, assertBooleanResult } = require('../caching/expr-value.js');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
+const { assertConditionShape } = require('../shape-checks.js');
 
 const ignore = () => {};
 
@@ -36,6 +37,24 @@ const evaluate = (condition, req) => {
   return answer === true || answer === false ? answer : toBoolean(condition, answer);
 };
 
+const isAnyFulfilled = (conditions, list, req) => {
+  for (const condition of list) if (conditions.isFulfilled(req, condition)) return true;
+  return false;
+};
+
+const areAllFulfilled = (conditions, list, req) => {
+  for (const condition of list) if (!conditions.isFulfilled(req, condition)) return false;
+  return true;
+};
+
+// No prototype: `constructor` must not read as an operator.
+const OPERATORS = {
+  __proto__: null,
+  any: isAnyFulfilled,
+  all: areAllFulfilled,
+  none: (conditions, list, req) => !isAnyFulfilled(conditions, list, req),
+};
+
 /**
  * Evaluates condition trees used in policies, derived roles and outputs.
  */
@@ -45,66 +64,34 @@ class Conditions {
     return parseConditionsShape(shape, options);
   }
 
-  #strategies = {
-    any: (conds, req) => {
-      if (!Array.isArray(conds) || !conds.length) return false;
-      for (const cond of conds) if (this.isFulfilled(req, cond)) return true;
-      return false;
-    },
-    all: (conds, req) => {
-      if (!Array.isArray(conds) || !conds.length) return false;
-      for (const cond of conds) if (!this.isFulfilled(req, cond)) return false;
-      return true;
-    },
-    none: (conds, req) => {
-      if (!Array.isArray(conds) || !conds.length) return false;
-      for (const cond of conds) if (this.isFulfilled(req, cond)) return false;
-      return true;
-    },
-  };
-
   #shape = null;
 
   constructor(shape, options = {}) {
     this.#shape = Conditions.parseShape(shape, options);
+    assertConditionShape(this.#shape, 'condition');
   }
 
   get shape() {
     return this.#shape;
   }
 
-  /** Evaluates the current condition or a nested condition against the request. */
-  isFulfilled(req, condition = undefined) {
-    const cond = condition === undefined ? this.#shape.match : condition;
-    if (typeof cond === 'function') return evaluate(cond, req);
-    // Fail closed on invalid nested leaves (e.g. `{ all: [false] }` without a
-    // validator). Using `||` here would treat falsy nested values as "missing"
-    // and recurse back to the root match, causing stack overflow.
-    if (typeof cond !== 'object' || cond === null) return false;
-
-    const strategyKeys = Object.keys(cond);
-    // Fail closed when no strategy is present (e.g. `{ match: {} }` without a
-    // validation backend). An empty results set would otherwise vacuously
-    // evaluate to `true` and turn a broken conditional rule into an unconditional match.
-    if (!strategyKeys.length) return false;
-
-    const results = new Set();
-    for (const strategyKey of strategyKeys) {
-      // Own-property lookup only. An inherited key such as `constructor`,
-      // `toString` or `valueOf` would otherwise resolve to an inherited
-      // Object.prototype function (truthy), bypass the `!strategy` skip below,
-      // and — since that function never returns `false` — make a broken
-      // conditional rule evaluate as an unconditional match (fail-open).
-      if (!Object.prototype.hasOwnProperty.call(this.#strategies, strategyKey)) continue;
-      const strategy = this.#strategies[strategyKey];
-      // Forward-compat: ignore unknown keys (schemas allow additional properties).
-      if (!strategy) continue;
-      const result = strategy(cond[strategyKey], req);
-      results.add(result);
+  /**
+   * Evaluates the condition, or one nested in it, against the request. The
+   * constructor has checked the tree, so what is not a condition here came from
+   * the caller and does not hold.
+   */
+  isFulfilled(req, condition = this.#shape.match) {
+    if (typeof condition === 'function') return evaluate(condition, req);
+    if (typeof condition !== 'object' || condition === null) return false;
+    const operators = Object.keys(condition);
+    let isFulfilled = operators.length > 0;
+    for (const operator of operators) {
+      const holds = OPERATORS[operator];
+      const list = condition[operator];
+      const isKnown = holds !== undefined && Array.isArray(list) && list.length > 0;
+      if (!isKnown || !holds(this, list, req)) isFulfilled = false;
     }
-    // Only unknown/extra keys were present (e.g. `{ description: '...' }`).
-    if (!results.size) return false;
-    return !results.has(false);
+    return isFulfilled;
   }
 }
 

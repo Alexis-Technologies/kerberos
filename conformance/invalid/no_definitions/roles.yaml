@@ -1,0 +1,4 @@
+apiVersion: 'api.cerbos.dev/v1'
+derivedRoles:
+  name: common
+  definitions: []

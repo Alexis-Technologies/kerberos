@@ -21,7 +21,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { ALL_ACTIONS } = require('./schemas/index.js');
+const { ALL_ACTIONS } = require('./tokens.js');
 
 // Cerbos sanitizes resource KIND names before they reach the rule table:
 // `namer.SanitizedResource` (internal/namer/namer.go) replaces every run of

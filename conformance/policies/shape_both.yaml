@@ -1,0 +1,14 @@
+---
+# A rule may name both roles and derived roles; it reaches a principal through
+# either of them.
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: shape_both
+  importDerivedRoles: ['document_roles']
+  rules:
+    - name: admins-and-owners-may-edit
+      actions: ['edit']
+      effect: EFFECT_ALLOW
+      roles: ['ADMIN']
+      derivedRoles: ['OWNER']

@@ -1,3 +1,4 @@
+const { assertMocks } = require('./mock-checks.js');
 const { PrincipalMock } = require('./principal-mock.js');
 const { PrincipalsMockZodSchemas } = require('./schemas/index.js');
 const { parsePrincipalsMockShape } = require('./validation/index.js');
@@ -15,6 +16,7 @@ class PrincipalsMock {
 
   constructor(principals, options = {}) {
     const parsedPrincipals = PrincipalsMock.parseShape(principals, options);
+    assertMocks(parsedPrincipals, PrincipalMock, 'principals');
     if (Array.isArray(parsedPrincipals)) {
       for (const principal of parsedPrincipals) this.#principals.set(principal.name, principal);
     } else {

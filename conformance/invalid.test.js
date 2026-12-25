@@ -31,10 +31,13 @@ const { CERBOS_IMAGE } = process.env;
 const INVALID_DIR = path.join(__dirname, 'invalid');
 
 const EXPECTED = {
+  attribute_schema_without_ref: 'ALX_ERR_IMPORT_UNSUPPORTED',
   derived_role_in_two_imports: 'ALX_ERR_DUPLICATE_DERIVED_ROLE',
   derived_role_twice: 'ALX_ERR_IMPORT_UNSUPPORTED',
   effect_typo: 'ALX_ERR_IMPORT_UNSUPPORTED',
   missing_import: 'ALX_ERR_UNRESOLVED_DERIVED_ROLE',
+  no_definitions: 'ALX_ERR_INVALID_POLICY',
+  output_without_branch: 'ALX_ERR_INVALID_POLICY',
   reaches_nobody: 'ALX_ERR_IMPORT_UNSUPPORTED',
   role_key_typo: 'ALX_ERR_IMPORT_UNSUPPORTED',
   same_kind_twice: 'ALX_ERR_DUPLICATE_POLICY',

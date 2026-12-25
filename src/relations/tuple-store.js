@@ -1,4 +1,5 @@
 const { KerberosCodecError, KerberosConfigError } = require('../errors.js');
+const { isAbsent } = require('../options.js');
 const {
   parseDocumentEntry,
   parseReverseEntry,
@@ -27,8 +28,6 @@ const memoize = ({ shared }, key, read) => {
   });
   return reading;
 };
-
-const isAbsent = (value) => value === undefined || value === null;
 
 /**
  * Relationships by resource (`rel:<type>:<id>:<relation>`) and by subject

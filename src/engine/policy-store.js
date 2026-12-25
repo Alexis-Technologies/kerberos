@@ -6,7 +6,7 @@ const { assertDerivedRoles } = require('../policy-checks.js');
 const { PrincipalPolicy } = require('../principal-policy/index.js');
 const { ResourcePolicy } = require('../resource-policy/index.js');
 const { RolePolicy } = require('../role-policy/index.js');
-const { DEFAULT_VERSION } = require('../schemas/index.js');
+const { DEFAULT_VERSION } = require('../tokens.js');
 const { parseDerivedRoles, parsePolicy } = require('./parsing.js');
 const { createScopeChains, normalizeScope } = require('./scopes.js');
 

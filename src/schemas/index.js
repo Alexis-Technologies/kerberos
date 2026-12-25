@@ -1,28 +1,13 @@
 const { KERBEROS_TYPE_KEYWORD, KERBEROS_INSTANCE_OF_KEYWORD } = require('../validation/keywords.js');
-
-// Wildcard tokens. Both are '*' on the wire, but they are semantically
-// distinct (an action wildcard vs a role/resource wildcard) — use the matching
-// constant so call sites document which meaning is intended.
-const ALL_ACTIONS = '*';
-const ALL_ROLES = '*';
-const ALL_RESOURCES = '*';
-
-// Policy selection defaults.
-const DEFAULT_VERSION = 'default';
-const BASE_SCOPE = '';
-
-// Upper bound for scope STRINGS across all three validation backends. Scope is
-// the one traversal whose depth multiplies per-request work (scope-chain walk ×
-// policy sources × cache reads), so unlike other free-form strings it gets a
-// hard length cap; the engine additionally caps the SEGMENT count at request
-// time (see Kerberos.getScopeSearchChain), which also covers the default
-// no-validation-backend configuration.
-const MAX_SCOPE_LENGTH = 512;
-
-const Effect = Object.freeze({
-  Allow: 'EFFECT_ALLOW',
-  Deny: 'EFFECT_DENY',
-});
+const {
+  ALL_ACTIONS,
+  ALL_RESOURCES,
+  ALL_ROLES,
+  BASE_SCOPE,
+  DEFAULT_VERSION,
+  Effect,
+  MAX_SCOPE_LENGTH,
+} = require('../tokens.js');
 
 /**
  * Shared Zod schema builders used across the runtime.

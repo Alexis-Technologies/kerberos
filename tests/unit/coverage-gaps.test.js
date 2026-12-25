@@ -292,10 +292,9 @@ describe('Coverage: Tests DSL + Mocks across ajv / ajv+typebox validation backen
 });
 
 describe('Coverage: Conditions/Outputs/Variables/DerivedRoles branch edges', () => {
-  it('should expose the shape getter and fail closed when every strategy key is unknown', () => {
-    const conditions = new Conditions({ match: { unknownStrategy: [true] } });
-    assert.ok(conditions.shape);
-    assert.equal(conditions.isFulfilled({}), false);
+  it('should expose the shape getter of Conditions', () => {
+    const match = () => true;
+    assert.equal(new Conditions({ match }).shape.match, match);
   });
 
   it('should expose the Outputs shape getter, handle the function shape, and report build failures', () => {
@@ -355,10 +354,10 @@ describe('Coverage: Conditions/Outputs/Variables/DerivedRoles branch edges', () 
     assert.deepEqual(candidates, [{ name: 'REL_BACKED', relation: 'view', parentRoles: null }]);
   });
 
-  it('should return empty results for a DerivedRoles instance with no definitions', () => {
-    const empty = new DerivedRoles({ name: 'empty_roles', definitions: [] });
-    assert.equal(empty.get({ P: { roles: [] } }).size, 0);
-    assert.deepEqual(empty.getRelationCandidates({ P: { roles: [] } }), []);
+  it('should refuse a DerivedRoles set without definitions, as Cerbos does', () => {
+    for (const definitions of [undefined, null, [], {}]) {
+      assert.throws(() => new DerivedRoles({ name: 'empty_roles', definitions }), { code: 'ALX_ERR_INVALID_POLICY' });
+    }
   });
 });
 

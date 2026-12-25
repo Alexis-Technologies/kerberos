@@ -1,6 +1,7 @@
 /** Turns the arguments of a call into references the resolver can walk. */
 
 const { KerberosRelationsError } = require('../errors.js');
+const { isAbsent, isRecord } = require('../options.js');
 const { SUBJECT_WILDCARD_ID } = require('./entries.js');
 const { parseObjectRef, parseSubjectRef } = require('./relation-schema.js');
 
@@ -10,7 +11,23 @@ const argumentError = (message) => new KerberosRelationsError(message, { code: '
 
 const isObject = (value) => typeof value === 'object' && value !== null;
 
-const isAbsent = (value) => value === undefined || value === null;
+/**
+ * What no reader below looks at closely: a `subject` of the wrong type would
+ * lose to `principal`, and a wrong `context` would leave a caveat without its
+ * values.
+ */
+const assertArguments = (args, method) => {
+  if (!isRecord(args)) throw argumentError(`${method} requires an arguments object`);
+  const { context, principal, subject, subjectType } = args;
+  if (!isAbsent(subject) && typeof subject !== 'string') {
+    throw argumentError(`${method}: "subject" must be a "type:id" string`);
+  }
+  if (!isAbsent(principal) && !isRecord(principal)) throw argumentError(`${method}: "principal" must be an object`);
+  if (!isAbsent(context) && !isRecord(context)) throw argumentError(`${method}: "context" must be an object`);
+  if (!isAbsent(subjectType) && typeof subjectType !== 'string') {
+    throw argumentError(`${method}: "subjectType" must be a string`);
+  }
+};
 
 /** The name to check: `relation` in the contract of the engine, `permission` in calls of one's own. */
 const readName = ({ relation, permission }, method) => {
@@ -75,4 +92,4 @@ const createReaders = ({ mapResource, mapPrincipal, subjectType }, kinds) => {
   return { readResource, readSubject };
 };
 
-module.exports = { argumentError, createReaders, readName, readNames };
+module.exports = { argumentError, assertArguments, createReaders, readName, readNames };

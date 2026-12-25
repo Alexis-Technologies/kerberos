@@ -4,7 +4,7 @@ const { compileMatcher } = require('../matching.js');
 const { evaluateDecisionLayer } = require('../decision.js');
 const { createRuleIndex } = require('../rule-index.js');
 
-const { ALL_ROLES, Effect } = require('../schemas/index.js');
+const { ALL_ROLES, Effect } = require('../tokens.js');
 const { getOwn, setOwn } = require('../own-property.js');
 const { assertResourcePolicy } = require('../policy-checks.js');
 const { parseConditions, parseConstants, parseOutputs, parseVariables } = require('../policy-parsers.js');

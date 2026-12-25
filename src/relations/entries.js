@@ -1,6 +1,7 @@
 /** References, entries of relationship documents and the errors about them. */
 
 const { KerberosRelationsError } = require('../errors.js');
+const { isRecord } = require('../options.js');
 const { buildAdmissionKey, parseObjectRef, parseSubjectRef } = require('./relation-schema.js');
 
 const SUBJECT_WILDCARD_ID = '*';
@@ -22,8 +23,6 @@ const readCaveat = (caveat, where) => {
   }
   return { name: caveat.name, context: caveat.context ?? null };
 };
-
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /** `'user:emilia'` or `{ subject, caveat? }`: an entry of `rel:<type>:<id>:<relation>`. */
 const parseDocumentEntry = (raw) => {

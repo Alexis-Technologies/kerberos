@@ -130,32 +130,38 @@ describe('Conditions', () => {
     );
   });
 
-  it('should not match an empty strategy object when validation is disabled', () => {
-    const condition = new Conditions({ match: {} });
-
-    assert.strictEqual(condition.isFulfilled(reqMock), false);
-  });
-
-  it('should not match empty all or none strategy arrays when validation is disabled', () => {
-    assert.strictEqual(new Conditions({ match: { all: [] } }).isFulfilled(reqMock), false);
-    assert.strictEqual(new Conditions({ match: { none: [] } }).isFulfilled(reqMock), false);
-    assert.strictEqual(new Conditions({ match: { any: [] } }).isFulfilled(reqMock), false);
-  });
-
-  it('should fail closed on falsy nested condition leaves without recursing to root', () => {
-    assert.strictEqual(new Conditions({ match: { all: [false] } }).isFulfilled(reqMock), false);
-    assert.strictEqual(new Conditions({ match: { all: [null] } }).isFulfilled(reqMock), false);
-  });
-
-  it('should ignore unknown strategy keys for forward compatibility', () => {
-    const condition = new Conditions({
-      match: {
-        all: [({ P }) => P.id === 'user-123'],
-        description: 'owner check',
-      },
+  const malformed = {
+    'an empty match': {},
+    'an empty all': { all: [] },
+    'an empty any': { any: [] },
+    'an empty none': { none: [] },
+    'a leaf that is false': { all: [false] },
+    'a leaf that is null': { all: [null] },
+    'a leaf that is undefined': { all: [undefined] },
+    'an unknown key next to a known operator': { all: [() => true], description: 'owner check' },
+    'an unknown key alone': { unknownStrategy: [() => true] },
+    'a key of Object.prototype': { constructor: [() => true] },
+    'a key of Object.prototype next to a known operator': { toString: 0, all: [() => true] },
+    'an own __proto__': JSON.parse('{ "__proto__": [] }'),
+    'an expression that is not compiled': { $expr: 'true' },
+  };
+  for (const [name, match] of Object.entries(malformed)) {
+    it(`should refuse ${name}`, () => {
+      assert.throws(() => new Conditions({ match }), { code: 'ALX_ERR_INVALID_POLICY' });
     });
+  }
 
-    assert.strictEqual(condition.isFulfilled(reqMock), true);
+  it('should refuse a shape without a match and unknown keys beside it', () => {
+    for (const shape of [undefined, null, 42, [], {}, { macth: () => true }, { match: () => true, extra: 1 }]) {
+      assert.throws(() => new Conditions(shape), { code: 'ALX_ERR_INVALID_POLICY' });
+    }
+  });
+
+  it('should read what is not a condition as not fulfilled when it is passed to isFulfilled', () => {
+    const conditions = new Conditions({ match: () => true });
+    for (const nested of [null, false, 42, {}, { constructor: 0 }, { any: [] }, { none: [] }, { none: 1 }]) {
+      assert.equal(conditions.isFulfilled(reqMock, nested), false);
+    }
   });
 
   it('should match with nested conditions - true case', () => {
@@ -210,41 +216,5 @@ describe('Conditions', () => {
     });
 
     assert.strictEqual(condition.isFulfilled(reqMock), false);
-  });
-
-  it('should fail closed when a match uses inherited-property keys as strategies', () => {
-    // `constructor`/`toString`/`valueOf` resolve to inherited Object.prototype
-    // functions; they must be treated as unknown keys (fail closed), never as
-    // strategies that make a broken conditional an unconditional match.
-    for (const inheritedKey of ['constructor', 'toString', 'valueOf', '__proto__']) {
-      const condition = new Conditions({ match: { [inheritedKey]: 0 } });
-      assert.strictEqual(
-        condition.isFulfilled(reqMock),
-        false,
-        `inherited key "${inheritedKey}" must not fulfill a condition`,
-      );
-    }
-  });
-
-  it('should fail closed when a match mixes a real strategy with inherited-property keys', () => {
-    const condition = new Conditions({
-      match: {
-        constructor: 0,
-        all: [({ V }) => V.isPublished],
-      },
-    });
-
-    // The real `all` strategy is satisfied, but the inherited `constructor`
-    // key must not silently pass; it is skipped as an unknown key, so the
-    // decision rests solely on `all` (true here).
-    assert.strictEqual(condition.isFulfilled(reqMock), true);
-
-    const denied = new Conditions({
-      match: {
-        constructor: 0,
-        all: [({ V }) => V.isPublished === false],
-      },
-    });
-    assert.strictEqual(denied.isFulfilled(reqMock), false);
   });
 });

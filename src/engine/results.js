@@ -3,7 +3,7 @@
 const { evaluateDecisionLayer } = require('../decision.js');
 const { errorIdentity } = require('../error-tools.js');
 const { getOwn, setOwn } = require('../own-property.js');
-const { DEFAULT_VERSION, Effect } = require('../schemas/index.js');
+const { DEFAULT_VERSION, Effect } = require('../tokens.js');
 const { normalizeScope } = require('./scopes.js');
 
 const emptyResult = () => ({

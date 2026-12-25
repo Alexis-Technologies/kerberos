@@ -1,0 +1,7 @@
+---
+# A policy without rules loads and allows nothing.
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: shape_no_rules
+  rules: []

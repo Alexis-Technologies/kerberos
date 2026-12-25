@@ -3,6 +3,7 @@ const { parseRelationSchemaShape } = require('./validation/index.js');
 const { Conditions } = require('../conditions/index.js');
 const { KerberosRelationsError } = require('../errors.js');
 const { messageOf } = require('../error-tools.js');
+const { isAbsent, isRecord } = require('../options.js');
 
 const schemaError = (message, cause) => new KerberosRelationsError(message, cause === undefined ? {} : { cause });
 const tupleError = (message) => new KerberosRelationsError(message, { code: 'ALX_ERR_RELATION_TUPLE' });
@@ -34,7 +35,30 @@ const assertName = (kind, name, refuse = schemaError) => {
 const buildAdmissionKey = (type, relation, wildcard, caveat) =>
   `${type}|${relation ?? ''}|${wildcard ? '*' : ''}|${caveat ?? ''}`;
 
-const PERMISSION_OPERATORS = ['via', 'anyOf', 'allOf', 'exclude'];
+// An unknown key is refused everywhere: next to a known one it would be skipped,
+// and a misspelled `caveat` or `all` grants more than the schema says.
+const ROOT = new Set(['description', 'caveats', 'definitions']);
+const DEFINITION = new Set(['relations', 'permissions']);
+const SUBJECT_TYPE = new Set(['type', 'relation', 'wildcard', 'caveat']);
+const EXCLUSION = new Set(['base', 'subtract']);
+const TUPLE = new Set(['resource', 'relation', 'subject', 'caveat']);
+const TUPLE_CAVEAT = new Set(['name', 'context']);
+
+/** The operators of a permission and the keys each of them takes. */
+const PERMISSION_OPERATORS = {
+  via: new Set(['via', 'permission', 'all']),
+  anyOf: new Set(['anyOf']),
+  allOf: new Set(['allOf']),
+  exclude: new Set(['exclude']),
+};
+
+const assertKeys = (record, keys, where, refuse = schemaError) => {
+  for (const key of Object.keys(record)) if (!keys.has(key)) throw refuse(`${where} has an unknown key "${key}"`);
+};
+
+const assertFlag = (value, key, where) => {
+  if (!isAbsent(value) && typeof value !== 'boolean') throw schemaError(`${where} — "${key}" must be a boolean`);
+};
 
 const toMap = (record) => {
   const map = new Map();
@@ -121,12 +145,15 @@ const parseTuple = (raw) => {
     };
   }
 
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+  if (isRecord(raw)) {
+    assertKeys(raw, TUPLE, 'A tuple', tupleError);
     let caveat = null;
-    if (raw.caveat !== undefined && raw.caveat !== null) {
-      if (typeof raw.caveat !== 'object' || typeof raw.caveat.name !== 'string') {
+    if (!isAbsent(raw.caveat)) {
+      const isCaveat = isRecord(raw.caveat) && typeof raw.caveat.name === 'string';
+      if (!isCaveat || !(isAbsent(raw.caveat.context) || isRecord(raw.caveat.context))) {
         throw tupleError('Invalid tuple caveat — expected { name, context? }');
       }
+      assertKeys(raw.caveat, TUPLE_CAVEAT, 'A tuple caveat', tupleError);
       caveat = { name: raw.caveat.name, context: raw.caveat.context ?? null };
     }
     return {
@@ -186,7 +213,11 @@ class RelationSchema {
     // `schema`/`codec` are relation-schema options and must not leak into the
     // Conditions parser (an explicit schema there would validate the wrong shape).
     const { schema, codec, ...conditionOptions } = options;
-    return new Conditions(shape, conditionOptions);
+    try {
+      return new Conditions(shape, conditionOptions);
+    } catch (error) {
+      throw schemaError(`Invalid caveat "${name}": ${messageOf(error)}`, error);
+    }
   }
 
   #shape = null;
@@ -200,9 +231,8 @@ class RelationSchema {
   constructor(shape, options = {}) {
     this.#shape = RelationSchema.parseShape(shape, options);
     const root = this.#shape?.relationSchema;
-    if (!root || typeof root !== 'object') {
-      throw schemaError('A relation schema must define a "relationSchema" object');
-    }
+    if (!isRecord(root)) throw schemaError('A relation schema must define a "relationSchema" object');
+    assertKeys(root, ROOT, 'relationSchema');
     this.#compileCaveats(root.caveats, options);
     this.#compileDefinitions(root.definitions);
   }
@@ -284,8 +314,12 @@ class RelationSchema {
     for (const type of types) {
       const def = definitions[type];
       assertName('definition', type);
-      if (!def || typeof def !== 'object' || Array.isArray(def)) {
-        throw schemaError(`Definition "${type}" must be an object`);
+      if (!isRecord(def)) throw schemaError(`Definition "${type}" must be an object`);
+      assertKeys(def, DEFINITION, `Definition "${type}"`);
+      for (const key of DEFINITION) {
+        if (!isAbsent(def[key]) && !isRecord(def[key])) {
+          throw schemaError(`Definition "${type}" — "${key}" must be an object`);
+        }
       }
       const relations = toMap(def.relations ?? {});
       const permissions = toMap(def.permissions ?? {});
@@ -336,9 +370,9 @@ class RelationSchema {
   // 'user' | 'user:*' | 'group#member' | { type, relation?, wildcard?, caveat? }
   #normalizeSubjectTypeRef(raw, where) {
     const ref = typeof raw === 'string' ? parseSubjectTypeRef(raw) : raw;
-    if (!ref || typeof ref !== 'object' || Array.isArray(ref)) {
-      throw schemaError(`Relation "${where}" has an invalid subject type reference`);
-    }
+    if (!isRecord(ref)) throw schemaError(`Relation "${where}" has an invalid subject type reference`);
+    assertKeys(ref, SUBJECT_TYPE, `A subject type of relation "${where}"`);
+    assertFlag(ref.wildcard, 'wildcard', `Relation "${where}"`);
     const { type } = ref;
     const relation = ref.relation ?? null;
     const wildcard = ref.wildcard === true;
@@ -398,18 +432,18 @@ class RelationSchema {
       return { kind: 'ref', name: expr };
     }
 
-    if (!expr || typeof expr !== 'object' || Array.isArray(expr)) {
-      throw schemaError(`Permission "${where}" has an invalid expression`);
-    }
+    if (!isRecord(expr)) throw schemaError(`Permission "${where}" has an invalid expression`);
 
     // Own-property checks only: a prototype-injected operator key must not be
     // able to steer which branch compiles (mirrors Kerberos.parsePolicy).
     const has = (key) => Object.prototype.hasOwnProperty.call(expr, key);
-    let operators = 0;
-    for (const key of PERMISSION_OPERATORS) if (has(key)) operators++;
-    if (operators !== 1) {
+    const operators = [];
+    for (const operator of Object.keys(PERMISSION_OPERATORS)) if (has(operator)) operators.push(operator);
+    if (operators.length !== 1) {
       throw schemaError(`Permission "${where}" must use exactly one of "via", "anyOf", "allOf" or "exclude"`);
     }
+    assertKeys(expr, PERMISSION_OPERATORS[operators[0]], `Permission "${where}"`);
+    assertFlag(expr.all, 'all', `Permission "${where}"`);
 
     if (has('anyOf')) return { kind: 'union', children: this.#compileChildren(type, permName, expr.anyOf, 'anyOf') };
     if (has('allOf')) {
@@ -417,9 +451,10 @@ class RelationSchema {
     }
     if (has('exclude')) {
       const exclude = expr.exclude;
-      if (!exclude || typeof exclude !== 'object' || !Object.prototype.hasOwnProperty.call(exclude, 'base')) {
+      if (!isRecord(exclude) || !Object.prototype.hasOwnProperty.call(exclude, 'base')) {
         throw schemaError(`Permission "${where}" — "exclude" must be a { base, subtract } object`);
       }
+      assertKeys(exclude, EXCLUSION, `Permission "${where}" — "exclude"`);
       return {
         kind: 'exclusion',
         base: this.#compilePermissionExpr(type, permName, exclude.base),

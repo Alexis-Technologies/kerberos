@@ -18,12 +18,14 @@ const { getScopeSearchChain, normalizeScope } = require('./engine/scopes.js');
 const { toValidationError } = require('./error-tools.js');
 const { KerberosValidationError } = require('./errors.js');
 const { createRun, enrichRun, finishRun } = require('./lifecycle.js');
+const { isAbsent } = require('./options.js');
 const { PlanKind, countLeaves, toDebugString, toFilter } = require('./planning/nodes.js');
 const { assertCheckResourcesArgs, assertIsAllowedArgs, assertPlanResourcesArgs } = require('./request-checks.js');
 // Bundlers swap this for `./runtime/browser.js` through the `browser` map of
 // package.json.
 const { generateCallId, getChannel, getNow } = require('./runtime/node.js');
-const { ALL_ACTIONS, Effect, JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./schemas/index.js');
+const { JsonSchemas, TypeBoxSchemas, ZodSchemas } = require('./schemas/index.js');
+const { ALL_ACTIONS, Effect } = require('./tokens.js');
 const { KerberosJsonSchemas, KerberosTypeBoxSchemas, KerberosZodSchemas } = require('./schemas/kerberos.js');
 const { parseWithValidation, registerAjvKeywords } = require('./validation/index.js');
 
@@ -82,8 +84,8 @@ const refusePlan = (problem) => {
  * the rest is checked here: an empty list, for one, would plan an open query.
  */
 const readPlanActions = ({ action, actions }) => {
-  if ((action === undefined) === (actions === undefined)) refusePlan('provide exactly one of "action" or "actions"');
-  const planned = action === undefined ? [...actions] : [action];
+  if (isAbsent(action) === isAbsent(actions)) refusePlan('provide exactly one of "action" or "actions"');
+  const planned = isAbsent(action) ? [...actions] : [action];
   if (planned.length === 0) refusePlan('"actions" must not be empty');
   for (const name of planned) {
     if (typeof name !== 'string' || name === '') refusePlan('actions must be non-empty strings');

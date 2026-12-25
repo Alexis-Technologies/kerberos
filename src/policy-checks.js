@@ -4,13 +4,29 @@
  * word: a rule whose effect is misspelled never fires, and when that rule is a
  * DENY the action is allowed. Cerbos refuses to load the same documents.
  *
- * Only what can change a decision is checked here. Full shape validation stays
- * with the backend (Zod, Ajv, TypeBox).
+ * Where a shape could be read more strictly than Cerbos reads it, Cerbos wins:
+ * a rule may name both `roles` and `derivedRoles`, and a policy may have no
+ * rules (checked with `cerbos compile` 0.55.0).
  */
 
 const { Conditions } = require('./conditions/index.js');
+const { Constants } = require('./constants/index.js');
 const { KerberosPolicyError } = require('./errors.js');
-const { Effect } = require('./schemas/index.js');
+const { isAbsent, isRecord } = require('./options.js');
+const { Outputs } = require('./outputs/index.js');
+const { Effect } = require('./tokens.js');
+const {
+  SCOPE_EXPECTED,
+  assertConditionShape,
+  assertConstantsShape,
+  assertOutputShape,
+  assertRecord,
+  assertVariablesShape,
+  isName,
+  isScope,
+  refuse,
+} = require('./shape-checks.js');
+const { Variables } = require('./variables/index.js');
 
 const EFFECT_VALUES = new Set([Effect.Allow, Effect.Deny]);
 
@@ -30,21 +46,11 @@ const RESOURCE_RULE = new Set(['name', 'actions', 'effect', 'roles', 'derivedRol
 const PRINCIPAL_RULE = new Set(['resource', 'actions']);
 const PRINCIPAL_ACTION = new Set(['name', 'action', 'effect', 'condition', 'output']);
 const ROLE_RULE = new Set(['name', 'resource', 'allowActions', 'condition', 'output']);
+const DERIVED_ROLES = new Set(['name', 'description', 'definitions', 'variables', 'constants']);
 const DEFINITION = new Set(['name', 'parentRoles', 'condition', 'relation']);
-const MATCH_OPERATORS = new Set(['all', 'any', 'none']);
-
-const refuse = (where, problem) => {
-  throw new KerberosPolicyError(`Invalid policy ${where}: ${problem}`);
-};
-
-const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-const isName = (value) => typeof value === 'string' && value !== '';
-
-const assertRecord = (value, keys, where) => {
-  if (!isRecord(value)) refuse(where, 'expected an object');
-  for (const key of Object.keys(value)) if (!keys.has(key)) refuse(where, `unknown key "${key}"`);
-};
+const ATTRIBUTE_SCHEMAS = new Set(['principalSchema', 'resourceSchema']);
+const ATTRIBUTE_SCHEMA = new Set(['ref', 'ignoreWhen']);
+const IGNORE_WHEN = new Set(['actions']);
 
 const assertName = (value, key, where) => {
   if (!isName(value)) refuse(where, `"${key}" must be a non-empty string`);
@@ -61,30 +67,47 @@ const assertEffect = (rule, where) => {
   }
 };
 
-const assertMatch = (match, where) => {
-  if (typeof match === 'function') return;
-  if (!isRecord(match)) refuse(where, 'a condition must be a function or an { all | any | none } list');
-  if (Object.prototype.hasOwnProperty.call(match, '$expr')) {
-    refuse(where, 'the { $expr } is not compiled — pass the document through deserializePolicy() first');
-  }
-  const operators = Object.keys(match);
-  if (operators.length === 0) refuse(where, `a condition needs one of ${[...MATCH_OPERATORS].join(', ')}`);
-  for (const operator of operators) {
-    // Next to a known operator it would be skipped, and `{ any: [...], nome:
-    // [isBlocked] }` would hold for those who are blocked.
-    if (!MATCH_OPERATORS.has(operator)) refuse(where, `unknown condition operator "${operator}"`);
-    const list = match[operator];
-    if (!Array.isArray(list) || list.length === 0) refuse(where, `"${operator}" must be a non-empty list`);
-    for (let i = 0; i < list.length; i++) assertMatch(list[i], `${where}.${operator}[${i}]`);
-  }
+// A part that is an instance already was checked by its constructor.
+
+const assertCondition = ({ condition }, where) => {
+  if (isAbsent(condition) || condition instanceof Conditions) return;
+  assertConditionShape(condition, `${where}.condition`);
 };
 
-const assertCondition = (rule, where) => {
-  const { condition } = rule;
-  if (condition === undefined || condition === null) return;
-  const shape = condition instanceof Conditions ? condition.shape : condition;
-  if (!isRecord(shape) || shape.match === undefined) refuse(where, 'a condition must have a "match"');
-  assertMatch(shape.match, `${where}.condition.match`);
+const assertOutput = ({ output }, where) => {
+  if (isAbsent(output) || output instanceof Outputs) return;
+  assertOutputShape(output, `${where}.output`);
+};
+
+const assertValues = ({ variables, constants }, where) => {
+  if (!isAbsent(variables) && !(variables instanceof Variables)) assertVariablesShape(variables, `${where}.variables`);
+  if (!isAbsent(constants) && !(constants instanceof Constants)) assertConstantsShape(constants, `${where}.constants`);
+};
+
+const assertOptionalText = (value, key, where) => {
+  if (!isAbsent(value) && typeof value !== 'string') refuse(where, `"${key}" must be a string`);
+};
+
+/** What every kind of rule may carry: a name, a condition and an output. */
+const assertRuleParts = (rule, where) => {
+  assertOptionalText(rule.name, 'name', where);
+  assertCondition(rule, where);
+  assertOutput(rule, where);
+};
+
+const assertAttributeSchemas = ({ schemas }, where) => {
+  if (isAbsent(schemas)) return;
+  assertRecord(schemas, ATTRIBUTE_SCHEMAS, `${where}.schemas`);
+  for (const side of ATTRIBUTE_SCHEMAS) {
+    const schema = schemas[side];
+    if (isAbsent(schema)) continue;
+    const at = `${where}.schemas.${side}`;
+    assertRecord(schema, ATTRIBUTE_SCHEMA, at);
+    assertName(schema.ref, 'ref', at);
+    if (isAbsent(schema.ignoreWhen)) continue;
+    assertRecord(schema.ignoreWhen, IGNORE_WHEN, `${at}.ignoreWhen`);
+    assertNames(schema.ignoreWhen.actions, 'actions', `${at}.ignoreWhen`);
+  }
 };
 
 const assertBody = (body, keys, idKey, kind) => {
@@ -93,34 +116,41 @@ const assertBody = (body, keys, idKey, kind) => {
   assertRecord(body, keys, where);
   assertName(body[idKey], idKey, where);
   assertName(body.version, 'version', where);
-  if (body.rules !== undefined && !Array.isArray(body.rules)) refuse(where, '"rules" must be a list');
+  if (!isAbsent(body.scope) && !isScope(body.scope)) refuse(where, `"scope" ${SCOPE_EXPECTED}`);
+  if (!isAbsent(body.rules) && !Array.isArray(body.rules)) refuse(where, '"rules" must be a list');
+  assertValues(body, where);
   return where;
+};
+
+/** A list that may be missing or empty, but holds names when it does not. */
+const assertOptionalNames = (value, key, where) => {
+  if (isAbsent(value) || (Array.isArray(value) && value.length === 0)) return;
+  assertNames(value, key, where);
 };
 
 const assertResourcePolicy = (body) => {
   const where = assertBody(body, RESOURCE_BODY, 'resource', 'resource');
-  const { importDerivedRoles, rules = [] } = body;
-  if (importDerivedRoles !== undefined && importDerivedRoles.length > 0) {
-    assertNames(importDerivedRoles, 'importDerivedRoles', where);
-  }
+  assertOptionalNames(body.importDerivedRoles, 'importDerivedRoles', where);
+  assertAttributeSchemas(body, where);
+  const rules = body.rules ?? [];
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i];
     const at = `${where} rules[${i}]`;
     assertRecord(rule, RESOURCE_RULE, at);
     assertNames(rule.actions, 'actions', at);
     assertEffect(rule, at);
-    if (rule.roles === undefined && rule.derivedRoles === undefined) {
+    if (isAbsent(rule.roles) && isAbsent(rule.derivedRoles)) {
       refuse(at, 'a rule needs "roles" or "derivedRoles", or it reaches nobody');
     }
-    if (rule.roles !== undefined) assertNames(rule.roles, 'roles', at);
-    if (rule.derivedRoles !== undefined) assertNames(rule.derivedRoles, 'derivedRoles', at);
-    assertCondition(rule, at);
+    if (!isAbsent(rule.roles)) assertNames(rule.roles, 'roles', at);
+    if (!isAbsent(rule.derivedRoles)) assertNames(rule.derivedRoles, 'derivedRoles', at);
+    assertRuleParts(rule, at);
   }
 };
 
 const assertPrincipalPolicy = (body) => {
   const where = assertBody(body, PRINCIPAL_BODY, 'principal', 'principal');
-  const { rules = [] } = body;
+  const rules = body.rules ?? [];
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i];
     const at = `${where} rules[${i}]`;
@@ -133,22 +163,22 @@ const assertPrincipalPolicy = (body) => {
       assertRecord(action, PRINCIPAL_ACTION, atAction);
       assertName(action.action, 'action', atAction);
       assertEffect(action, atAction);
-      assertCondition(action, atAction);
+      assertRuleParts(action, atAction);
     }
   }
 };
 
 const assertRolePolicy = (body) => {
   const where = assertBody(body, ROLE_BODY, 'role', 'role');
-  const { parentRoles, rules = [] } = body;
-  if (parentRoles !== undefined && parentRoles.length > 0) assertNames(parentRoles, 'parentRoles', where);
+  assertOptionalNames(body.parentRoles, 'parentRoles', where);
+  const rules = body.rules ?? [];
   for (let i = 0; i < rules.length; i++) {
     const rule = rules[i];
     const at = `${where} rules[${i}]`;
     assertRecord(rule, ROLE_RULE, at);
     assertName(rule.resource, 'resource', at);
     assertNames(rule.allowActions, 'allowActions', at);
-    assertCondition(rule, at);
+    assertRuleParts(rule, at);
   }
 };
 
@@ -159,11 +189,15 @@ const duplicateRole = (name, problem) => {
 
 /** Checks the definitions of one derived-roles set and returns the names they define. */
 const assertDefinitions = (set) => {
+  if (!isRecord(set)) refuse('derived roles', 'expected an object');
   const where = `derived roles ${String(set.name)}`;
+  assertRecord(set, DERIVED_ROLES, where);
   assertName(set.name, 'name', where);
+  assertOptionalText(set.description, 'description', where);
+  assertValues(set, where);
   const names = new Set();
-  const definitions = set.definitions ?? [];
-  if (!Array.isArray(definitions)) refuse(where, '"definitions" must be a list');
+  const { definitions } = set;
+  if (!Array.isArray(definitions) || definitions.length === 0) refuse(where, '"definitions" must be a non-empty list');
   for (let i = 0; i < definitions.length; i++) {
     const definition = definitions[i];
     const at = `${where} definitions[${i}]`;
@@ -172,7 +206,9 @@ const assertDefinitions = (set) => {
     // A condition-backed definition needs a condition and parent roles, a
     // relation-backed one takes both as optional gates.
     if (!definition.condition && !definition.relation) refuse(at, 'must declare a "condition" or a "relation"');
-    if (!definition.relation) assertNames(definition.parentRoles, 'parentRoles', at);
+    if (!isAbsent(definition.relation)) assertName(definition.relation, 'relation', at);
+    if (isAbsent(definition.relation)) assertNames(definition.parentRoles, 'parentRoles', at);
+    else assertOptionalNames(definition.parentRoles, 'parentRoles', at);
     assertCondition(definition, at);
     if (names.has(definition.name)) throw duplicateRole(definition.name, `${where} defines it twice`);
     names.add(definition.name);

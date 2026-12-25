@@ -2,6 +2,7 @@ const { ResourceMock, ResourcesMock, PrincipalMock, PrincipalsMock } = require('
 const { Kerberos } = require('../kerberos.js');
 const { parseKerberosTestShape } = require('./validation/index.js');
 const { KerberosConfigError } = require('../errors.js');
+const { assertTest } = require('./test-checks.js');
 
 const invalidArgument = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_ARGUMENT' });
 
@@ -24,6 +25,7 @@ class KerberosTest {
 
   constructor(shape, kerberos, options = {}) {
     this.#shape = KerberosTest.parseShape(shape, options);
+    assertTest(this.#shape);
     if (kerberos && !(kerberos instanceof Kerberos)) throw invalidArgument('Invalid Kerberos instance!');
     this.#kerberos = kerberos;
     if (this.#shape.input.principals instanceof PrincipalsMock) this.#principals.push(this.#shape.input.principals);

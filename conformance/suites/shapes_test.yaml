@@ -1,0 +1,54 @@
+---
+name: PolicyShapesConformance
+description: >-
+  Shapes a stricter reader might refuse and both engines load: a rule with
+  roles and derivedRoles at once, and a policy without rules.
+
+principals:
+  admin:
+    id: a1
+    roles: ['ADMIN']
+  owner:
+    id: u1
+    roles: ['USER']
+  stranger:
+    id: u2
+    roles: ['USER']
+
+resources:
+  both:
+    id: b1
+    kind: shape_both
+    attr:
+      ownerId: u1
+  empty:
+    id: e1
+    kind: shape_no_rules
+    attr: {}
+
+tests:
+  - name: a rule with roles and derivedRoles reaches through either
+    input:
+      principals: [admin, owner, stranger]
+      resources: [both]
+      actions: [edit]
+    expected:
+      - principal: admin
+        resource: both
+        actions: { edit: EFFECT_ALLOW }
+      - principal: owner
+        resource: both
+        actions: { edit: EFFECT_ALLOW }
+      - principal: stranger
+        resource: both
+        actions: { edit: EFFECT_DENY }
+
+  - name: a policy without rules allows nothing
+    input:
+      principals: [admin]
+      resources: [empty]
+      actions: [edit]
+    expected:
+      - principal: admin
+        resource: empty
+        actions: { edit: EFFECT_DENY }

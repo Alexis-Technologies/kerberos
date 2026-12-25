@@ -1,3 +1,4 @@
+const { assertMocks } = require('./mock-checks.js');
 const { ResourceMock } = require('./resource-mock.js');
 const { ResourcesMockZodSchemas } = require('./schemas/index.js');
 const { parseResourcesMockShape } = require('./validation/index.js');
@@ -15,6 +16,7 @@ class ResourcesMock {
 
   constructor(resources, options = {}) {
     const parsedResources = ResourcesMock.parseShape(resources, options);
+    assertMocks(parsedResources, ResourceMock, 'resources');
     if (Array.isArray(parsedResources)) {
       for (const resource of parsedResources) this.#resources.set(resource.name, resource);
     } else {

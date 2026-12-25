@@ -27,7 +27,7 @@
  * Pure and synchronous; the engine resolves policies/derived roles first.
  */
 
-const { Effect } = require('./schemas/index.js');
+const { Effect } = require('./tokens.js');
 const { matchesPattern } = require('./matching.js');
 const { setOwn } = require('./own-property.js');
 

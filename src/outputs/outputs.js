@@ -1,4 +1,5 @@
 const { parseOutputsShape } = require('./validation/index.js');
+const { assertOutputShape } = require('../shape-checks.js');
 
 const ignore = () => {};
 
@@ -15,6 +16,7 @@ class Outputs {
 
   constructor(shape, options = {}) {
     this.#shape = Outputs.parseShape(shape, options);
+    assertOutputShape(this.#shape, 'output');
   }
 
   get shape() {

@@ -1,3 +1,4 @@
+const { assertResourceMock } = require('./mock-checks.js');
 const { ResourceMockZodSchemas } = require('./schemas/index.js');
 const { parseResourceMockShape } = require('./validation/index.js');
 
@@ -14,6 +15,7 @@ class ResourceMock {
 
   constructor(shape, options = {}) {
     this.#shape = ResourceMock.parseShape(shape, options);
+    assertResourceMock(this.#shape);
   }
 
   get id() {

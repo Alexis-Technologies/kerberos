@@ -2,6 +2,7 @@ const { parseVariablesShape } = require('./validation/index.js');
 const { KerberosPolicyError } = require('../errors.js');
 const { isKerberosError, messageOf } = require('../error-tools.js');
 const { setOwn } = require('../own-property.js');
+const { assertVariablesShape } = require('../shape-checks.js');
 
 const ignore = () => {};
 
@@ -34,6 +35,7 @@ class Variables {
 
   constructor(shape, options = {}) {
     this.#shape = Variables.parseShape(shape, options);
+    assertVariablesShape(this.#shape, 'variables');
   }
 
   get shape() {

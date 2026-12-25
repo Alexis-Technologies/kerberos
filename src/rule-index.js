@@ -18,7 +18,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { ALL_ROLES } = require('./schemas/index.js');
+const { ALL_ROLES } = require('./tokens.js');
 
 // Keys are request-supplied strings (actions, kinds). Bound the cache so a
 // stream of distinct keys cannot grow it without limit — evicted FIFO, like

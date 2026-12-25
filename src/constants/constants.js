@@ -1,4 +1,5 @@
 const { parseConstantsShape } = require('./validation/index.js');
+const { assertConstantsShape } = require('../shape-checks.js');
 
 /**
  * Represents a reusable constants bag.
@@ -13,6 +14,7 @@ class Constants {
 
   constructor(shape, options = {}) {
     this.#shape = Constants.parseShape(shape, options);
+    assertConstantsShape(this.#shape, 'constants');
   }
 
   get shape() {

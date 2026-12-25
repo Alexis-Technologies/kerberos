@@ -752,7 +752,9 @@ describe('engine hooks — enrichment (a returned replacement)', () => {
   });
 
   it('should require a checkResources replacement to keep the batch shape, and re-check the action invariants of planResources', async () => {
-    const reshape = engine({ beforeRequest: (ctx) => ({ ...ctx.args, resources: [] }) });
+    const reshape = engine({
+      beforeRequest: (ctx) => ({ ...ctx.args, resources: [...ctx.args.resources, ...ctx.args.resources] }),
+    });
     await assert.rejects(() => reshape.checkResources({ principal, resources: [{ resource, actions: ['view'] }] }), {
       code: 'ALX_ERR_HOOK_FAILED',
       name: 'KerberosHookError',
