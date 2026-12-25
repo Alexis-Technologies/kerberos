@@ -1,3 +1,4 @@
+const { errorType } = require('./error-tools.js');
 const { getOwn } = require('./own-property.js');
 const { readRecord } = require('./options.js');
 
@@ -64,6 +65,7 @@ function createDisabledTelemetryWriter() {
     recordPlan() {},
     recordError() {},
     recordCacheRequest() {},
+    recordBreakerChange() {},
     recordRelationCheck() {},
     recordRelationResolution() {},
     recordObservabilityFailure() {},
@@ -81,9 +83,14 @@ function createDisabledTelemetryWriter() {
  * Every method swallows telemetry failures internally: a broken tracer,
  * exporter or meter must never affect authorization control flow.
  *
+ * `kindLabel` turns the resource kind of a request into a metric label. The
+ * kind comes from the caller, so without it one metric series per invented kind
+ * would be created. Spans keep the kind as it came.
+ *
  * @param {{ api?: object, tracer?: object, meter?: object, includeIdentity?: boolean } | null | undefined} telemetry
+ * @param {{ kindLabel?: (kind: string) => string }} [deps]
  */
-function createTelemetryWriter(telemetry) {
+function createTelemetryWriter(telemetry, { kindLabel = (kind) => kind } = {}) {
   if (telemetry === undefined || telemetry === null || telemetry === false) return createDisabledTelemetryWriter();
   readRecord(telemetry, ['api', 'tracer', 'meter', 'includeIdentity'], 'telemetry option');
 
@@ -102,6 +109,7 @@ function createTelemetryWriter(telemetry) {
   let plansCounter = null;
   let durationHistogram = null;
   let cacheRequestsCounter = null;
+  let breakerChangesCounter = null;
   let relationChecksCounter = null;
   let observabilityFailuresCounter = null;
   let hooksDurationHistogram = null;
@@ -123,6 +131,10 @@ function createTelemetryWriter(telemetry) {
         unit: '{request}',
         description: 'Dynamic-policy cache lookups by result (hit/miss/error)',
       });
+      breakerChangesCounter = meter.createCounter('kerberos.cache.breaker.changes', {
+        unit: '{change}',
+        description: 'State changes of the cache circuit breaker, by the state it moved to',
+      });
       relationChecksCounter = meter.createCounter('kerberos.relations.checks', {
         unit: '{check}',
         description: 'ReBAC relation checks resolved by the built-in resolver',
@@ -142,6 +154,7 @@ function createTelemetryWriter(telemetry) {
       plansCounter = null;
       durationHistogram = null;
       cacheRequestsCounter = null;
+      breakerChangesCounter = null;
       relationChecksCounter = null;
       observabilityFailuresCounter = null;
       hooksDurationHistogram = null;
@@ -198,7 +211,7 @@ function createTelemetryWriter(telemetry) {
      * ended by `endRequest`, not here.
      */
     withRequestSpan(reqKind, callId, reqId, fn) {
-      const handle = { span: null, error: false };
+      const handle = { span: null, error: null };
       if (!tracer) return fn(handle);
 
       const name = SPAN_NAMES[reqKind] ?? `Kerberos.${reqKind}`;
@@ -248,12 +261,13 @@ function createTelemetryWriter(telemetry) {
         if (span && input[0]?.req.enriched) span.setAttribute?.('kerberos.request.enriched', true);
 
         for (const { req, result } of input) {
+          const kind = kindLabel(req.R.kind);
           for (const action of req.actions) {
             const effect = normalizeEffect(result.effects.get(action));
             const actionMeta = result.meta ? getOwn(result.meta.actions, action) : undefined;
             decisionCount += 1;
 
-            decisionsCounter?.add(1, { 'kerberos.effect': effect, 'kerberos.resource.kind': req.R.kind });
+            decisionsCounter?.add(1, { 'kerberos.effect': effect, 'kerberos.resource.kind': kind });
 
             if (!span) continue;
             if (reqKind === 'IsAllowed') setDecisionAttributesOnSpan(span, req, action, effect, actionMeta);
@@ -281,7 +295,7 @@ function createTelemetryWriter(telemetry) {
       try {
         plansCounter?.add(1, {
           'kerberos.plan.kind': plan.kind,
-          'kerberos.resource.kind': plan.resourceKind,
+          'kerberos.resource.kind': kindLabel(plan.resourceKind),
         });
         const span = handle?.span ?? null;
         if (!span) return;
@@ -306,8 +320,9 @@ function createTelemetryWriter(telemetry) {
     recordError(handle, error) {
       try {
         if (!handle) return;
-        handle.error = true;
+        handle.error = errorType(error);
         handle.span?.recordException?.(error);
+        handle.span?.setAttribute?.('error.type', handle.error);
         handle.span?.setStatus?.({ code: SPAN_STATUS_ERROR, message: error?.message });
       } catch {
         // Telemetry must never break authorization.
@@ -319,13 +334,28 @@ function createTelemetryWriter(telemetry) {
      * Counts a cache lookup by outcome (`hit`/`miss`/`error`). The optional
      * `kind` (e.g. `'relation'` for ReBAC tuple documents) is added as an
      * attribute only when provided, so pre-existing policy series stay intact.
+     * A failed read carries `error.type`, which tells a corrupt document from a
+     * backend that is down and from an open circuit.
      * Not tied to a span — works in meter-only configurations too.
      */
-    recordCacheRequest(result, kind) {
+    recordCacheRequest(result, kind, error) {
       try {
         const attributes = { 'kerberos.cache.result': result };
         if (kind) attributes['kerberos.cache.kind'] = kind;
+        if (result === 'error') attributes['error.type'] = errorType(error);
         cacheRequestsCounter?.add(1, attributes);
+      } catch {
+        // Telemetry must never break authorization.
+        countSelfFailure();
+      }
+    },
+
+    /** Counts a state change of the cache circuit breaker (`open`, `half-open`, `closed`). */
+    recordBreakerChange(state, kind) {
+      try {
+        const attributes = { 'kerberos.cache.breaker.state': state };
+        if (kind) attributes['kerberos.cache.kind'] = kind;
+        breakerChangesCounter?.add(1, attributes);
       } catch {
         // Telemetry must never break authorization.
         countSelfFailure();
@@ -401,7 +431,10 @@ function createTelemetryWriter(telemetry) {
      */
     endRequest(handle, reqKind, duration) {
       try {
-        durationHistogram?.record(duration, { 'kerberos.req_kind': reqKind, error: handle?.error ?? false });
+        const type = handle?.error ?? null;
+        const attributes = { 'kerberos.req_kind': reqKind, error: type !== null };
+        if (type !== null) attributes['error.type'] = type;
+        durationHistogram?.record(duration, attributes);
         handle?.span?.end?.();
       } catch {
         // Telemetry must never break authorization.

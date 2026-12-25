@@ -309,6 +309,7 @@ describe('engine hooks — error contract', () => {
       outputs: [],
       reason: 'evaluation-error',
       errorName: 'KerberosPolicyError',
+      errorCode: 'ALX_ERR_CONDITION_FAILED',
     });
     assert.ok(Object.isFrozen(failedResult));
     const [, error, ctx] = calls[3];
@@ -452,10 +453,12 @@ describe('engine hooks — error contract', () => {
     assert.deepEqual(response.results[0].meta.actions.view, {
       reason: 'evaluation-error',
       errorName: 'KerberosHookError',
+      errorCode: 'ALX_ERR_HOOK_FAILED',
     });
     assert.deepEqual(response.results[2].meta.actions.view, {
       reason: 'evaluation-error',
       errorName: 'KerberosHookError',
+      errorCode: 'ALX_ERR_HOOK_FAILED',
     });
     // The batch itself succeeded: no onError, afterRequest sees success.
     const names = calls.map((call) => call[0]);
@@ -840,6 +843,7 @@ describe('engine hooks — afterResource on a failed resource', () => {
       outputs: [],
       reason: 'evaluation-error',
       errorName: 'KerberosPolicyError',
+      errorCode: 'ALX_ERR_CONDITION_FAILED',
     });
     assert.equal('reason' in afters.find((call) => call[2].index === 0)[3], false);
   });

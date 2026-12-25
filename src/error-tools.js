@@ -16,6 +16,19 @@ const isKerberosError = (error) => {
 /** The text of anything that was thrown: user code may throw values that are not errors. */
 const messageOf = (error) => (error instanceof Error ? error.message : String(error));
 
+/**
+ * What observers learn about an error: its class and its code. The code is what
+ * alerts should match, the class name is there for people.
+ */
+const errorIdentity = (error) => {
+  const identity = { errorName: error?.name };
+  if (typeof error?.code === 'string') identity.errorCode = error.code;
+  return identity;
+};
+
+/** The code as a metric label: a closed set, `_OTHER` for errors that are not ours (as in OpenTelemetry). */
+const errorType = (error) => (isKerberosError(error) ? error.code : '_OTHER');
+
 // Validation failures have one shape whatever backend found them:
 // `{ path, message }`, the path as a JSON pointer.
 
@@ -54,4 +67,13 @@ const toValidationError = (error) => {
   return new errors.KerberosValidationError(message, { cause: error, details: issues.length > 0 ? issues : null });
 };
 
-module.exports = { ajvIssues, describeIssues, isKerberosError, messageOf, toValidationError, zodIssues };
+module.exports = {
+  ajvIssues,
+  describeIssues,
+  errorIdentity,
+  errorType,
+  isKerberosError,
+  messageOf,
+  toValidationError,
+  zodIssues,
+};

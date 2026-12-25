@@ -7,20 +7,17 @@
  * Platform-neutral: no Node builtins (the callers pass their clock in).
  */
 
+const { errorIdentity, messageOf } = require('./error-tools.js');
+
 // Cache-result → event name, precomputed so the per-read hot path does no
 // string building before the `wants()` gate.
 const CACHE_EVENTS = Object.freeze({ hit: 'cache:hit', miss: 'cache:miss', error: 'cache:error' });
 
 // Event payloads never carry Error objects (they may reach metrics/alerting
-// pipelines): message string + name only.
-function errorText(error) {
-  return error instanceof Error ? error.message : String(error);
-}
-
+// pipelines): the message, the class name and the code only.
 function withErrorFields(payload, error) {
-  payload.error = errorText(error);
-  payload.errorName = error?.name;
-  return payload;
+  payload.error = messageOf(error);
+  return Object.assign(payload, errorIdentity(error));
 }
 
 // Identity-only projections for event payloads: never the attribute bags —
@@ -122,13 +119,14 @@ const SINK_LABELS = Object.freeze({
  * observability call: counts the failure on the telemetry channel and warns
  * once PER sink (a noisy event listener must not suppress the later, more
  * important audit-logger warning), so a permanently broken sink is
- * discoverable before someone needs its output.
+ * discoverable before someone needs its output. `silent` keeps the count and
+ * drops the warning.
  */
-function createSinkFailureReporter({ telemetry, prefix, labels = SINK_LABELS, unaffected }) {
+function createSinkFailureReporter({ telemetry, prefix, labels = SINK_LABELS, unaffected, silent = false }) {
   const warned = new Set();
   return (sinkError, sink) => {
     telemetry.recordObservabilityFailure(sink);
-    if (warned.has(sink)) return;
+    if (silent || warned.has(sink)) return;
     warned.add(sink);
     try {
       console.warn(
@@ -144,7 +142,8 @@ function createSinkFailureReporter({ telemetry, prefix, labels = SINK_LABELS, un
  * Builds the `onLeak` callback of an event hub: one console warning per event
  * name the first time its listener count passes `maxListeners`.
  */
-function createLeakReporter(prefix) {
+function createLeakReporter(prefix, silent = false) {
+  if (silent) return () => {};
   return (eventName, count, max) => {
     try {
       console.warn(
@@ -166,7 +165,6 @@ module.exports = {
   emitRequestEnd,
   emitRequestError,
   emitRequestStart,
-  errorText,
   finishRun,
   principalIdentity,
   resourceIdentity,

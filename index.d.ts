@@ -584,6 +584,8 @@ export type KerberosAuditLogEntry = {
       reason?: KerberosDecisionReason;
       /** Error class name for `'evaluation-error'` fail-closed denials. */
       errorName?: string;
+      /** The `ALX_ERR_*` code of that error — what alerts should match. */
+      errorCode?: string;
     }>;
     /**
      * Every active imported derived role. Relation-backed roles are listed
@@ -653,6 +655,7 @@ export type KerberosMethodLogEntry = {
   reqId?: string;
   duration?: number;
   errorName?: string;
+  errorCode?: string;
   errorMessage?: string;
   stack?: string;
 };
@@ -1013,6 +1016,7 @@ export type KerberosResourceHookResult = {
   meta?: CheckResourcesResult['meta'];
   reason?: 'evaluation-error';
   errorName?: string;
+  errorCode?: string;
 };
 
 /** The global `AbortSignal` where the project's `lib` or `@types/node` declares one. */
@@ -1077,13 +1081,14 @@ export type KerberosEventResource = { kind: string; id: string; scope?: string; 
 export type KerberosRequestEventBase = { callId: string; reqKind: KerberosRequestKind; reqId?: string };
 
 export type KerberosRequestStartEvent = KerberosRequestEventBase;
-export type KerberosRequestErrorEvent = KerberosRequestEventBase & { error: string; errorName?: string };
+export type KerberosRequestErrorEvent = KerberosRequestEventBase & { error: string; errorName?: string; errorCode?: string };
 export type KerberosRequestEndEvent = KerberosRequestEventBase & {
   durationMs: number;
   /** False on failure — also when `onError: 'deny'` returned a fail-closed result. */
   success: boolean;
   error?: string;
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments. */
   enriched?: true;
 };
@@ -1096,6 +1101,7 @@ export type KerberosDecisionEvent = KerberosRequestEventBase & {
   /** Present for fail-closed decisions (a resource whose evaluation threw). */
   reason?: 'evaluation-error';
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments (the decision was made on the enriched request). */
   enriched?: true;
 };
@@ -1118,8 +1124,9 @@ export type KerberosRelationsResolvedEvent = {
   mode: 'list' | 'check';
   durationMs: number;
 };
+export type KerberosCacheBreakerEvent = { state: 'open' | 'half-open' | 'closed' };
 /** Policy-cache reads carry no `callId`: the lookup path has no request context. */
-export type KerberosCacheEvent = { key: string; error?: string; errorName?: string };
+export type KerberosCacheEvent = { key: string; error?: string; errorName?: string; errorCode?: string };
 
 /**
  * Events emitted by {@link Kerberos}. Subscribe with `kerberos.on(name, …)` to
@@ -1143,6 +1150,8 @@ export type KerberosEvents = {
   'cache:hit': (event: KerberosCacheEvent) => void;
   'cache:miss': (event: KerberosCacheEvent) => void;
   'cache:error': (event: KerberosCacheEvent) => void;
+  /** The circuit breaker of `cacheRetry.breaker` changed its state. */
+  'cache:breaker': (event: KerberosCacheBreakerEvent) => void;
 };
 
 /**
@@ -1520,6 +1529,8 @@ export type CheckResourcesResult<S extends KerberosSchema = AnySchema, E = Effec
       reason?: KerberosDecisionReason;
       /** Error class name for `'evaluation-error'` fail-closed denials. */
       errorName?: string;
+      /** The `ALX_ERR_*` code of that error — what alerts should match. */
+      errorCode?: string;
     }>;
     /**
      * Every active imported derived role. Relation-backed roles are listed

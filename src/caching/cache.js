@@ -20,6 +20,8 @@ const DISABLED_READER = Object.freeze({ enabled: false, get: async () => undefin
 // the failure, and it says nothing about the health of the backend.
 const isDeterministic = (error) => error instanceof TypeError || error instanceof SyntaxError;
 
+const ignore = () => {};
+
 const isThenable = (value) => typeof value?.then === 'function';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -48,10 +50,10 @@ const readBreaker = ({ breaker }) => {
  *
  * @param {{ get: (key: string) => unknown } | false | null | undefined} cache
  * @param {{ attempts?: number, delayMs?: number, jitter?: boolean, timeoutMs?: number, breaker?: object | boolean } | null} [retry]
- * @param {{ now?: () => number }} [deps]
+ * @param {{ now?: () => number, onBreakerChange?: (state: string) => void }} [deps]
  * @returns {{ enabled: boolean, get: (key: string) => unknown }} `get` answers at once when the cache does
  */
-const createCacheReader = (cache, retry, { now = Date.now } = {}) => {
+const createCacheReader = (cache, retry, { now = Date.now, onBreakerChange = ignore } = {}) => {
   if (isAbsent(cache) || cache === false) return DISABLED_READER;
   // Reading a wrong backend as "no cache" would drop every stored DENY.
   if (typeof cache.get !== 'function') {
@@ -105,7 +107,12 @@ const createCacheReader = (cache, retry, { now = Date.now } = {}) => {
 
   if (breaker !== null) {
     const isFailure = ({ cause }) => !isDeterministic(cause);
-    const read = createBreaker((key) => readWithRetry(key), { ...breaker, isFailure, now });
+    const read = createBreaker((key) => readWithRetry(key), {
+      ...breaker,
+      isFailure,
+      now,
+      onChange: onBreakerChange,
+    });
     return { enabled: true, get: (key) => inFlight.get(key) ?? share(key, read(key)) };
   }
 

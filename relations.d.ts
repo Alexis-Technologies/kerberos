@@ -62,10 +62,11 @@ export type RelationRequestEndEvent = RelationRequestEventBase & {
   success: boolean;
   error?: string;
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments. */
   enriched?: true;
 };
-export type RelationRequestErrorEvent = RelationRequestEventBase & { error: string; errorName?: string };
+export type RelationRequestErrorEvent = RelationRequestEventBase & { error: string; errorName?: string; errorCode?: string };
 export type RelationCheckedEvent = RelationRequestEventBase & {
   resource: { kind: string; id: string };
   relation: string;
@@ -81,6 +82,7 @@ export type RelationCacheEvent = {
   callId: string | null;
   error?: string;
   errorName?: string;
+  errorCode?: string;
 };
 
 /**

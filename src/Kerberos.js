@@ -30,7 +30,7 @@ const {
   KerberosRelationsError,
   KerberosValidationError,
 } = require('./errors.js');
-const { isKerberosError, messageOf, toValidationError } = require('./error-tools.js');
+const { errorIdentity, isKerberosError, messageOf, toValidationError } = require('./error-tools.js');
 const { readEngineOptions } = require('./engine-options.js');
 const { getOwn, setOwn } = require('./own-property.js');
 const { assertDerivedRoles } = require('./policy-checks.js');
@@ -44,7 +44,7 @@ const { DerivedRoleView, NO_DERIVED_ROLES } = require('./derivedRoleView.js');
 const { createAjvAdapter, parseWithValidation, registerAjvKeywords } = require('./validation');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
-const { generateCallId, getNow } = require('./runtime/node.js');
+const { generateCallId, getChannel, getNow } = require('./runtime/node.js');
 
 // Loaded on first use rather than at require time: most engines never
 // configure `schemas` or plan a query, and cold start pays for every module.
@@ -71,10 +71,12 @@ const duplicatePolicy = (kind, id, { version, scope }) =>
 
 /**
  * Key of a policy in the in-memory maps and the per-request memo. Ids, versions
- * and scopes may all contain dots, so the lengths keep `a.b` + `c` apart from
- * `a` + `b.c`.
+ * and scopes may contain dots and colons; NUL keeps `a.b` + `c` apart from `a` +
+ * `b.c`. A request that smuggles a NUL into an id has more of them than any key.
  */
-const policyKey = (id, version, scope) => `${id.length}.${version.length}.${id}${version}${scope}`;
+const policyKey = (id, version, scope) => `${id}\0${version}\0${scope}`;
+
+const OTHER_KIND = '_other';
 
 // Correlation fields of every engine event payload (the `fieldsOf` of the
 // shared lifecycle emitters in src/lifecycle.js).
@@ -486,8 +488,16 @@ class Kerberos {
     this.#derivedRoles = this.#getDerivedRolesMap(derivedRoles);
 
     this.#logger = createLoggerWriter(settings.logger);
-    this.#telemetry = createTelemetryWriter(settings.telemetry);
-    this.#cache = createCacheReader(settings.cache, cacheRetry, { now: getNow });
+    // `logger: false` silences the console warnings as well.
+    const silent = settings.logger === false;
+    this.#cache = createCacheReader(settings.cache, cacheRetry, {
+      now: getNow,
+      onBreakerChange: (state) => this.#recordBreakerChange(state),
+    });
+    // With a cache any kind may have a policy, so only a static engine can tell
+    // a known kind from an invented one.
+    const kindLabel = this.#cache.enabled ? undefined : this.#createKindLabel();
+    this.#telemetry = createTelemetryWriter(settings.telemetry, { kindLabel });
     if (!this.#cache.enabled) this.#assertImports();
     // Built after the telemetry writer so swallowed-sink failures count from
     // the very first request. The hook runner validates its option (TypeError
@@ -497,6 +507,7 @@ class Kerberos {
       telemetry: this.#telemetry,
       prefix: 'Kerberos.js',
       unaffected: 'authorization is unaffected',
+      silent,
     });
     this.#hooks = createHookRunner(hooks, {
       onSwallowed: (error) => this.#observabilityFailure(error, 'hooks'),
@@ -507,7 +518,8 @@ class Kerberos {
     this.#events = createEventHub({
       allowed: ENGINE_EVENTS,
       maxListeners,
-      onLeak: createLeakReporter('Kerberos.js'),
+      onLeak: createLeakReporter('Kerberos.js', silent),
+      getChannel,
       onSwallowed: (error) => this.#observabilityFailure(error, 'events'),
     });
 
@@ -534,7 +546,7 @@ class Kerberos {
   // Guarded observability signals for cache lookups: a debug log entry plus
   // the kerberos.cache.requests counter with result hit/miss/error.
   #recordCacheResult(key, result, error) {
-    this.#telemetry.recordCacheRequest(result);
+    this.#telemetry.recordCacheRequest(result, undefined, error);
     // No callId here on purpose: the lookup path has no request context and
     // threading one through the chain resolvers is not worth its cost —
     // parity with the `Cache.*` log entries below, which lack it too.
@@ -557,6 +569,37 @@ class Kerberos {
       // Audit logging must never break authorization.
       this.#observabilityFailure(sinkError);
     }
+  }
+
+  #recordBreakerChange(state) {
+    this.#telemetry.recordBreakerChange(state);
+    if (this.#events.wants('cache:breaker')) this.#events.emit('cache:breaker', { state });
+    if (!this.#logger.enabled) return;
+    const entry = { timestamp: new Date().toISOString(), event: 'Cache.breaker', state };
+    const message = `Kerberos.js cache circuit is ${state}`;
+    try {
+      if (state === 'open') this.#logger.error(entry, message);
+      else this.#logger.info(entry, message);
+    } catch (sinkError) {
+      this.#observabilityFailure(sinkError);
+    }
+  }
+
+  /**
+   * Maps a requested kind to a metric label: the spelling of the policies, or
+   * `_other` for a kind none of them names. The kind of a request comes from the
+   * caller, and every new label is a new metric series.
+   */
+  #createKindLabel() {
+    const labels = new Map();
+    const add = (kind) => {
+      if (!kind.includes('*')) labels.set(sanitizeResourceKind(kind), kind);
+    };
+    for (const policies of [this.#principalPolicies, this.#rolePolicies]) {
+      for (const policy of policies.values()) for (const rule of policy.rules ?? []) add(rule.resource);
+    }
+    for (const policy of this.#resourcePolicies.values()) add(policy.kind);
+    return (kind) => labels.get(sanitizeResourceKind(kind)) ?? OTHER_KIND;
   }
 
   async #resolveFromCache(key, build) {
@@ -972,7 +1015,7 @@ class Kerberos {
           timestamp: new Date().toISOString(),
           reqKind,
           event: `${reqKind}.error`,
-          errorName: error?.name,
+          ...errorIdentity(error),
           errorMessage: error?.message,
           stack: error?.stack,
         },
@@ -1892,7 +1935,7 @@ class Kerberos {
       actions: Object.freeze(actions),
       outputs: [],
       reason: 'evaluation-error',
-      errorName: error?.name,
+      ...errorIdentity(error),
     });
   }
 
@@ -1915,6 +1958,7 @@ class Kerberos {
       if (first?.reason === 'evaluation-error') {
         payload.reason = 'evaluation-error';
         payload.errorName = first.errorName;
+        if (first.errorCode !== undefined) payload.errorCode = first.errorCode;
       }
       this.#events.emit('decision', payload);
     }
@@ -2033,7 +2077,7 @@ class Kerberos {
             run.enriched,
           );
           const meta = {
-            actions: { [action]: { reason: 'evaluation-error', errorName: error?.name } },
+            actions: { [action]: { reason: 'evaluation-error', ...errorIdentity(error) } },
             effectiveDerivedRoles: [],
           };
           const input = [{ req, result: { effects: new Map([[action, Effect.Deny]]), outputs: new Map(), meta } }];
@@ -2157,7 +2201,7 @@ class Kerberos {
             for (const action of req.actions) {
               setOwn(deniedActions, action, effectAsBoolean ? false : Effect.Deny);
               deniedEffects.set(action, Effect.Deny);
-              setOwn(actionsMeta, action, { reason: 'evaluation-error', errorName: error?.name });
+              setOwn(actionsMeta, action, { reason: 'evaluation-error', ...errorIdentity(error) });
             }
             const errorMeta = { actions: actionsMeta, effectiveDerivedRoles: [] };
             const failedResult = {

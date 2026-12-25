@@ -800,7 +800,7 @@ const kerberos = new Kerberos(policies, derivedRoles, {
 
 An option the engine does not know, or one of the wrong type, throws `KerberosConfigError` (`ALX_ERR_INVALID_OPTION`) at construction: `{ onerror: 'deny' }` or a `cache` without `get()` would otherwise switch a protection off without a word.
 
-- **`logger`** (boolean | KerberosLogger): Enable audit logging.
+- **`logger`** (boolean | KerberosLogger): Enable audit logging. `false` also silences the few `console.warn`s Kerberos prints without a logger (a failing listener or hook, a listener leak).
   - `true` keeps the legacy console behavior with `group + summary + table + debug(json)`
   - `false` or omitted disables logging
   - a custom `console`-like logger keeps the legacy table/json flow
@@ -2049,20 +2049,22 @@ const kerberos2 = new Kerberos(policies, derivedRoles, {
 
 Works out of the box with any registered SDK (e.g. `NodeSDK` from `@opentelemetry/sdk-node`); with no SDK registered, everything no-ops.
 
-**Spans** — one per public call: `Kerberos.isAllowed` (decision attributes on the span), `Kerberos.checkResources` (one `kerberos.decision` event per resource × action) and `Kerberos.planResources` (plan attributes: `kerberos.plan.kind`, `kerberos.plan.actions_count`, `kerberos.plan.opaque_count`, `kerberos.plan.relation_count`); the built-in ReBAC resolver adds `Kerberos.relations.check` / `.list` / `.lookupSubjects` / `.lookupResources` when given its own `telemetry` option (see [Resolver telemetry](#resolver-telemetry)). When relation-backed derived roles resolve through the `relations` seam, the request span additionally carries `kerberos.relations.count` and `kerberos.relations.duration_ms` — so relation latency is attributable even with a **custom** resolver that has no instrumentation of its own. The span is started **active**, so spans created inside — e.g. an auto-instrumented Redis cache behind the `cache` option, or resolver spans under an engine span — nest correctly. Attributes include `kerberos.call_id`, `kerberos.req_id`, `kerberos.resource.kind`, `kerberos.action`, `kerberos.allowed` / `kerberos.effect`, `kerberos.matched_policy` / `kerberos.matched_rule` / `kerberos.matched_scope`, and identity attributes `kerberos.principal.id` / `kerberos.resource.id`. On errors the span gets `ERROR` status plus an exception event — error-handling behavior itself is controlled solely by the [`onError`](#configuration-options) option, never by telemetry or logging.
+**Spans** — one per public call: `Kerberos.isAllowed` (decision attributes on the span), `Kerberos.checkResources` (one `kerberos.decision` event per resource × action) and `Kerberos.planResources` (plan attributes: `kerberos.plan.kind`, `kerberos.plan.actions_count`, `kerberos.plan.opaque_count`, `kerberos.plan.relation_count`); the built-in ReBAC resolver adds `Kerberos.relations.check` / `.list` / `.lookupSubjects` / `.lookupResources` when given its own `telemetry` option (see [Resolver telemetry](#resolver-telemetry)). When relation-backed derived roles resolve through the `relations` seam, the request span additionally carries `kerberos.relations.count` and `kerberos.relations.duration_ms` — so relation latency is attributable even with a **custom** resolver that has no instrumentation of its own. The span is started **active**, so spans created inside — e.g. an auto-instrumented Redis cache behind the `cache` option, or resolver spans under an engine span — nest correctly. Attributes include `kerberos.call_id`, `kerberos.req_id`, `kerberos.resource.kind`, `kerberos.action`, `kerberos.allowed` / `kerberos.effect`, `kerberos.matched_policy` / `kerberos.matched_rule` / `kerberos.matched_scope`, and identity attributes `kerberos.principal.id` / `kerberos.resource.id`. On errors the span gets `ERROR` status, `error.type` with the `ALX_ERR_*` code, plus an exception event — error-handling behavior itself is controlled solely by the [`onError`](#configuration-options) option, never by telemetry or logging.
 
-**Metrics** — six instruments:
+**Metrics** — eight instruments:
 
 | Instrument | Type | Unit | Attributes |
 | ---------- | ---- | ---- | ---------- |
 | `kerberos.decisions` | Counter | `{decision}` | `kerberos.effect`, `kerberos.resource.kind` |
 | `kerberos.plans` | Counter | `{plan}` | `kerberos.plan.kind`, `kerberos.resource.kind` |
-| `kerberos.request.duration` | Histogram | `ms` | `kerberos.req_kind`, `error` |
-| `kerberos.cache.requests` | Counter | `{request}` | `kerberos.cache.result` (`hit`/`miss`/`error`), `kerberos.cache.kind` (only for ReBAC tuple reads: `relation`) |
+| `kerberos.request.duration` | Histogram | `ms` | `kerberos.req_kind`, `error`, `error.type` (failed requests only: the `ALX_ERR_*` code) |
+| `kerberos.cache.requests` | Counter | `{request}` | `kerberos.cache.result` (`hit`/`miss`/`error`), `kerberos.cache.kind` (only for ReBAC tuple reads: `relation`), `error.type` (failed reads only: tells a corrupt document from a backend that is down) |
+| `kerberos.cache.breaker.changes` | Counter | `{change}` | `kerberos.cache.breaker.state` (`open`/`half-open`/`closed`), `kerberos.cache.kind` |
 | `kerberos.relations.checks` | Counter | `{check}` | `kerberos.relations.result` (`allow`/`deny`) |
-| `kerberos.observability.failures` | Counter | `{failure}` | `kerberos.observability.sink` (`logger`/`telemetry`/`hooks`/`events`) — swallowed sink failures. Authorization is never affected by a broken logger/exporter, but a non-zero rate here means audit or telemetry output is being **lost**; the engine also `console.warn`s once per instance and sink on the first swallowed logger/hook/listener failure. |
+| `kerberos.observability.failures` | Counter | `{failure}` | `kerberos.observability.sink` (`logger`/`telemetry`/`hooks`/`events`) — swallowed sink failures. Authorization is never affected by a broken logger/exporter, but a non-zero rate here means audit or telemetry output is being **lost**; the engine also `console.warn`s once per instance and sink on the first swallowed logger/hook/listener failure (`logger: false` silences that). |
+| `kerberos.hooks.duration` | Histogram | `ms` | `kerberos.hook` — the wall time of each awaited hook, its share of `kerberos.request.duration`. |
 
-> Metric attributes deliberately exclude actions and principals to keep cardinality bounded — they assume a bounded set of resource kinds.
+> Metric attributes deliberately exclude actions and principals to keep cardinality bounded. The kind of a request comes from the caller, so a kind no policy names is counted as `_other`. With a `cache` any kind may have a policy, so the kind is recorded as it came: validate it if callers can invent kinds.
 
 Notes:
 
@@ -2126,7 +2128,7 @@ Hooks may be sync or async; they are awaited. A hook changes the outcome in exac
 
 - `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the same principal/resource objects the engine evaluates (under Zod, the parsed output; **without a validation backend, the caller's own objects**). After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects without a validation backend and leaves no trace in the audit log. Enrich by returning a replacement instead.
 - `info` — `{ index, total, resource, actions }` (frozen): the resource's position in the request (`0` of `1` for `isAllowed`), the resource object and the requested actions.
-- `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
+- `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName?, errorCode? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
 - `summary` — `{ success, durationMs, error?, failClosed?, enriched? }`. `success` is `false` whenever the request failed, **including** when `onError: 'deny'` converted the failure into a fail-closed result — `failClosed: true` tells the two apart; `enriched: true` says `beforeRequest` replaced the arguments.
 
 #### Enriching a request
@@ -2209,7 +2211,7 @@ kerberos
   .on('request:end', ({ reqKind, durationMs, success }) => {
     metrics.timing('authz.request', durationMs, { reqKind, success });
   })
-  .on('cache:error', ({ key, errorName }) => alerts.notify(`policy cache read failed: ${key} (${errorName})`));
+  .on('cache:error', ({ key, errorCode }) => alerts.notify(`policy cache read failed: ${key} (${errorCode})`));
 ```
 
 `on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `KerberosConfigError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
@@ -2217,18 +2219,19 @@ kerberos
 | Event | Payload | When |
 | ----- | ------- | ---- |
 | `request:start` | `{ callId, reqKind, reqId? }` | Before argument validation, once per public call. |
-| `request:end` | `{ callId, reqKind, reqId?, durationMs, success, error?, errorName?, enriched? }` | Always, last. `success: false` on failure — also on the `onError: 'deny'` path. |
-| `request:error` | `{ callId, reqKind, reqId?, error, errorName }` | When the request failed (validation errors included). |
-| `decision` | `{ callId, reqKind, reqId?, index, principal, resource, actions, reason?, errorName?, enriched? }` | One per evaluated resource of `isAllowed` / `checkResources`; fail-closed decisions carry `reason: 'evaluation-error'`. |
+| `request:end` | `{ callId, reqKind, reqId?, durationMs, success, error?, errorName?, errorCode?, enriched? }` | Always, last. `success: false` on failure — also on the `onError: 'deny'` path. |
+| `request:error` | `{ callId, reqKind, reqId?, error, errorName, errorCode }` | When the request failed (validation errors included). |
+| `decision` | `{ callId, reqKind, reqId?, index, principal, resource, actions, reason?, errorName?, errorCode?, enriched? }` | One per evaluated resource of `isAllowed` / `checkResources`; fail-closed decisions carry `reason: 'evaluation-error'`. |
 | `plan` | `{ callId, reqKind, reqId?, principal, resource, actions, filterKind, opaqueCount, relationCount, enriched? }` | After `planResources` built its filter. |
 | `relations:resolved` | `{ callId, principal, resource, relations, granted, mode: 'list' \| 'check', durationMs }` | After the `relations` resolver answered for one resource. |
-| `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
+| `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName?, errorCode? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
+| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `cacheRetry.breaker` changed its state. |
 
 Rules every payload follows:
 
 - **Correlation** — every request-scoped payload carries the request's `callId` (the `kerberosCallId` of the response, the audit entries and the telemetry span), so a `decision` can be joined to its `request:end` and to the resolver's events (see below). `enriched: true` marks requests whose arguments a `beforeRequest` hook replaced.
 - **Identity only** — `principal` is `{ id, roles }` and `resource` is `{ kind, id, scope?, policyVersion? }`; attribute bags are never included (they may hold secrets). Hooks get the full context; events get correlation data. Unlike telemetry's `includeIdentity`, events are **not** gated: listeners run in-process, so the consumer owns the PII policy — project the payload before shipping it anywhere.
-- **No `Error` objects** — failures are a message string (`error`) plus `errorName`, safe to ship to metrics or alerting as-is.
+- **No `Error` objects** — failures are a message string (`error`) plus `errorName` and `errorCode`, safe to ship to metrics or alerting as-is. Match alerts on `errorCode`: the message text may change.
 - **Fresh objects** — each payload is built for that emission (only when someone listens); mutating it affects nothing.
 - **Contained listeners** — emission is synchronous and fire-and-forget. A listener that throws, or returns a rejecting promise, never affects the decision: the failure is counted on `kerberos.observability.failures{kerberos.observability.sink: 'events'}` and `console.warn`ed once per instance (asynchronously for a rejecting listener — after the response returned).
 - **Cheap and synchronous listeners** — synchronous listeners cost no promise (the emitter only allocates when a listener returns a thenable). An async listener is awaited by nobody: under load its pending work accumulates with no back-pressure, so do the I/O through your own bounded queue, not in the listener.
@@ -2239,9 +2242,31 @@ Subscribing is a startup concern. `on()` inside request handling is the classic 
 
 The emitter is a small built-in class, the same on Node.js and in the browser — `Kerberos` is **not** a `node:events` `EventEmitter` (`instanceof EventEmitter`, `events.once(kerberos, …)` or `addListener` do not apply; wrap `on`/`off` if you need them).
 
+#### Diagnostics channels
+
+On Node.js every event is also published on a [`node:diagnostics_channel`](https://nodejs.org/api/diagnostics_channel.html), so instrumentation can subscribe once per process without a reference to the `Kerberos` instance. The message is `{ event, source, ...payload }`, where `source` is `'engine'` or `'relations'` (the built-in resolver):
+
+| Channel | Events |
+| ------- | ------ |
+| `alexify:kerberos:request` | `request:start`, `request:end`, `request:error` |
+| `alexify:kerberos:decision` | `decision` |
+| `alexify:kerberos:plan` | `plan` |
+| `alexify:kerberos:relations` | `relations:resolved`, `relation:checked` |
+| `alexify:kerberos:cache` | `cache:hit`, `cache:miss`, `cache:error`, `cache:breaker` |
+
+```javascript
+const diagnostics = require('node:diagnostics_channel');
+
+diagnostics.subscribe('alexify:kerberos:decision', ({ principal, resource, actions }) => {
+  audit.push({ principal: principal.id, resource, actions });
+});
+```
+
+A channel without subscribers costs nothing: no payload is built. In browsers there are no channels.
+
 #### Resolver events
 
-The built-in `RelationResolver` emits `request:start` / `request:end` / `request:error` (`{ callId, kind: 'check' | 'list' | 'lookupSubjects' | 'lookupResources', … }`), `relation:checked` (`{ callId, kind, resource: { kind, id }, relation, subject, allowed, enriched? }` — one per relation or permission checked) and `cache:hit` / `cache:miss` / `cache:error` for tuple-document reads (`{ key, kind: 'relation', callId, error?, errorName? }`). When the engine calls the resolver through the `relations` seam, `callId` is the engine's `kerberosCallId`, so resolver and engine events line up; standalone calls get a generated id.
+The built-in `RelationResolver` emits `request:start` / `request:end` / `request:error` (`{ callId, kind: 'check' | 'list' | 'lookupSubjects' | 'lookupResources', … }`), `relation:checked` (`{ callId, kind, resource: { kind, id }, relation, subject, allowed, enriched? }` — one per relation or permission checked) and `cache:hit` / `cache:miss` / `cache:error` for tuple-document reads (`{ key, kind: 'relation', callId, error?, errorName?, errorCode? }`, and `cache:breaker` as in the engine). When the engine calls the resolver through the `relations` seam, `callId` is the engine's `kerberosCallId`, so resolver and engine events line up; standalone calls get a generated id.
 
 ### Hooks vs events
 

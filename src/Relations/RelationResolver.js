@@ -43,7 +43,7 @@ const {
 const { resolveValidationAdapter } = require('../validation');
 // Platform runtime: bundlers swap this for `./runtime/browser.js` via the
 // package.json `browser` field map when targeting the browser.
-const { generateCallId, getNow } = require('../runtime/node.js');
+const { generateCallId, getChannel, getNow } = require('../runtime/node.js');
 
 // Swallowed-sink labels (the resolver's logger is a diagnostics sink, not an
 // audit sink) and the correlation fields of every resolver event payload.
@@ -341,8 +341,13 @@ class RelationResolver {
       // wave that scales with tuple volume, not schema size).
       maxConcurrency: readLimit(options, 'maxConcurrency', DEFAULT_MAX_CONCURRENCY),
     };
-    this.#reader = createCacheReader(options.cache, readCacheRetry(options), { now: getNow });
+    this.#reader = createCacheReader(options.cache, readCacheRetry(options), {
+      now: getNow,
+      onBreakerChange: (state) => this.#recordBreakerChange(state),
+    });
     this.#log = createLoggerWriter(options.logger);
+    // `logger: false` silences the console warnings as well.
+    const silent = options.logger === false;
     this.#telemetry = createTelemetryWriter(options.telemetry);
     // The runner validates the option (TypeError on unknown/non-function
     // hooks, like the engine's — not KerberosRelationsError).
@@ -351,6 +356,7 @@ class RelationResolver {
       prefix: 'Kerberos.js relations',
       labels: SINK_LABELS,
       unaffected: 'resolution is unaffected',
+      silent,
     });
     this.#hooks = createHookRunner(hooks, {
       allowed: RESOLVER_HOOKS,
@@ -362,7 +368,9 @@ class RelationResolver {
     this.#events = createEventHub({
       allowed: RESOLVER_EVENTS,
       maxListeners: readMaxListeners(options),
-      onLeak: createLeakReporter('Kerberos.js relations'),
+      onLeak: createLeakReporter('Kerberos.js relations', silent),
+      getChannel,
+      source: 'relations',
       onSwallowed: (error) => this.#observabilityFailure(error, 'events'),
     });
     this.#includeIdentity = options.telemetry?.includeIdentity !== false;
@@ -884,11 +892,17 @@ class RelationResolver {
   // 'relation') plus the cache:* event, correlated through the session's
   // callId (the engine's kerberosCallId when called through the seam).
   #recordCacheResult(session, key, result, error) {
-    this.#telemetry.recordCacheRequest(result, CACHE_KIND_RELATION);
+    this.#telemetry.recordCacheRequest(result, CACHE_KIND_RELATION, error);
     if (!this.#events.wants(CACHE_EVENTS[result])) return;
     const payload = { key, kind: CACHE_KIND_RELATION, callId: session?.callId ?? null };
     if (error !== undefined) withErrorFields(payload, error);
     this.#events.emit(CACHE_EVENTS[result], payload);
+  }
+
+  #recordBreakerChange(state) {
+    this.#telemetry.recordBreakerChange(state, CACHE_KIND_RELATION);
+    if (this.#events.wants('cache:breaker')) this.#events.emit('cache:breaker', { state, kind: CACHE_KIND_RELATION });
+    this.#logDebug({ event: 'Cache.breaker', state }, `Kerberos.js relations cache circuit is ${state}`);
   }
 
   // Swallowed sink failures stay swallowed but must not be invisible: count

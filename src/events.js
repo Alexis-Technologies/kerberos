@@ -136,6 +136,7 @@ const ENGINE_EVENTS = Object.freeze([
   'cache:hit',
   'cache:miss',
   'cache:error',
+  'cache:breaker',
 ]);
 
 const RESOLVER_EVENTS = Object.freeze([
@@ -146,7 +147,27 @@ const RESOLVER_EVENTS = Object.freeze([
   'cache:hit',
   'cache:miss',
   'cache:error',
+  'cache:breaker',
 ]);
+
+// The diagnostics channel every event is also published on, by its prefix.
+const CHANNEL_NAMES = Object.freeze({
+  request: 'alexify:kerberos:request',
+  decision: 'alexify:kerberos:decision',
+  plan: 'alexify:kerberos:plan',
+  relations: 'alexify:kerberos:relations',
+  relation: 'alexify:kerberos:relations',
+  cache: 'alexify:kerberos:cache',
+});
+
+const openChannels = (eventNames, getChannel) => {
+  const channels = new Map();
+  for (const eventName of eventNames) {
+    const prefix = eventName.split(':', 1)[0];
+    channels.set(eventName, getChannel(CHANNEL_NAMES[prefix]));
+  }
+  return channels;
+};
 
 const DEFAULT_MAX_LISTENERS = 10;
 
@@ -172,16 +193,30 @@ function assertListener(listener) {
  *   `removeAllListeners(name?)` maps to the emitter's `clear`;
  * - `maxListeners` (default 10, `0` disables) is leak detection, never a
  *   limit: the first subscription past it calls `onLeak(name, count, max)`
- *   once per event name — a per-request `on()` is the classic mistake.
+ *   once per event name — a per-request `on()` is the classic mistake;
+ * - with `getChannel` every event also goes to its `alexify:kerberos:*`
+ *   diagnostics channel as `{ event, source, ...payload }`, so tracing can
+ *   subscribe without holding the instance. A channel without subscribers
+ *   counts as no listener.
  *
  * @param {{
  *   onSwallowed?: (error: unknown, eventName: string) => void,
  *   allowed?: readonly string[] | null,
  *   maxListeners?: number,
  *   onLeak?: (eventName: string, count: number, max: number) => void,
+ *   getChannel?: ((name: string) => { hasSubscribers: boolean, publish: (message: object) => void }) | null,
+ *   source?: string,
  * }} [options]
  */
-function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MAX_LISTENERS, onLeak } = {}) {
+function createEventHub({
+  onSwallowed,
+  allowed = null,
+  maxListeners = DEFAULT_MAX_LISTENERS,
+  onLeak,
+  getChannel = null,
+  source = 'engine',
+} = {}) {
+  const channels = openChannels(getChannel === null ? [] : allowed, getChannel);
   const emitter = new Emitter();
   const swallow = typeof onSwallowed === 'function' ? onSwallowed : () => {};
   const allowedSet = allowed ? new Set(allowed) : null;
@@ -228,7 +263,9 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
     // True while anything is subscribed — derived, so unsubscribing restores
     // the callers' fast paths.
     get active() {
-      return emitter.hasListeners();
+      if (emitter.hasListeners()) return true;
+      for (const channel of channels.values()) if (channel.hasSubscribers) return true;
+      return false;
     },
     on(eventName, listener) {
       subscribe(eventName, listener, false);
@@ -250,9 +287,15 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
       return emitter.listenerCount(eventName);
     },
     wants(eventName) {
-      return emitter.hasListeners() && emitter.listenerCount(eventName) > 0;
+      if (emitter.hasListeners() && emitter.listenerCount(eventName) > 0) return true;
+      const channel = channels.get(eventName);
+      return channel !== undefined && channel.hasSubscribers;
     },
     emit(eventName, payload) {
+      const channel = channels.get(eventName);
+      if (channel !== undefined && channel.hasSubscribers) {
+        channel.publish({ event: eventName, source, ...payload });
+      }
       const pending = emitter.emit(eventName, payload);
       if (pending === RESOLVED) return;
       pending.then(undefined, (error) => report(error, eventName));
@@ -261,4 +304,4 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
   return hub;
 }
 
-module.exports = { DEFAULT_MAX_LISTENERS, ENGINE_EVENTS, Emitter, RESOLVER_EVENTS, createEventHub };
+module.exports = { CHANNEL_NAMES, DEFAULT_MAX_LISTENERS, ENGINE_EVENTS, Emitter, RESOLVER_EVENTS, createEventHub };

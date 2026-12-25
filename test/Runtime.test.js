@@ -24,7 +24,7 @@ describe('Runtime modules', () => {
   describe('interface parity', () => {
     it('should export the exact same interface from both runtimes', () => {
       assert.deepEqual(Object.keys(nodeRuntime).sort(), Object.keys(browserRuntime).sort());
-      assert.deepEqual(Object.keys(nodeRuntime).sort(), ['generateCallId', 'getNow']);
+      assert.deepEqual(Object.keys(nodeRuntime).sort(), ['generateCallId', 'getChannel', 'getNow']);
       assert.equal(typeof nodeRuntime.generateCallId, 'function');
       assert.equal(typeof nodeRuntime.getNow, 'function');
       assert.equal(typeof browserRuntime.generateCallId, 'function');

@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const diagnostics = require('node:diagnostics_channel');
 
 /**
  * Node.js platform runtime. The browser counterpart (`./browser.js`) is
@@ -25,4 +26,13 @@ const getNow = () => {
   return seconds * 1e3 + nanoseconds / 1e6;
 };
 
-module.exports = { generateCallId, getNow };
+/**
+ * A named diagnostics channel. Only plain channels: `tracingChannel` does not
+ * exist on every supported Node.js version.
+ *
+ * @param {string} name
+ * @returns {{ hasSubscribers: boolean, publish: (message: object) => void }}
+ */
+const getChannel = (name) => diagnostics.channel(name);
+
+module.exports = { generateCallId, getChannel, getNow };

@@ -46,6 +46,12 @@ compared with a live 0.55.0 PDP.
 - **An `AbortSignal` for user code.** `relations.check` and `relations.list` get
   `signal` among their options, every hook gets `{ signal }` as its last
   argument. It is aborted when that call exceeds its timeout.
+- **Diagnostics channels** `alexify:kerberos:{request,decision,plan,relations,cache}`
+  on Node.js carry every event, so tracing can subscribe without the instance.
+- **`errorCode`** next to `errorName` in events, audit entries and
+  `meta.actions`, and `error.type` on failed spans, request durations and cache
+  reads.
+- **The `cache:breaker` event and the `kerberos.cache.breaker.changes` counter.**
 - **`conformance/invalid/`**: policies that both Kerberos and Cerbos must refuse.
 - **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
   why the call failed, so callers no longer match message text. The codes are a
@@ -85,6 +91,10 @@ compared with a live 0.55.0 PDP.
 
 ### Changed
 
+- **`logger: false` silences the `console.warn`s** about a failing listener, hook or
+  logger and about listener leaks. Without a `logger` they are still printed.
+- **A resource kind no policy names is counted as `_other`** in the metrics of an
+  engine without a cache: callers could create a metric series per invented kind.
 - **Fewer and shorter waits for a cache.** Overlapping reads of one key share one
   call across requests: a hundred concurrent checks of one scope take 9 reads
   instead of 900. The scopes of a chain are read together, and so are role and

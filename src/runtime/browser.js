@@ -34,4 +34,9 @@ const generateCallId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.
  */
 const getNow = () => (globalThis.performance ? globalThis.performance.now() : Date.now());
 
-module.exports = { generateCallId, getNow };
+const SILENT_CHANNEL = Object.freeze({ hasSubscribers: false, publish() {} });
+
+/** Browsers have no diagnostics channels, so nobody can subscribe to one. */
+const getChannel = () => SILENT_CHANNEL;
+
+module.exports = { generateCallId, getChannel, getNow };

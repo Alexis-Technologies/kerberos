@@ -54,7 +54,7 @@ Hooks may be sync or async; they are awaited. A hook changes the outcome in exac
 
 - `ctx` — one **frozen** object shared by every hook of the request: `{ reqKind: 'IsAllowed' | 'CheckResources' | 'PlanResources', callId, reqId?, args, enriched }`. `callId` is the request's `kerberosCallId` (the same one audit logs, telemetry spans and events carry); `args` are the **validated** arguments of the method — the same principal/resource objects the engine evaluates (under Zod, the parsed output; **without a validation backend, the caller's own objects**). After an enrichment `args` reads the replacement and `enriched` is `true`. Assigning `ctx.args` throws in strict mode: mutating the arguments in place is **not** the contract — it leaks into the caller's objects without a validation backend and leaves no trace in the audit log. Enrich by returning a replacement instead.
 - `info` — `{ index, total, resource, actions }` (frozen): the resource's position in the request (`0` of `1` for `isAllowed`), the resource object and the requested actions.
-- `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
+- `result` — `{ actions: { [action]: 'EFFECT_ALLOW' | 'EFFECT_DENY' }, outputs, validationErrors?, meta?, reason?, errorName?, errorCode? }` (frozen), always with canonical `EFFECT_*` strings (never the `effectAsBoolean` view). For a resource whose evaluation failed, every action is `EFFECT_DENY`, `reason` is `'evaluation-error'` and `errorName` names the error — the same marker the `decision` event and the audit entry carry.
 - `summary` — `{ success, durationMs, error?, failClosed?, enriched? }`. `success` is `false` whenever the request failed, **including** when `onError: 'deny'` converted the failure into a fail-closed result — `failClosed: true` tells the two apart; `enriched: true` says `beforeRequest` replaced the arguments.
 
 ### Enriching a request
@@ -164,7 +164,7 @@ kerberos
   .on('request:end', ({ reqKind, durationMs, success }) => {
     metrics.timing('authz.request', durationMs, { reqKind, success });
   })
-  .on('cache:error', ({ key, errorName }) => alerts.notify(`policy cache read failed: ${key} (${errorName})`));
+  .on('cache:error', ({ key, errorCode }) => alerts.notify(`policy cache read failed: ${key} (${errorCode})`));
 ```
 
 `on` / `once` / `off` / `removeAllListeners` are chainable; `listenerCount(name)` reports subscriptions. Unknown event names are a type error in TypeScript **and** a `KerberosConfigError` at runtime (a typo cannot register a listener that never fires). There is deliberately **no public `emit`** (events are the engine's outbound signal — a consumer must not be able to forge `decision` entries into an audit pipeline) and no bare `'error'` event.
@@ -172,18 +172,19 @@ kerberos
 | Event | Payload | When |
 | ----- | ------- | ---- |
 | `request:start` | `{ callId, reqKind, reqId? }` | Before argument validation, once per public call. |
-| `request:end` | `{ callId, reqKind, reqId?, durationMs, success, error?, errorName?, enriched? }` | Always, last. `success: false` on failure — also on the `onError: 'deny'` path. |
-| `request:error` | `{ callId, reqKind, reqId?, error, errorName }` | When the request failed (validation errors included). |
-| `decision` | `{ callId, reqKind, reqId?, index, principal, resource, actions, reason?, errorName?, enriched? }` | One per evaluated resource of `isAllowed` / `checkResources`; fail-closed decisions carry `reason: 'evaluation-error'`. |
+| `request:end` | `{ callId, reqKind, reqId?, durationMs, success, error?, errorName?, errorCode?, enriched? }` | Always, last. `success: false` on failure — also on the `onError: 'deny'` path. |
+| `request:error` | `{ callId, reqKind, reqId?, error, errorName, errorCode }` | When the request failed (validation errors included). |
+| `decision` | `{ callId, reqKind, reqId?, index, principal, resource, actions, reason?, errorName?, errorCode?, enriched? }` | One per evaluated resource of `isAllowed` / `checkResources`; fail-closed decisions carry `reason: 'evaluation-error'`. |
 | `plan` | `{ callId, reqKind, reqId?, principal, resource, actions, filterKind, opaqueCount, relationCount, enriched? }` | After `planResources` built its filter. |
 | `relations:resolved` | `{ callId, principal, resource, relations, granted, mode: 'list' \| 'check', durationMs }` | After the `relations` resolver answered for one resource. |
-| `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
+| `cache:hit` / `cache:miss` / `cache:error` | `{ key, error?, errorName?, errorCode? }` | Per policy-cache read. No `callId`: the lookup path has no request context (parity with the `Cache.*` log entries). |
+| `cache:breaker` | `{ state: 'open' \| 'half-open' \| 'closed' }` | The circuit of `cacheRetry.breaker` changed its state. |
 
 Rules every payload follows:
 
 - **Correlation** — every request-scoped payload carries the request's `callId` (the `kerberosCallId` of the response, the audit entries and the telemetry span), so a `decision` can be joined to its `request:end` and to the resolver's events (see below). `enriched: true` marks requests whose arguments a `beforeRequest` hook replaced.
 - **Identity only** — `principal` is `{ id, roles }` and `resource` is `{ kind, id, scope?, policyVersion? }`; attribute bags are never included (they may hold secrets). Hooks get the full context; events get correlation data. Unlike telemetry's `includeIdentity`, events are **not** gated: listeners run in-process, so the consumer owns the PII policy — project the payload before shipping it anywhere.
-- **No `Error` objects** — failures are a message string (`error`) plus `errorName`, safe to ship to metrics or alerting as-is.
+- **No `Error` objects** — failures are a message string (`error`) plus `errorName` and `errorCode`, safe to ship to metrics or alerting as-is. Match alerts on `errorCode`: the message text may change.
 - **Fresh objects** — each payload is built for that emission (only when someone listens); mutating it affects nothing.
 - **Contained listeners** — emission is synchronous and fire-and-forget. A listener that throws, or returns a rejecting promise, never affects the decision: the failure is counted on `kerberos.observability.failures{kerberos.observability.sink: 'events'}` and `console.warn`ed once per instance (asynchronously for a rejecting listener — after the response returned).
 - **Cheap and synchronous listeners** — synchronous listeners cost no promise (the emitter only allocates when a listener returns a thenable). An async listener is awaited by nobody: under load its pending work accumulates with no back-pressure, so do the I/O through your own bounded queue, not in the listener.
@@ -194,9 +195,31 @@ Subscribing is a startup concern. `on()` inside request handling is the classic 
 
 The emitter is a small built-in class, the same on Node.js and in the browser — `Kerberos` is **not** a `node:events` `EventEmitter` (`instanceof EventEmitter`, `events.once(kerberos, …)` or `addListener` do not apply; wrap `on`/`off` if you need them).
 
+### Diagnostics channels
+
+On Node.js every event is also published on a [`node:diagnostics_channel`](https://nodejs.org/api/diagnostics_channel.html), so instrumentation can subscribe once per process without a reference to the `Kerberos` instance. The message is `{ event, source, ...payload }`, where `source` is `'engine'` or `'relations'` (the built-in resolver):
+
+| Channel | Events |
+| ------- | ------ |
+| `alexify:kerberos:request` | `request:start`, `request:end`, `request:error` |
+| `alexify:kerberos:decision` | `decision` |
+| `alexify:kerberos:plan` | `plan` |
+| `alexify:kerberos:relations` | `relations:resolved`, `relation:checked` |
+| `alexify:kerberos:cache` | `cache:hit`, `cache:miss`, `cache:error`, `cache:breaker` |
+
+```javascript
+const diagnostics = require('node:diagnostics_channel');
+
+diagnostics.subscribe('alexify:kerberos:decision', ({ principal, resource, actions }) => {
+  audit.push({ principal: principal.id, resource, actions });
+});
+```
+
+A channel without subscribers costs nothing: no payload is built. In browsers there are no channels.
+
 ### Resolver events
 
-The built-in `RelationResolver` emits `request:start` / `request:end` / `request:error` (`{ callId, kind: 'check' | 'list' | 'lookupSubjects' | 'lookupResources', … }`), `relation:checked` (`{ callId, kind, resource: { kind, id }, relation, subject, allowed, enriched? }` — one per relation or permission checked) and `cache:hit` / `cache:miss` / `cache:error` for tuple-document reads (`{ key, kind: 'relation', callId, error?, errorName? }`). When the engine calls the resolver through the `relations` seam, `callId` is the engine's `kerberosCallId`, so resolver and engine events line up; standalone calls get a generated id.
+The built-in `RelationResolver` emits `request:start` / `request:end` / `request:error` (`{ callId, kind: 'check' | 'list' | 'lookupSubjects' | 'lookupResources', … }`), `relation:checked` (`{ callId, kind, resource: { kind, id }, relation, subject, allowed, enriched? }` — one per relation or permission checked) and `cache:hit` / `cache:miss` / `cache:error` for tuple-document reads (`{ key, kind: 'relation', callId, error?, errorName?, errorCode? }`, and `cache:breaker` as in the engine). When the engine calls the resolver through the `relations` seam, `callId` is the engine's `kerberosCallId`, so resolver and engine events line up; standalone calls get a generated id.
 
 ## Hooks vs events
 

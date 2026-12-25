@@ -25,7 +25,7 @@ const kerberos = new Kerberos(policies, derivedRoles, {
 
 An option the engine does not know, or one of the wrong type, throws `KerberosConfigError` (`ALX_ERR_INVALID_OPTION`) at construction: `{ onerror: 'deny' }` or a `cache` without `get()` would otherwise switch a protection off without a word.
 
-- **`logger`** (boolean | KerberosLogger): Enable audit logging.
+- **`logger`** (boolean | KerberosLogger): Enable audit logging. `false` also silences the few `console.warn`s Kerberos prints without a logger (a failing listener or hook, a listener leak).
   - `true` keeps the legacy console behavior with `group + summary + table + debug(json)`
   - `false` or omitted disables logging
   - a custom `console`-like logger keeps the legacy table/json flow
