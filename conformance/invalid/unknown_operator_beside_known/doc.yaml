@@ -1,0 +1,16 @@
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: doc
+  rules:
+    - actions: ['delete']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+      condition:
+        match:
+          any:
+            of:
+              - expr: R.attr.public == true
+          nome:
+            of:
+              - expr: R.attr.locked == true

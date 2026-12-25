@@ -129,6 +129,12 @@ describe('a malformed policy is refused without a validation backend', () => {
     'an unknown key': [{ ...rule, condtion: { match: () => true } }],
     'a condition without match': [{ ...rule, condition: { macth: () => true } }],
     'an unknown condition operator': [{ ...rule, condition: { match: { al: [() => true] } } }],
+    'an unknown condition operator next to a known one': [
+      { ...rule, condition: { match: { all: [() => true], nome: [() => true] } } },
+    ],
+    'an unknown condition operator inside a known one': [
+      { ...rule, condition: { match: { all: [{ any: [() => true], nome: [() => true] }] } } },
+    ],
     'an empty condition list': [{ ...rule, condition: { match: { all: [] } } }],
     'an expression that was not compiled': [{ ...rule, condition: { match: { $expr: 'true' } } }],
   };

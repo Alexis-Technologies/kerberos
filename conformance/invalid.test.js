@@ -41,6 +41,7 @@ const EXPECTED = {
   unknown_condition_operator: 'ALX_ERR_IMPORT_UNSUPPORTED',
   unknown_derived_role: 'ALX_ERR_UNRESOLVED_DERIVED_ROLE',
   unknown_function: 'ALX_ERR_IMPORT_UNSUPPORTED',
+  unknown_operator_beside_known: 'ALX_ERR_IMPORT_UNSUPPORTED',
 };
 
 const load = (dir) => {

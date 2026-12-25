@@ -31,7 +31,7 @@ const PRINCIPAL_RULE = new Set(['resource', 'actions']);
 const PRINCIPAL_ACTION = new Set(['name', 'action', 'effect', 'condition', 'output']);
 const ROLE_RULE = new Set(['name', 'resource', 'allowActions', 'condition', 'output']);
 const DEFINITION = new Set(['name', 'parentRoles', 'condition', 'relation']);
-const MATCH_OPERATORS = ['all', 'any', 'none'];
+const MATCH_OPERATORS = new Set(['all', 'any', 'none']);
 
 const refuse = (where, problem) => {
   throw new KerberosPolicyError(`Invalid policy ${where}: ${problem}`);
@@ -67,15 +67,16 @@ const assertMatch = (match, where) => {
   if (Object.prototype.hasOwnProperty.call(match, '$expr')) {
     refuse(where, 'the { $expr } is not compiled — pass the document through deserializePolicy() first');
   }
-  let known = 0;
-  for (const operator of MATCH_OPERATORS) {
-    if (!Object.prototype.hasOwnProperty.call(match, operator)) continue;
-    known++;
+  const operators = Object.keys(match);
+  if (operators.length === 0) refuse(where, `a condition needs one of ${[...MATCH_OPERATORS].join(', ')}`);
+  for (const operator of operators) {
+    // Next to a known operator it would be skipped, and `{ any: [...], nome:
+    // [isBlocked] }` would hold for those who are blocked.
+    if (!MATCH_OPERATORS.has(operator)) refuse(where, `unknown condition operator "${operator}"`);
     const list = match[operator];
     if (!Array.isArray(list) || list.length === 0) refuse(where, `"${operator}" must be a non-empty list`);
     for (let i = 0; i < list.length; i++) assertMatch(list[i], `${where}.${operator}[${i}]`);
   }
-  if (known === 0) refuse(where, `a condition needs one of ${MATCH_OPERATORS.join(', ')}`);
 };
 
 const assertCondition = (rule, where) => {
