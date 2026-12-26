@@ -9,31 +9,46 @@
  * (`%YAML`), explicit keys (`? `), multi-line plain scalars, tab indentation,
  * and `.inf` / `.nan` floats. Everything the parser does accept is verified
  * against the reference `yaml` package over the whole conformance corpus (see
- * test/CerbosYaml.test.js).
+ * tests/unit/cerbos-yaml.test.js).
  *
  * Platform-neutral: no Node builtins, safe for the browser bundle.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { setOwn } = require('../own-property.js');
+const { KerberosImportError, SYNTAX } = require('./errors.js');
 
-function fail(message, line) {
+const fail = (message, line) => {
+  throw new KerberosImportError(message, { code: SYNTAX, line });
+};
+
+/** Valid YAML outside the subset Cerbos policies are written in. */
+const unsupported = (message, line) => {
   throw new KerberosImportError(message, { line });
-}
+};
+
+const HEX_ESCAPE_DIGITS = { x: 2, u: 4, U: 8 };
+
+// Far deeper than any policy, and far from the end of the stack.
+const MAX_DEPTH = 100;
+
+const assertDepth = (depth, line) => {
+  if (depth > MAX_DEPTH) unsupported(`nesting deeper than ${MAX_DEPTH} levels`, line);
+};
 
 /** Leading-space count; tabs in indentation are rejected (as in YAML proper). */
-function indentOf(text, lineNo) {
+const indentOf = (text, lineNo) => {
   let i = 0;
   while (i < text.length && text[i] === ' ') i++;
   if (text[i] === '\t') fail('tab characters are not allowed in indentation', lineNo);
   return i;
-}
+};
 
 /**
  * Strips a trailing comment from a structural line: a `#` at content start or
  * preceded by whitespace, outside single/double quotes, starts a comment.
  * Never applied to block-scalar content lines (those keep `#` literally).
  */
-function stripComment(text) {
+const stripComment = (text) => {
   let quote = null;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -49,7 +64,7 @@ function stripComment(text) {
     }
   }
   return text.trimEnd();
-}
+};
 
 const INT_RE = /^[-+]?[0-9]+$/;
 const HEX_RE = /^0x[0-9a-fA-F]+$/;
@@ -58,17 +73,17 @@ const FLOAT_RE = /^[-+]?(\.[0-9]+|[0-9]+(\.[0-9]*)?)([eE][-+]?[0-9]+)?$/;
 const SPECIAL_FLOAT_RE = /^[-+]?\.(inf|Inf|INF|nan|NaN|NAN)$/;
 
 /** YAML 1.2 core-schema resolution for plain scalars, minus non-finite floats. */
-function resolvePlainScalar(text, lineNo) {
+const resolvePlainScalar = (text, lineNo) => {
   if (text === '' || text === '~' || text === 'null' || text === 'Null' || text === 'NULL') return null;
   if (text === 'true' || text === 'True' || text === 'TRUE') return true;
   if (text === 'false' || text === 'False' || text === 'FALSE') return false;
   if (INT_RE.test(text)) return parseInt(text, 10);
   if (HEX_RE.test(text)) return parseInt(text.slice(2), 16);
   if (OCT_RE.test(text)) return parseInt(text.slice(2), 8);
-  if (SPECIAL_FLOAT_RE.test(text)) fail(`non-finite float \`${text}\` is not supported`, lineNo);
+  if (SPECIAL_FLOAT_RE.test(text)) unsupported(`non-finite float \`${text}\` is not supported`, lineNo);
   if (FLOAT_RE.test(text)) return parseFloat(text);
   return text;
-}
+};
 
 const DOUBLE_ESCAPES = {
   0: '\0',
@@ -90,66 +105,75 @@ const DOUBLE_ESCAPES = {
   P: '\u2029',
 };
 
+/** Inside single quotes the only escape is a doubled quote. */
+const parseSingleQuoted = (text, start, lineNo) => {
+  let value = '';
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] !== "'") {
+      value += text[i];
+      i++;
+      continue;
+    }
+    if (text[i + 1] !== "'") return { value, end: i + 1 };
+    value += "'";
+    i += 2;
+  }
+  return fail('unterminated quoted string', lineNo);
+};
+
+/** The character an escape stands for, and where the text goes on. */
+const readEscape = (text, start, lineNo) => {
+  const esc = text[start + 1];
+  const len = HEX_ESCAPE_DIGITS[esc];
+  if (len === undefined) {
+    if (esc === undefined || !(esc in DOUBLE_ESCAPES)) fail(`unsupported escape \\${esc ?? ''}`, lineNo);
+    return { value: DOUBLE_ESCAPES[esc], end: start + 2 };
+  }
+  const hex = text.slice(start + 2, start + 2 + len);
+  if (hex.length !== len || !/^[0-9a-fA-F]+$/.test(hex)) fail(`invalid \\${esc} escape`, lineNo);
+  return { value: String.fromCodePoint(parseInt(hex, 16)), end: start + 2 + len };
+};
+
+const parseDoubleQuoted = (text, start, lineNo) => {
+  let value = '';
+  let i = start + 1;
+  while (i < text.length) {
+    if (text[i] === '"') return { value, end: i + 1 };
+    if (text[i] !== '\\') {
+      value += text[i];
+      i++;
+      continue;
+    }
+    const escape = readEscape(text, i, lineNo);
+    value += escape.value;
+    i = escape.end;
+  }
+  return fail('unterminated quoted string', lineNo);
+};
+
 /**
  * Parses a quoted scalar starting at `text[start]` (which is `'` or `"`).
  * Returns `{ value, end }` where `end` is the index just past the closing
  * quote. Quoted scalars must close on the same line (multi-line quoted
  * scalars are outside the subset).
  */
-function parseQuoted(text, start, lineNo) {
-  const quote = text[start];
-  let value = '';
-  let i = start + 1;
-  while (i < text.length) {
-    const ch = text[i];
-    if (quote === "'") {
-      if (ch === "'") {
-        if (text[i + 1] === "'") {
-          value += "'";
-          i += 2;
-          continue;
-        }
-        return { value, end: i + 1 };
-      }
-      value += ch;
-      i++;
-    } else {
-      if (ch === '"') return { value, end: i + 1 };
-      if (ch === '\\') {
-        const esc = text[i + 1];
-        if (esc === 'x' || esc === 'u' || esc === 'U') {
-          const len = esc === 'x' ? 2 : esc === 'u' ? 4 : 8;
-          const hex = text.slice(i + 2, i + 2 + len);
-          if (hex.length !== len || !/^[0-9a-fA-F]+$/.test(hex)) fail(`invalid \\${esc} escape`, lineNo);
-          value += String.fromCodePoint(parseInt(hex, 16));
-          i += 2 + len;
-          continue;
-        }
-        if (esc === undefined || !(esc in DOUBLE_ESCAPES)) fail(`unsupported escape \\${esc ?? ''}`, lineNo);
-        value += DOUBLE_ESCAPES[esc];
-        i += 2;
-        continue;
-      }
-      value += ch;
-      i++;
-    }
-  }
-  return fail('unterminated quoted string', lineNo);
-}
+const parseQuoted = (text, start, lineNo) =>
+  text[start] === "'" ? parseSingleQuoted(text, start, lineNo) : parseDoubleQuoted(text, start, lineNo);
 
-function rejectNodeProperties(text, lineNo, where) {
+const rejectNodeProperties = (text, lineNo, where) => {
   const ch = text[0];
-  if (ch === '&') fail(`anchors (\`&\`) are not supported${where}`, lineNo);
-  if (ch === '*') fail(`aliases (\`*\`) are not supported${where}`, lineNo);
-  if (ch === '!') fail(`tags (\`!\`) are not supported${where}`, lineNo);
+  if (ch === '&') unsupported(`anchors (\`&\`) are not supported${where}`, lineNo);
+  if (ch === '*') unsupported(`aliases (\`*\`) are not supported${where}`, lineNo);
+  if (ch === '!') unsupported(`tags (\`!\`) are not supported${where}`, lineNo);
   if (ch === '?' && (text.length === 1 || text[1] === ' ')) {
-    fail(`explicit keys (\`? \`) are not supported${where}`, lineNo);
+    unsupported(`explicit keys (\`? \`) are not supported${where}`, lineNo);
   }
   if (ch === '@' || ch === '`') fail(`reserved indicator \`${ch}\`${where}`, lineNo);
-}
+};
 
 /** Net `[`/`{` bracket depth of `text`, ignoring brackets inside quotes. */
-function flowDepth(text, lineNo) {
+const flowDepth = (text, lineNo) => {
   let depth = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
@@ -160,7 +184,7 @@ function flowDepth(text, lineNo) {
     else if (ch === ']' || ch === '}') depth--;
   }
   return depth;
-}
+};
 
 /** Recursive-descent parser for flow collections (`[...]` / `{...}`). */
 class FlowParser {
@@ -168,6 +192,7 @@ class FlowParser {
     this.text = text;
     this.lineNo = lineNo;
     this.pos = 0;
+    this.depth = 0;
   }
 
   skipSpaces() {
@@ -178,8 +203,13 @@ class FlowParser {
     this.skipSpaces();
     const ch = this.text[this.pos];
     if (ch === undefined) fail('unexpected end of flow collection', this.lineNo);
-    if (ch === '[') return this.parseSequence();
-    if (ch === '{') return this.parseMapping();
+    if (ch === '[' || ch === '{') {
+      this.depth++;
+      assertDepth(this.depth, this.lineNo);
+      const collection = ch === '[' ? this.parseSequence() : this.parseMapping();
+      this.depth--;
+      return collection;
+    }
     if (ch === "'" || ch === '"') {
       const { value, end } = parseQuoted(this.text, this.pos, this.lineNo);
       this.pos = end;
@@ -268,7 +298,7 @@ class FlowParser {
         value = ch === ',' || ch === '}' ? null : this.parseValue();
       }
       if (Object.prototype.hasOwnProperty.call(result, key)) fail(`duplicate mapping key \`${key}\``, this.lineNo);
-      result[key] = value;
+      setOwn(result, key, value);
       this.skipSpaces();
       const ch = this.text[this.pos];
       if (ch === ',') {
@@ -291,10 +321,10 @@ class FlowParser {
 
 /** Block-structure parser over one document's worth of lines. */
 class BlockParser {
-  /** @param {Array<{ text: string, lineNo: number }>} lines */
   constructor(lines) {
     this.lines = lines;
     this.index = 0;
+    this.depth = 0;
   }
 
   peek() {
@@ -317,7 +347,14 @@ class BlockParser {
     if (!line) return null;
     const indent = indentOf(line.text, line.lineNo);
     if (indent < minIndent) return null;
+    this.depth++;
+    assertDepth(this.depth, line.lineNo);
+    const node = this.parseNodeAt(indent, line);
+    this.depth--;
+    return node;
+  }
 
+  parseNodeAt(indent, line) {
     const content = stripComment(line.text).slice(indent);
     if (content === '-' || content.startsWith('- ')) return this.parseSequence(indent);
     rejectNodeProperties(content, line.lineNo, '');
@@ -389,7 +426,7 @@ class BlockParser {
       if (Object.prototype.hasOwnProperty.call(result, found.key)) {
         fail(`duplicate mapping key \`${found.key}\``, line.lineNo);
       }
-      result[found.key] = this.parseValueAfterKey(found.rest, indent, line);
+      setOwn(result, found.key, this.parseValueAfterKey(found.rest, indent, line));
     }
     return result;
   }
@@ -430,7 +467,7 @@ class BlockParser {
   parseScalarLine(indent, line) {
     const content = stripComment(line.text).slice(indent);
     if (content[0] === '|' || content[0] === '>') {
-      fail('a block scalar is only supported as a mapping value in this subset', line.lineNo);
+      unsupported('a block scalar is only supported as a mapping value in this subset', line.lineNo);
     }
     const value =
       content[0] === '[' || content[0] === '{'
@@ -441,7 +478,7 @@ class BlockParser {
     this.skipBlank();
     const next = this.peek();
     if (next && indentOf(next.text, next.lineNo) >= indent) {
-      fail('multi-line plain scalars are not supported — use a block scalar (`|` or `>`)', next.lineNo);
+      unsupported('multi-line plain scalars are not supported — use a block scalar (`|` or `>`)', next.lineNo);
     }
     return value;
   }
@@ -529,13 +566,13 @@ class BlockParser {
       return chomp === '+' ? '\n'.repeat(consumed.length) : '';
     }
 
-    const contentLines = consumed.map((line) => {
-      if (line.text.trim() === '') return line.text.length > contentIndent ? line.text.slice(contentIndent) : '';
-      if (indentOf(line.text, line.lineNo) < contentIndent) {
-        fail('block scalar line is less indented than the detected content indent', line.lineNo);
+    const contentLines = [];
+    for (const { text, lineNo } of consumed) {
+      if (text.trim() !== '' && indentOf(text, lineNo) < contentIndent) {
+        fail('block scalar line is less indented than the detected content indent', lineNo);
       }
-      return line.text.slice(contentIndent);
-    });
+      contentLines.push(text.slice(contentIndent));
+    }
 
     const body = style === '|' ? contentLines.join('\n') : foldLines(contentLines);
     // Chomping: `+` keeps every trailing newline (each trailing blank line
@@ -548,6 +585,8 @@ class BlockParser {
   }
 }
 
+const isIndented = (line) => line[0] === ' ' || line[0] === '\t';
+
 /**
  * Folded (`>`) scalar semantics, verified differentially against the
  * reference `yaml` package: a lone break between two base-indent text lines
@@ -555,8 +594,7 @@ class BlockParser {
  * adjacent to a more-indented line are literal (so a blank group touching an
  * indented line keeps one extra newline per indented side).
  */
-function foldLines(lines) {
-  const isIndented = (line) => line !== '' && (line[0] === ' ' || line[0] === '\t');
+const foldLines = (lines) => {
   let out = '';
   let i = 0;
 
@@ -587,17 +625,14 @@ function foldLines(lines) {
     else out += '\n'.repeat(blanks + (isIndented(line) ? 1 : 0) + (isIndented(next) ? 1 : 0));
   }
   return out;
-}
+};
 
 /**
  * Parses a YAML stream into an array of documents (one per `---` section).
  * Documents that contain only comments/blank lines are omitted.
- *
- * @param {string} text
- * @returns {unknown[]}
  */
-function parseYamlDocuments(text) {
-  if (typeof text !== 'string') throw new KerberosImportError('YAML input must be a string');
+const parseYamlDocuments = (text) => {
+  if (typeof text !== 'string') throw new KerberosImportError('YAML input must be a string', { code: SYNTAX });
   const rawLines = text.split(/\r\n|\r|\n/);
   // A trailing newline terminates the last line — it is not an extra blank
   // line (which would change `|+` / `>+` keep-chomping).
@@ -609,10 +644,10 @@ function parseYamlDocuments(text) {
     const lineNo = i + 1;
     const raw = rawLines[i];
     const trimmed = raw.trimEnd();
-    if (trimmed[0] === '%') fail('YAML directives (`%`) are not supported', lineNo);
+    if (trimmed[0] === '%') unsupported('YAML directives (`%`) are not supported', lineNo);
     if (trimmed === '---' || trimmed.startsWith('--- ') || trimmed.startsWith('---\t')) {
       const rest = stripComment(trimmed.slice(3)).trim();
-      if (rest !== '') fail('content on the `---` document marker line is not supported', lineNo);
+      if (rest !== '') unsupported('content on the `---` document marker line is not supported', lineNo);
       documents.push([]);
       continue;
     }
@@ -635,6 +670,6 @@ function parseYamlDocuments(text) {
     result.push(value);
   }
   return result;
-}
+};
 
 module.exports = { parseYamlDocuments };

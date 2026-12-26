@@ -1,3 +1,6 @@
+const { KerberosConfigError } = require('./errors.js');
+const { KINDS } = require('./parts.js');
+
 const LEGACY_EXCLUDED_FOR_TABLE = new Set([
   'principalRoles',
   'principalScope',
@@ -26,9 +29,7 @@ const LEGACY_READABLE_HEADERS_MAP = {
   meta: 'Meta',
 };
 
-function hasMethod(value, methodName) {
-  return typeof value?.[methodName] === 'function';
-}
+const hasMethod = (value, methodName) => typeof value?.[methodName] === 'function';
 
 // A console-like logger is identified by console-SPECIFIC methods (table /
 // group / groupEnd). A bare `.log` is deliberately NOT part of this test:
@@ -38,109 +39,88 @@ function hasMethod(value, methodName) {
 // (winston reads the first arg as a level) and the per-entry writes land on
 // `debug`, silently losing the audit trail. Only true console-likes have
 // table/group.
-function isConsoleLikeLogger(logger) {
+const isConsoleLikeLogger = (logger) => {
   return hasMethod(logger, 'table') || hasMethod(logger, 'group') || hasMethod(logger, 'groupEnd');
-}
+};
 
-function isStructuredLogger(logger) {
-  return hasMethod(logger, 'info') || hasMethod(logger, 'debug');
-}
+const isStructuredLogger = (logger) => hasMethod(logger, 'info') || hasMethod(logger, 'debug');
 
-function buildAuditEntries(input, reqKind, callId) {
+/**
+ * One entry per evaluated action. Fields that are not set stay out of the
+ * entry; they are added, not deleted, because `delete` costs more than the rest
+ * of the entry.
+ */
+const buildAuditEntries = (input, reqKind, callId) => {
   const auditEntries = [];
+  const timestamp = new Date().toISOString();
 
   for (const { req, result } of input) {
+    const { P, R, reqId } = req;
+    const { meta, validationErrors } = result;
     for (const action of req.actions) {
-      const auditEntry = {
-        callId,
-        reqId: req.reqId,
-        timestamp: new Date().toISOString(),
-        reqKind,
-        principalId: req.P.id,
-        // The role layer decides outcomes, and roles change over time — an
-        // audit entry must record the set the decision was based on.
-        principalRoles: req.P.roles,
-        principalScope: req.P.scope,
-        principalPolicyVersion: req.P.policyVersion,
-        resourceKind: req.R.kind,
-        resourceId: req.R.id,
-        resourceScope: req.R.scope,
-        resourcePolicyVersion: req.R.policyVersion,
-        action,
-        effect: result.effects.get(action),
-        outputs: result.outputs ? [...result.outputs.values()] : [],
-        meta: result.meta,
-        validationErrors: result.validationErrors,
-      };
+      const auditEntry = {};
+      if (callId) auditEntry.callId = callId;
+      if (reqId) auditEntry.reqId = reqId;
+      auditEntry.timestamp = timestamp;
+      auditEntry.reqKind = reqKind;
+      auditEntry.principalId = P.id;
+      // The role layer decides outcomes, and roles change over time — an
+      // audit entry must record the set the decision was based on.
+      auditEntry.principalRoles = P.roles;
+      if (P.scope) auditEntry.principalScope = P.scope;
+      if (P.policyVersion) auditEntry.principalPolicyVersion = P.policyVersion;
+      auditEntry.resourceKind = R.kind;
+      auditEntry.resourceId = R.id;
+      if (R.scope) auditEntry.resourceScope = R.scope;
+      if (R.policyVersion) auditEntry.resourcePolicyVersion = R.policyVersion;
+      auditEntry.action = action;
+      auditEntry.effect = result.effects.get(action);
+      auditEntry.outputs = result.outputs ? [...result.outputs.values()] : [];
+      if (meta) auditEntry.meta = meta;
+      if (validationErrors) auditEntry.validationErrors = validationErrors;
       // A `beforeRequest` hook replaced the arguments: the entry records the
       // ENRICHED principal/resource (what was evaluated) and says so.
       if (req.enriched) auditEntry.enriched = true;
-
-      if (!auditEntry.callId) delete auditEntry.callId;
-      if (!auditEntry.reqId) delete auditEntry.reqId;
-      if (!auditEntry.principalScope) delete auditEntry.principalScope;
-      if (!auditEntry.principalPolicyVersion) delete auditEntry.principalPolicyVersion;
-      if (!auditEntry.resourceScope) delete auditEntry.resourceScope;
-      if (!auditEntry.resourcePolicyVersion) delete auditEntry.resourcePolicyVersion;
-      if (!auditEntry.meta) delete auditEntry.meta;
-      if (!auditEntry.validationErrors) delete auditEntry.validationErrors;
-
       auditEntries.push(auditEntry);
     }
   }
 
   return auditEntries;
-}
+};
 
-function buildLegacyTableEntries(auditEntries) {
-  return auditEntries.map((auditEntry) => {
-    const tableEntry = { ...auditEntry };
-    const excludedForTable = new Set(LEGACY_EXCLUDED_FOR_TABLE);
-    excludedForTable.add(tableEntry.reqId ? 'callId' : 'reqId');
-
-    for (const key of Object.keys(tableEntry)) {
-      if (excludedForTable.has(key)) {
-        delete tableEntry[key];
-        continue;
-      }
-
-      tableEntry[LEGACY_READABLE_HEADERS_MAP[key]] = tableEntry[key];
-      delete tableEntry[key];
+const buildLegacyTableEntries = (auditEntries) => {
+  const tableEntries = [];
+  for (const auditEntry of auditEntries) {
+    const redundantId = auditEntry.reqId ? 'callId' : 'reqId';
+    const tableEntry = {};
+    for (const key of Object.keys(auditEntry)) {
+      if (key === redundantId || LEGACY_EXCLUDED_FOR_TABLE.has(key)) continue;
+      tableEntry[LEGACY_READABLE_HEADERS_MAP[key]] = auditEntry[key];
     }
+    tableEntries.push(tableEntry);
+  }
+  return tableEntries;
+};
 
-    return tableEntry;
-  });
-}
-
-function buildIsAllowedSummary(input) {
+const buildIsAllowedSummary = (input) => {
   if (input.length !== 1) return null;
 
-  const [{ req, result }] = input;
-  const [action] = req.actions;
+  const { req, result } = input[0];
+  const action = req.actions[0];
   const effect = result.effects.get(action);
 
   return `Principal ${req.P.id} is ${effect === 'EFFECT_ALLOW' || effect === true ? 'ALLOWED' : 'DENIED'} to perform action ${action} on resource ${req.R.id}`;
-}
+};
 
-function buildStructuredMessage(auditEntry) {
+const buildStructuredMessage = (auditEntry) => {
   if (auditEntry.reqKind === 'IsAllowed') {
     return `Kerberos.js authorization decision for ${auditEntry.principalId} on ${auditEntry.resourceId}`;
   }
 
   return `Kerberos.js ${auditEntry.reqKind} audit log`;
-}
+};
 
-function createDisabledLoggerWriter() {
-  return {
-    enabled: false,
-    write() {},
-    info() {},
-    debug() {},
-    error() {},
-  };
-}
-
-function createLegacyLoggerWriter(logger) {
+const createLegacyLoggerWriter = (logger) => {
   return {
     enabled: true,
     write(input, reqKind, callId) {
@@ -181,9 +161,9 @@ function createLegacyLoggerWriter(logger) {
       logger.debug?.(entry, message);
     },
   };
-}
+};
 
-function createStructuredLoggerWriter(logger) {
+const createStructuredLoggerWriter = (logger) => {
   const sink = hasMethod(logger, 'child') ? logger.child({ component: 'Kerberos.js' }) : logger;
   const writeMethod = hasMethod(sink, 'info') ? sink.info.bind(sink) : sink.debug.bind(sink);
   const debugMethod = hasMethod(sink, 'debug') ? sink.debug.bind(sink) : writeMethod;
@@ -210,12 +190,9 @@ function createStructuredLoggerWriter(logger) {
       errorMethod(entry, message);
     },
   };
-}
+};
 
-function createLoggerWriter(logger) {
-  if (!logger) return createDisabledLoggerWriter();
-  if (logger === true) return createLegacyLoggerWriter(console);
-  if (typeof logger !== 'object') return createDisabledLoggerWriter();
+const createWriter = (logger) => {
   // Console-likes (console itself, custom table/group loggers) → legacy writer.
   if (isConsoleLikeLogger(logger)) return createLegacyLoggerWriter(logger);
   // Structured loggers (Pino, winston, consola, bunyan) → structured writer,
@@ -224,11 +201,20 @@ function createLoggerWriter(logger) {
   // A bare `console.log`-only shim (no table/group, no info/debug): preserve the
   // legacy behavior of emitting the summary line rather than silently dropping it.
   if (hasMethod(logger, 'log')) return createLegacyLoggerWriter(logger);
-  return createDisabledLoggerWriter();
-}
+  // An audit log that silently goes nowhere is found when it is needed.
+  throw new KerberosConfigError(
+    'createLogger() expects a logger with info(), debug() or log(), or nothing for console',
+  );
+};
+
+/** The `logger` part: the audit log and the diagnostics of an engine or a resolver. */
+const createLogger = (logger = console) => {
+  const writer = createWriter(logger);
+  return { kind: KINDS.logger, connect: () => writer };
+};
 
 module.exports = {
   buildAuditEntries,
   buildLegacyTableEntries,
-  createLoggerWriter,
+  createLogger,
 };

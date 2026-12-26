@@ -46,12 +46,12 @@ const STYLE = `
 
 const escape = (text) => String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-function truncate(text, width, charWidth) {
+const truncate = (text, width, charWidth) => {
   const max = Math.floor(width / charWidth);
   return text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`;
-}
+};
 
-function wrap(text, width, charWidth) {
+const wrap = (text, width, charWidth) => {
   const max = Math.floor(width / charWidth);
   const lines = [];
   let line = '';
@@ -63,16 +63,16 @@ function wrap(text, width, charWidth) {
   }
   if (line) lines.push(line);
   return lines;
-}
+};
 
 /** A bar with a rounded data end and a square baseline end. */
-function barPath(x0, y, length, height) {
+const barPath = (x0, y, length, height) => {
   const r = Math.min(RADIUS, length, height / 2);
   const x1 = x0 + length;
   return `M${x0},${y}H${x1 - r}A${r},${r} 0 0 1 ${x1},${y + r}V${y + height - r}A${r},${r} 0 0 1 ${x1 - r},${y + height}H${x0}Z`;
-}
+};
 
-export function renderSvg(model, { caption } = {}) {
+export const renderSvg = (model, { caption } = {}) => {
   const rows = allRows(model);
   const widest = Math.max(
     ...rows.map((row) => Math.max(row.label.length * CHAR.label, (row.sublabel ?? '').length * CHAR.sublabel)),
@@ -162,4 +162,4 @@ export function renderSvg(model, { caption } = {}) {
     '</svg>',
     '',
   ].join('\n');
-}
+};

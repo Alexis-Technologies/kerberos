@@ -10,9 +10,25 @@
 
 import type { PolicyCodec } from './index.js';
 
-/** Error thrown for I/O, format and bundle-integrity failures. */
+export type KerberosLoaderErrorCode =
+  | 'ALX_ERR_LOADER_READ'
+  | 'ALX_ERR_LOADER_WRITE'
+  | 'ALX_ERR_LOADER_FORMAT'
+  | 'ALX_ERR_BUNDLE_INTEGRITY';
+
+/**
+ * Error thrown for I/O, format and bundle-integrity failures. `cause` is the
+ * filesystem or importer error underneath, so a missing file is
+ * `error.cause.code === 'ENOENT'`. A wrong option throws `KerberosConfigError`.
+ */
 export declare class KerberosLoaderError extends Error {
+  constructor(
+    message: string,
+    options?: { code?: KerberosLoaderErrorCode; cause?: unknown; details?: unknown; file?: string },
+  );
   name: 'KerberosLoaderError';
+  readonly code: KerberosLoaderErrorCode;
+  readonly details: unknown;
   /** The file (or directory) the failure belongs to, when known. */
   file?: string;
 }
@@ -65,11 +81,19 @@ export interface LoadedPolicyDirectory extends LoadedPolicies {
 
 /** A hash-stamped policy bundle produced by `createPolicyBundle`. */
 export interface KerberosPolicyBundle extends LoadedPolicies {
-  kerberosPolicyBundle: 1;
-  /** SHA-256 of the canonical (sorted-key) JSON of `{ policies, derivedRoles }`. */
+  /** The format: 2 when the bundle carries schemas, 1 otherwise. */
+  kerberosPolicyBundle: 1 | 2;
+  /** SHA-256 of the canonical (sorted-key) JSON of the policies, the derived roles and the schemas, if any. */
   version: string;
   createdAt?: string;
-  counts: { policies: number; derivedRoles: number };
+  counts: { policies: number; derivedRoles: number; schemas?: number };
+  /** Attribute-schema definitions, as `loadPolicyDirectory` returns them. */
+  schemas?: Record<string, unknown>;
+}
+
+/** What a bundle is made of: the result of `loadPolicyDirectory` fits as it is. */
+export interface PolicyBundleInput extends Partial<LoadedPolicies> {
+  schemas?: Record<string, unknown>;
 }
 
 export interface CreatePolicyBundleOptions {
@@ -81,9 +105,18 @@ export interface LoadPolicyBundleOptions {
   codec?: PolicyCodec | { deserialize(json: unknown): unknown };
   /** Verify the hash stamp (default true). */
   verify?: boolean;
+  /**
+   * The `version` this bundle must have. The hash travels in the file, so it
+   * shows that the content is whole, not where it came from: a version you got
+   * elsewhere (a release record, a signed manifest) refuses a replaced file.
+   * Implies `verify`.
+   */
+  expectedVersion?: string;
 }
 
 export interface LoadedPolicyBundle extends LoadedPolicies {
+  /** For the engine's `schemas.definitions`; empty when the bundle has none. */
+  schemas: Record<string, unknown>;
   version: string;
   createdAt?: string;
 }
@@ -102,14 +135,18 @@ export declare function loadPolicyDirectory(
 
 /** Stamps serialized documents into a versioned bundle (content-addressed SHA-256 `version`). */
 export declare function createPolicyBundle(
-  input: Partial<LoadedPolicies>,
+  input: PolicyBundleInput,
   options?: CreatePolicyBundleOptions,
 ): KerberosPolicyBundle;
 
-/** Writes a bundle (stamping raw `{ policies, derivedRoles }` first) as pretty JSON. */
+/**
+ * Writes a bundle (stamping raw `{ policies, derivedRoles, schemas }` first) as
+ * pretty JSON. The file is replaced at once: a reader sees the old bundle or the
+ * new one, never a part.
+ */
 export declare function writePolicyBundle(
   filePath: string,
-  input: Partial<LoadedPolicies> | KerberosPolicyBundle,
+  input: PolicyBundleInput | KerberosPolicyBundle,
   options?: CreatePolicyBundleOptions,
 ): KerberosPolicyBundle;
 
@@ -136,7 +173,7 @@ export declare const promises: {
   loadPolicyDirectory(dir: string, options?: LoadPolicyDirectoryOptions): Promise<LoadedPolicyDirectory>;
   writePolicyBundle(
     filePath: string,
-    input: Partial<LoadedPolicies> | KerberosPolicyBundle,
+    input: PolicyBundleInput | KerberosPolicyBundle,
     options?: CreatePolicyBundleOptions,
   ): Promise<KerberosPolicyBundle>;
   loadPolicyBundle(

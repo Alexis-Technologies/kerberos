@@ -1,0 +1,30 @@
+---
+name: RoleCycleConformance
+description: >-
+  Role policies whose parentRoles form a cycle narrow each other: only what
+  both allow is left, whichever role the principal holds.
+
+principals:
+  a:
+    id: u1
+    roles: ['CYCLE_A']
+  b:
+    id: u2
+    roles: ['CYCLE_B']
+
+resources:
+  thing:
+    id: r1
+    kind: rolecycle
+    attr: {}
+
+tests:
+  - name: the policies of a cycle intersect
+    input:
+      principals: [a, b]
+      resources: [thing]
+      actions: [view, edit, drop]
+    expected:
+      - principals: [a, b]
+        resource: thing
+        actions: { view: EFFECT_ALLOW, edit: EFFECT_DENY, drop: EFFECT_DENY }

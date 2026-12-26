@@ -2,7 +2,7 @@ const path = require('node:path');
 
 const EFFECT_ALLOW = 'EFFECT_ALLOW';
 
-function policiesFor(scenario) {
+const policiesFor = (scenario) => {
   switch (scenario.id) {
     case 'rbac':
       return [
@@ -45,7 +45,7 @@ function policiesFor(scenario) {
     default:
       throw new Error(`no policy for scenario "${scenario.id}"`);
   }
-}
+};
 
 module.exports = {
   id: 'kerberos',

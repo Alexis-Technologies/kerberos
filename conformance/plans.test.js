@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const YAML = require('yaml');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
 const jsep = require('jsep');
 const jsepObject = require('@jsep-plugin/object');
 const jsepTernary = require('@jsep-plugin/ternary');
@@ -15,6 +15,8 @@ const jsepNew = require('@jsep-plugin/new');
 const { loadCorpus } = require('./lib/load.js');
 const { canonicalizeFilter, usesKerberosOnlyOperators } = require('./lib/canonical.js');
 const pdp = require('./lib/pdp.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
+const { planner } = require('../planning.js');
 
 const CERBOS_URL = process.env.CERBOS_URL;
 
@@ -26,6 +28,7 @@ const { policies, derivedRoles } = loadCorpus(path.join(__dirname, 'policies'));
 const kerberos = new Kerberos(
   policies.map((policy) => deserializePolicy(policy, codec)),
   derivedRoles.map((roles) => deserializePolicy(roles, codec)),
+  { planner },
 );
 
 const SUITE_DIR = path.join(__dirname, 'suites');
@@ -42,7 +45,7 @@ describe('Cerbos conformance — query plans', () => {
     });
   }
 
-  it('found plan suites to run', () => {
+  it('should find plan suites to run', () => {
     assert.ok(planSuites.length > 0, 'no *_plan.yaml suites found');
     assert.ok(
       planSuites.every((entry) => (entry.suite.tests ?? []).length > 0),
@@ -56,7 +59,7 @@ describe('Cerbos conformance — query plans', () => {
         const actions = test.actions ?? (test.action ? [test.action] : null);
         const label = test.description ?? `tests[${index}]`;
 
-        it(label, async () => {
+        it(`should plan ${label}`, async () => {
           assert.ok(actions, `${label}: declares neither \`action\` nor \`actions\``);
 
           const response = await kerberos.planResources({

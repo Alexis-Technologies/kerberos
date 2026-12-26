@@ -136,4 +136,4 @@ const rule = { actions: ['view'], effect: 'EFFECT_ALLOW', roles: ['user'] }; // 
 if (planResponse.filter.kind === 'KIND_ALWAYS_DENIED') return [];
 ```
 
-`Effect.Allow` and `PlanKind.Conditional` keep working exactly as before — they are just typed as the literal strings they hold at runtime.
+`Effect.Allow` and `PlanKind.Conditional` (from `@alexify/kerberos/planning`) are typed as the literal strings they hold at runtime.

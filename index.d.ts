@@ -1,52 +1,25 @@
 /** Non-empty array that accepts both mutable and `as const` readonly literals. */
 export type NonEmptyArray<T> = readonly [T, ...readonly T[]];
 
-export type ParseLikeValidator<T = unknown> = {
-  parse(value: unknown): T;
+/**
+ * A schema of any library that implements [Standard Schema](https://standardschema.dev):
+ * metaschema, Zod 3.24+, Valibot, ArkType and others.
+ */
+export type StandardSchema = {
+  readonly '~standard': {
+    readonly version: 1;
+    readonly vendor: string;
+    readonly validate: (value: unknown) => StandardSchemaResult | Promise<StandardSchemaResult>;
+  };
 };
 
-export type ValidateLikeValidator<T = unknown> = {
-  validate(value: unknown): T | boolean | void;
-  message?: string;
-};
+export type StandardSchemaResult =
+  | { readonly value: unknown; readonly issues?: undefined }
+  | { readonly issues: ReadonlyArray<StandardSchemaIssue> };
 
-export type CallableValidator<T = unknown> = ((value: unknown) => T | boolean | void) & {
-  errors?: unknown;
-};
-
-export type ValidationSchema<T = unknown> =
-  | ParseLikeValidator<T>
-  | ValidateLikeValidator<T>
-  | CallableValidator<T>
-  | Record<string, unknown>;
-
-export type AjvLike = {
-  compile(schema: Record<string, unknown>): CallableValidator;
-  addKeyword(config: Record<string, unknown>): unknown;
-  getKeyword?(keyword: string): unknown;
-};
-
-export type TypeBoxLike = {
-  String(options?: Record<string, unknown>): unknown;
-  Object(properties: Record<string, unknown>, options?: Record<string, unknown>): unknown;
-  Array(items: unknown, options?: Record<string, unknown>): unknown;
-  Optional(schema: unknown): unknown;
-  Record(key: unknown, value: unknown, options?: Record<string, unknown>): unknown;
-  Unknown(options?: Record<string, unknown>): unknown;
-  Union(items: unknown[], options?: Record<string, unknown>): unknown;
-  Literal(value: string | boolean | number, options?: Record<string, unknown>): unknown;
-  Unsafe(schema: Record<string, unknown>): unknown;
-  Recursive(factory: (self: unknown) => unknown, options?: Record<string, unknown>): unknown;
-  Boolean(options?: Record<string, unknown>): unknown;
-  Intersect(items: unknown[], options?: Record<string, unknown>): unknown;
-  Never(options?: Record<string, unknown>): unknown;
-};
-
-export type ValidationOptions = {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
+export type StandardSchemaIssue = {
+  readonly message: string;
+  readonly path?: ReadonlyArray<PropertyKey | { readonly key: PropertyKey }> | undefined;
 };
 
 /* -------------------------------------------------------------------------- *
@@ -177,47 +150,14 @@ export declare const Effect: {
 };
 export type Effect = 'EFFECT_ALLOW' | 'EFFECT_DENY';
 
-export class ZodSchemas {
-  static buildScopeString(z: unknown): unknown;
-  static buildRequestPrincipal(z: unknown): unknown;
-  static buildRequestResource(z: unknown): unknown;
-  static buildRequest(z: unknown): unknown;
-}
-
-export class JsonSchemas {
-  static buildScopeString(): Record<string, unknown>;
-  static buildRequestPrincipal(): Record<string, unknown>;
-  static buildRequestResource(): Record<string, unknown>;
-  static buildRequest(): Record<string, unknown>;
-}
-
-export class TypeBoxSchemas {
-  static buildScopeString(typebox: TypeBoxLike): unknown;
-  static buildRequestPrincipal(typebox: TypeBoxLike): unknown;
-  static buildRequestResource(typebox: TypeBoxLike): unknown;
-  static buildRequest(typebox: TypeBoxLike): unknown;
-}
-
 type ConstantsSchema = Record<string, unknown>;
 type RequestWithConstants<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > = BaseRequest<S, K> & Partial<{ C: ConstantsSchema; constants: ConstantsSchema }>;
 export class Constants {
-  constructor(schema: ConstantsSchema, options?: ValidationOptions);
+  constructor(schema: ConstantsSchema);
   get(): ConstantsSchema;
-}
-export class ConstantsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildRequestWithConstants(z: unknown): unknown;
-}
-export class ConstantsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildRequestWithConstants(): Record<string, unknown>;
-}
-export class ConstantsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildRequestWithConstants(typebox: TypeBoxLike): unknown;
 }
 
 type VariablesSchema<
@@ -232,20 +172,8 @@ export class Variables<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: VariablesSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: VariablesSchema<S, K>);
   get(req: RequestWithConstants<S, K>): Record<string, unknown>;
-}
-export class VariablesZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildRequestWithVariables(z: unknown): unknown;
-}
-export class VariablesJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildRequestWithVariables(): Record<string, unknown>;
-}
-export class VariablesTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildRequestWithVariables(typebox: TypeBoxLike): unknown;
 }
 
 /** The `{ P, R, V, C, ... }` envelope handed to condition/variable/output callbacks. */
@@ -280,20 +208,8 @@ export class Conditions<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: ConditionsSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: ConditionsSchema<S, K>);
   isFulfilled(req: PolicyEvalRequest<S, K>, condition?: ConditionMatch<S, K>): boolean;
-}
-export class ConditionsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildFullRequest(z: unknown): unknown;
-}
-export class ConditionsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildFullRequest(): Record<string, unknown>;
-}
-export class ConditionsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildFullRequest(typebox: TypeBoxLike): unknown;
 }
 
 export type OutputsSchema<
@@ -312,36 +228,11 @@ export class Outputs<
   S extends KerberosSchema = AnySchema,
   K extends ResourceKindOf<S> = ResourceKindOf<S>,
 > {
-  constructor(schema: OutputsSchema<S, K>, options?: ValidationOptions);
+  constructor(schema: OutputsSchema<S, K>);
   build(req: PolicyEvalRequest<S, K>, isConditionFulfilled: boolean, src: string): {
     src: string;
     val: unknown;
   };
-}
-export class OutputsZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class OutputsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class OutputsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-}
-
-export class MetadataZodSchemas {
-  static buildActionMetadata(z: unknown): unknown;
-  static buildActionsMetadata(z: unknown): unknown;
-  static buildShape(z: unknown): unknown;
-}
-export class MetadataJsonSchemas {
-  static buildActionMetadata(): Record<string, unknown>;
-  static buildActionsMetadata(): Record<string, unknown>;
-  static buildShape(): Record<string, unknown>;
-}
-export class MetadataTypeBoxSchemas {
-  static buildActionMetadata(typebox: TypeBoxLike): unknown;
-  static buildActionsMetadata(typebox: TypeBoxLike): unknown;
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 /** Classic condition-backed definition: parentRoles and condition required. */
@@ -372,19 +263,10 @@ export type DerivedRolesSchema<S extends KerberosSchema = AnySchema> = {
   definitions: NonEmptyArray<DerivedRolesDefinition<S>>;
 };
 export class DerivedRoles<S extends KerberosSchema = AnySchema> {
-  constructor(schema: DerivedRolesSchema<S>, options?: ValidationOptions);
+  constructor(schema: DerivedRolesSchema<S>);
   get(req: BaseRequest<S>): Set<string>;
   /** `names` limits the result to definitions with these names. */
   getRelationCandidates(req: BaseRequest<S>, names?: ReadonlySet<string>): Array<{ name: string; relation: string }>;
-}
-export class DerivedRolesZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class DerivedRolesJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class DerivedRolesTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 type BaseRule<S extends KerberosSchema = AnySchema, K extends ResourceKindOf<S> = ResourceKindOf<S>> = {
@@ -442,7 +324,7 @@ export type ResourcePolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   resourcePolicy: ResourcePolicySchema<S>;
 };
 export class ResourcePolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: ResourcePolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: ResourcePolicyRootSchema<S>);
   check(req: BaseRequest<S>, derivedRoles: Set<string>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -451,15 +333,6 @@ export class ResourcePolicy<S extends KerberosSchema = AnySchema> {
       effectiveDerivedRoles: string[];
     };
   };
-}
-export class ResourcePolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class ResourcePolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class ResourcePolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 type PrincipalPolicyActionRuleSchema<
@@ -491,7 +364,7 @@ export type PrincipalPolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   principalPolicy: PrincipalPolicySchema<S>;
 };
 export class PrincipalPolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: PrincipalPolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: PrincipalPolicyRootSchema<S>);
   check(req: BaseRequest<S>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -500,15 +373,6 @@ export class PrincipalPolicy<S extends KerberosSchema = AnySchema> {
       effectiveDerivedRoles: string[];
     };
   };
-}
-export class PrincipalPolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class PrincipalPolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class PrincipalPolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 /** Discriminated over `resource:` — the kind narrows `allowActions`. */
@@ -534,7 +398,7 @@ export type RolePolicyRootSchema<S extends KerberosSchema = AnySchema> = {
   rolePolicy: RolePolicySchema<S>;
 };
 export class RolePolicy<S extends KerberosSchema = AnySchema> {
-  constructor(schema: RolePolicyRootSchema<S>, options?: ValidationOptions);
+  constructor(schema: RolePolicyRootSchema<S>);
   check(req: BaseRequest<S>, effectAsBoolean?: boolean): {
     effects: Map<string, Effect | boolean>;
     outputs: Map<string, unknown>;
@@ -542,15 +406,6 @@ export class RolePolicy<S extends KerberosSchema = AnySchema> {
       actions: Record<string, { matchedPolicy?: string; matchedRule?: string; matchedScope?: string; reason?: KerberosDecisionReason }>;
     };
   };
-}
-export class RolePolicyZodSchemas {
-  static buildShape(z: unknown): unknown;
-}
-export class RolePolicyJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-}
-export class RolePolicyTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
 }
 
 export type KerberosPolicy<S extends KerberosSchema = AnySchema> =
@@ -561,40 +416,6 @@ export type KerberosPolicy<S extends KerberosSchema = AnySchema> =
   | RolePolicy<S>
   | RolePolicyRootSchema<S>;
 export type KerberosDerivedRoles<S extends KerberosSchema = AnySchema> = DerivedRoles<S> | DerivedRolesSchema<S>;
-export type KerberosAuditLogEntry = {
-  callId?: string;
-  reqId?: string;
-  timestamp: string;
-  reqKind: string;
-  principalId: string;
-  principalScope?: string;
-  principalPolicyVersion?: string;
-  resourceKind: string;
-  resourceId: string;
-  resourceScope?: string;
-  resourcePolicyVersion?: string;
-  action: string;
-  effect: Effect | boolean | string;
-  outputs: unknown[];
-  meta?: {
-    actions: Record<string, {
-      matchedPolicy?: string;
-      matchedRule?: string;
-      matchedScope?: string;
-      reason?: KerberosDecisionReason;
-      /** Error class name for `'evaluation-error'` fail-closed denials. */
-      errorName?: string;
-    }>;
-    /**
-     * Every active imported derived role. Relation-backed roles are listed
-     * only when a rule of the requested actions references them (only those
-     * are resolved).
-     */
-    effectiveDerivedRoles: string[];
-    resolution?: KerberosResolutionTraceEntry[];
-  } | Record<string, unknown>;
-};
-
 /**
  * Decision-trace reason recorded for denied actions when `includeMeta` is set:
  * - `'policy-miss'` — no policy source produced a decision at all;
@@ -646,155 +467,169 @@ export type KerberosResolutionTraceEntry =
     }
   | KerberosRelationsTraceEntry
   | KerberosDerivedRolesTraceEntry;
-export type KerberosMethodLogEntry = {
-  event: string;
-  reqKind: string;
-  callId?: string;
-  reqId?: string;
-  duration?: number;
-  errorName?: string;
-  errorMessage?: string;
-  stack?: string;
-};
-export type KerberosConsoleLogger = {
-  group?(label?: string): void;
-  log?(message?: unknown, ...args: unknown[]): void;
-  table?(tabularData?: unknown, properties?: ReadonlyArray<string>): void;
-  debug?(message?: unknown, ...args: unknown[]): void;
-  error?(message?: unknown, ...args: unknown[]): void;
-  groupEnd?(): void;
-};
-export type KerberosStructuredLogger = {
-  child?(bindings: Record<string, unknown>): KerberosStructuredLogger;
-  info?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-  debug?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-  error?(entry: KerberosAuditLogEntry | KerberosMethodLogEntry, message?: string, ...args: unknown[]): void;
-};
-export type KerberosLogger = KerberosConsoleLogger | KerberosStructuredLogger;
-
 /**
- * Minimal cache contract. Any caching solution that exposes a `get(key)` method
- * (keyv, cacheable, cache-manager, ...) is accepted. Storage, TTL and multi-host
- * invalidation (CacheSync via qified) are delegated entirely to the cache;
- * Kerberos only ever reads dynamic policies via `get`.
+ * Parts of the engine that live in subpaths, so that a bundle without them stays
+ * small. Each is an opaque value made by its subpath and passed as the option of
+ * the same name; one value may serve several engines and resolvers.
  */
-export type CacheLike = {
-  get(key: string): unknown | Promise<unknown>;
-};
+export type KerberosPart<Kind extends string> = { readonly kind: `kerberos:${Kind}` };
+/** `planner` of `@alexify/kerberos/planning`. */
+export type KerberosPlanner = KerberosPart<'planner'>;
+/** `createPolicyCache()` of `@alexify/kerberos/caching`. */
+export type KerberosPolicyCache = KerberosPart<'cache'>;
+/** `createLogger()` of `@alexify/kerberos/logging`. */
+export type KerberosLoggerPart = KerberosPart<'logger'>;
+/** `createTelemetry()` of `@alexify/kerberos/telemetry`. */
+export type KerberosTelemetryPart = KerberosPart<'telemetry'>;
 
-/**
- * Minimal structural OpenTelemetry contracts. Kerberos never depends on
- * `@opentelemetry/api` (not even as a peer dependency) — following the same
- * delegating philosophy as `logger` and `cache`, the consumer passes either
- * the api module or pre-created tracer/meter instances.
- */
-export type KerberosSpan = {
-  setAttribute?(key: string, value: unknown): unknown;
-  addEvent?(name: string, attributes?: Record<string, unknown>): unknown;
-  recordException?(error: unknown): void;
-  setStatus?(status: { code: number; message?: string }): unknown;
-  end(): void;
-};
-export type KerberosTracer = {
-  startSpan?(name: string, options?: unknown): KerberosSpan;
-  startActiveSpan?<T>(name: string, options: unknown, fn: (span: KerberosSpan) => T): T;
-};
-export type KerberosCounter = { add(value: number, attributes?: Record<string, unknown>): void };
-export type KerberosHistogram = { record(value: number, attributes?: Record<string, unknown>): void };
-export type KerberosMeter = {
-  createCounter(name: string, options?: unknown): KerberosCounter;
-  createHistogram(name: string, options?: unknown): KerberosHistogram;
-};
-export type KerberosTelemetryApi = {
-  trace?: { getTracer(name: string, version?: string): KerberosTracer };
-  metrics?: { getMeter(name: string, version?: string): KerberosMeter };
-};
-
-/**
- * OpenTelemetry integration options.
- *
- * Two usage modes (controlled by which fields you supply):
- *
- * 1. `{ api }` — pass the `@opentelemetry/api` module itself; Kerberos derives
- *    its own tracer and meter with the correct instrumentation scope
- *    (`@alexify/kerberos`). Preferred.
- * 2. `{ tracer, meter }` — pre-created instances (either may be omitted for
- *    tracer-only / meter-only setups).
- *
- * `includeIdentity` (default `true`) controls whether `kerberos.principal.id`
- * and `kerberos.resource.id` are recorded on spans/events — set to `false`
- * when traces are exported to backends where identity data is unwanted.
- */
-export type KerberosTelemetryOptions = {
-  api?: KerberosTelemetryApi;
-  tracer?: KerberosTracer;
-  meter?: KerberosMeter;
-  includeIdentity?: boolean;
-};
-
-/**
- * Pluggable codec used to (de)serialize dynamic policy documents stored in a
- * remote cache.
- *
- * Three usage modes (controlled by which fields you supply):
- *
- * 1. `{ jsep }` — pass a pre-configured jsep instance; Kerberos uses the
- *    built-in AST allowlist interpreter (no `eval` / `new Function`).
- * 2. `{ deserialize }` — fully custom deserialization function.
- * 3. Omit `codec` entirely — cached values are passed to policy constructors
- *    as-is (no `{ $expr }` transformation; assume plain JSON).
- */
+/** An expression as it is stored; nothing else may stand beside `$expr`. */
 export type PolicyExprDescriptor = { $expr: string };
-export type PolicyCodec = {
-  /** Pre-configured jsep callable (with plugins already registered). */
-  jsep?: (expr: string) => unknown;
-  serialize?(policyShape: unknown): unknown;
-  deserialize?(jsonSafe: unknown): unknown;
-  compileExpr?(expr: string): (ctx: Record<string, unknown>) => unknown;
-  isExprDescriptor?(value: unknown): boolean;
-  /**
-   * Semantics of `<`, `<=`, `>`, `>=` inside `{ $expr }` conditions.
-   * `'strict'` (default) follows CEL: two numbers, two strings or two
-   * booleans compare, anything else throws `KerberosExprError` (the request
-   * then follows `onError`). `'js'` restores JavaScript coercion.
-   */
-  relational?: 'strict' | 'js';
-  /** Max distinct cached expression ASTs (FIFO eviction). Default 1000. */
-  maxCachedExprs?: number;
-  /** Max expression string length in characters. Default 4096. */
-  maxExprLength?: number;
-  /** Max AST nesting depth. Default 32. */
-  maxDepth?: number;
-  /** Max length of strings BUILT by expressions (repeat/padStart/padEnd). Default 1_000_000; Infinity disables. */
-  maxBuiltStringLength?: number;
-};
 
+/** What turns a stored document into one the policy classes take; `createSafeExprCodec` of `/codec` makes one. */
+export type PolicyCodec = { deserialize(document: unknown): unknown };
+
+/** What every error class of the package takes besides the message. */
+export interface KerberosErrorOptions<Code extends string = KerberosErrorCode> {
+  /** Why the call failed. Each class has a default. */
+  code?: Code;
+  /** What was thrown underneath: a driver error, a user callback, a parser. */
+  cause?: unknown;
+  /** Structured data about the failure, such as validation issues. */
+  details?: unknown;
+}
+
+/** One finding about a wrong shape, in the `details` of the error. */
+export interface KerberosIssue {
+  /** JSON pointer to the value, or `''` for the root. */
+  path: string;
+  message: string;
+}
+
+export type KerberosConfigErrorCode =
+  | 'ALX_ERR_INVALID_OPTION'
+  | 'ALX_ERR_INVALID_LISTENER'
+  | 'ALX_ERR_INVALID_ARGUMENT';
+
+export type KerberosPolicyErrorCode =
+  | 'ALX_ERR_INVALID_POLICY'
+  | 'ALX_ERR_DUPLICATE_POLICY'
+  | 'ALX_ERR_DUPLICATE_DERIVED_ROLE'
+  | 'ALX_ERR_UNRESOLVED_DERIVED_ROLE'
+  | 'ALX_ERR_ASYNC_CONDITION'
+  | 'ALX_ERR_CONDITION_FAILED';
+
+export type KerberosValidationErrorCode =
+  | 'ALX_ERR_VALIDATION'
+  | 'ALX_ERR_SCOPE_TOO_DEEP'
+  | 'ALX_ERR_SCHEMA_NOT_FOUND'
+  | 'ALX_ERR_PLAN_NOT_TRANSLATABLE'
+  | 'ALX_ERR_INVALID_OPTION';
+
+export type KerberosCacheErrorCode = 'ALX_ERR_CACHE_READ' | 'ALX_ERR_CACHE_TIMEOUT' | 'ALX_ERR_UNAVAILABLE';
+
+export type KerberosCodecErrorCode = 'ALX_ERR_CORRUPT_DOCUMENT';
+
+export type KerberosExprErrorCode =
+  | 'ALX_ERR_EXPR_SYNTAX'
+  | 'ALX_ERR_EXPR_FORBIDDEN'
+  | 'ALX_ERR_EXPR_LIMIT'
+  | 'ALX_ERR_EXPR_TYPE';
+
+export type KerberosRelationsErrorCode =
+  | 'ALX_ERR_RELATION_SCHEMA'
+  | 'ALX_ERR_RELATION_TUPLE'
+  | 'ALX_ERR_RELATION_DEPTH'
+  | 'ALX_ERR_RELATION_TRUNCATED'
+  | 'ALX_ERR_RELATION_TIMEOUT'
+  | 'ALX_ERR_RELATION_LOOKUP'
+  | 'ALX_ERR_REVERSE_INDEX'
+  | 'ALX_ERR_CAVEAT_FAILED'
+  | 'ALX_ERR_INVALID_ARGUMENT';
+
+export type KerberosHookErrorCode = 'ALX_ERR_HOOK_FAILED' | 'ALX_ERR_HOOK_TIMEOUT';
+
+/**
+ * Every code an error of the main entry and of `/relations` can carry. Branch
+ * on `error.code`, never on the message. Removing or renaming a code is a
+ * breaking change. `/cerbos` and `/loader` declare theirs in their own types.
+ */
+export type KerberosErrorCode =
+  | KerberosConfigErrorCode
+  | KerberosPolicyErrorCode
+  | KerberosValidationErrorCode
+  | KerberosCacheErrorCode
+  | KerberosCodecErrorCode
+  | KerberosExprErrorCode
+  | KerberosRelationsErrorCode
+  | KerberosHookErrorCode;
+
+/**
+ * Thrown for a wrong option, event name, listener or helper argument, where the
+ * mistake is made. Extends `TypeError`, which these cases threw before 5.0.
+ */
+export class KerberosConfigError extends TypeError {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosConfigErrorCode>);
+  name: 'KerberosConfigError';
+  readonly code: KerberosConfigErrorCode;
+  readonly details: unknown;
+}
+
+/**
+ * Thrown for a policy or derived-roles document the engine refuses to run, and
+ * for a condition or variable of one that threw while it was evaluated (then
+ * `cause` is what it threw, and the failure follows `onError`).
+ */
+export class KerberosPolicyError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosPolicyErrorCode>);
+  name: 'KerberosPolicyError';
+  readonly code: KerberosPolicyErrorCode;
+  /** `KerberosIssue[]` when the shape of the document is wrong. */
+  readonly details: unknown;
+}
+
+/** Thrown when a `{ $expr }` uses a construct outside the safe allowlist, exceeds a limit or cannot be parsed. */
 export class KerberosExprError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosExprErrorCode>);
   name: 'KerberosExprError';
+  readonly code: KerberosExprErrorCode;
+  readonly details: unknown;
 }
 
 /** Thrown when a cache backend fails after exhausting the configured retry attempts. */
 export class KerberosCacheError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosCacheErrorCode>);
   name: 'KerberosCacheError';
+  readonly code: KerberosCacheErrorCode;
+  readonly details: unknown;
 }
 
-/** Thrown when a cached policy document cannot be deserialized (corrupt entry → treated as a miss). */
+/** Thrown when a cached document cannot be deserialized or constructed. */
 export class KerberosCodecError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosCodecErrorCode>);
   name: 'KerberosCodecError';
+  readonly code: KerberosCodecErrorCode;
+  readonly details: unknown;
 }
 
 /** Thrown when request arguments fail validation. Always propagates regardless of `onError`. */
 export class KerberosValidationError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosValidationErrorCode>);
   name: 'KerberosValidationError';
+  readonly code: KerberosValidationErrorCode;
+  /** `KerberosIssue[]` when the shape of the arguments is wrong. */
+  readonly details: unknown;
 }
 
 /**
- * Thrown for ReBAC relation errors: invalid relation schemas (fail-fast at
- * construction) and runtime guard violations (`maxDepth`, missing
- * reverse-index contract).
+ * Thrown for ReBAC failures: an invalid relation schema or tuple (at
+ * construction), a guard hit while resolving (`maxDepth`, `maxResults`, the
+ * reverse-index contract), or a resolver that did not answer.
  */
 export class KerberosRelationsError extends Error {
+  constructor(message: string, options?: KerberosErrorOptions<KerberosRelationsErrorCode>);
   name: 'KerberosRelationsError';
+  readonly code: KerberosRelationsErrorCode;
+  readonly details: unknown;
 }
 
 /**
@@ -809,7 +644,13 @@ export class KerberosRelationsError extends Error {
  * mask the original error.
  */
 export class KerberosHookError extends Error {
+  constructor(
+    message: string,
+    options?: KerberosErrorOptions<KerberosHookErrorCode> & { hook?: KerberosHookName | null; timedOut?: boolean },
+  );
   name: 'KerberosHookError';
+  readonly code: KerberosHookErrorCode;
+  readonly details: unknown;
   hook: KerberosHookName | null;
   /** True when the hook exceeded `hooksTimeoutMs`. */
   timedOut: boolean;
@@ -891,7 +732,16 @@ export type KerberosResourceHookResult = {
   meta?: CheckResourcesResult['meta'];
   reason?: 'evaluation-error';
   errorName?: string;
+  errorCode?: string;
 };
+
+/** The global `AbortSignal` where the project's `lib` or `@types/node` declares one. */
+export type KerberosAbortSignal = typeof globalThis extends { AbortSignal: { prototype: infer Signal } }
+  ? Signal
+  : { readonly aborted: boolean; readonly reason: unknown };
+
+/** The last argument of every hook; `signal` is aborted when this call exceeds `hooksTimeoutMs`. */
+export type KerberosHookCall = { readonly signal: KerberosAbortSignal };
 
 /**
  * Lifecycle hooks — configured up front, AWAITED inside the request flow
@@ -919,19 +769,25 @@ export type KerberosHooks<S extends KerberosSchema = AnySchema> = {
    */
   beforeRequest?: (
     ctx: KerberosHookContext<S>,
+    call: KerberosHookCall,
   ) => void | KerberosRequestArgs<S> | Promise<void | KerberosRequestArgs<S>>;
   /** Once per request, on success, failure AND the `onError: 'deny'` fallback path. */
-  afterRequest?: (ctx: KerberosHookContext<S>, summary: KerberosRequestSummary) => void | Promise<void>;
+  afterRequest?: (ctx: KerberosHookContext<S>, summary: KerberosRequestSummary, call: KerberosHookCall) => void | Promise<void>;
   /** Before each resource evaluation (`isAllowed`, `checkResources`; not `planResources`). Forces the async evaluation driver. */
-  beforeResource?: (ctx: KerberosHookContext<S>, info: KerberosResourceHookInfo<S>) => void | Promise<void>;
+  beforeResource?: (
+    ctx: KerberosHookContext<S>,
+    info: KerberosResourceHookInfo<S>,
+    call: KerberosHookCall,
+  ) => void | Promise<void>;
   /** After each resource evaluation — successful (throwing vetoes) or failed (`result.reason`; a throw is swallowed). */
   afterResource?: (
     ctx: KerberosHookContext<S>,
     info: KerberosResourceHookInfo<S>,
     result: KerberosResourceHookResult,
+    call: KerberosHookCall,
   ) => void | Promise<void>;
   /** When the request fails — receives the error before `afterRequest`. Always swallowed. */
-  onError?: (error: unknown, ctx: KerberosHookContext<S>) => void | Promise<void>;
+  onError?: (error: unknown, ctx: KerberosHookContext<S>, call: KerberosHookCall) => void | Promise<void>;
 };
 
 /** Identity-only projections carried by event payloads (never the attribute bags). */
@@ -941,13 +797,14 @@ export type KerberosEventResource = { kind: string; id: string; scope?: string; 
 export type KerberosRequestEventBase = { callId: string; reqKind: KerberosRequestKind; reqId?: string };
 
 export type KerberosRequestStartEvent = KerberosRequestEventBase;
-export type KerberosRequestErrorEvent = KerberosRequestEventBase & { error: string; errorName?: string };
+export type KerberosRequestErrorEvent = KerberosRequestEventBase & { error: string; errorName?: string; errorCode?: string };
 export type KerberosRequestEndEvent = KerberosRequestEventBase & {
   durationMs: number;
   /** False on failure — also when `onError: 'deny'` returned a fail-closed result. */
   success: boolean;
   error?: string;
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments. */
   enriched?: true;
 };
@@ -960,6 +817,7 @@ export type KerberosDecisionEvent = KerberosRequestEventBase & {
   /** Present for fail-closed decisions (a resource whose evaluation threw). */
   reason?: 'evaluation-error';
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments (the decision was made on the enriched request). */
   enriched?: true;
 };
@@ -982,8 +840,9 @@ export type KerberosRelationsResolvedEvent = {
   mode: 'list' | 'check';
   durationMs: number;
 };
+export type KerberosCacheBreakerEvent = { state: 'open' | 'half-open' | 'closed' };
 /** Policy-cache reads carry no `callId`: the lookup path has no request context. */
-export type KerberosCacheEvent = { key: string; error?: string; errorName?: string };
+export type KerberosCacheEvent = { key: string; error?: string; errorName?: string; errorCode?: string };
 
 /**
  * Events emitted by {@link Kerberos}. Subscribe with `kerberos.on(name, …)` to
@@ -1007,65 +866,9 @@ export type KerberosEvents = {
   'cache:hit': (event: KerberosCacheEvent) => void;
   'cache:miss': (event: KerberosCacheEvent) => void;
   'cache:error': (event: KerberosCacheEvent) => void;
+  /** The circuit breaker of the cache (`retry.breaker`) changed its state. */
+  'cache:breaker': (event: KerberosCacheBreakerEvent) => void;
 };
-
-/**
- * Creates the built-in security-first policy codec.
- *
- * Requires a pre-configured `jsep` instance (analogous to how `ajv` is
- * passed to `new Kerberos(...)`). The caller is responsible for registering
- * any jsep plugins before passing the instance.
- *
- * ```ts
- * import jsep from 'jsep';
- * import jsepObject from '@jsep-plugin/object';
- * import jsepTernary from '@jsep-plugin/ternary';
- * import jsepNew from '@jsep-plugin/new';
- *
- * jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
- * jsep.addUnaryOp('typeof');
- *
- * const codec = createSafeExprCodec({ jsep });
- * const kerberos = new Kerberos([], [], { cache, codec: { jsep } });
- * ```
- */
-export function createSafeExprCodec(options: {
-  jsep: (expr: string) => unknown;
-  roots?: string[];
-  /**
-   * Semantics of `<`, `<=`, `>`, `>=`. `'strict'` (default) follows CEL:
-   * number/number, string/string and boolean/boolean compare, every other
-   * pairing throws `KerberosExprError` instead of coercing. `'js'` restores
-   * JavaScript coercion (`"500" < 1000` === true).
-   */
-  relational?: 'strict' | 'js';
-  /** Max distinct cached expression ASTs (FIFO eviction). Default 1000. */
-  maxCachedExprs?: number;
-  /** Max expression string length in characters. Default 4096. */
-  maxExprLength?: number;
-  /** Max AST nesting depth. Default 32. */
-  maxDepth?: number;
-  /** Max length of strings BUILT by expressions (repeat/padStart/padEnd). Default 1_000_000; Infinity disables. */
-  maxBuiltStringLength?: number;
-}): PolicyCodec & {
-  isExprDescriptor(value: unknown): boolean;
-  compileExpr(expr: string): (ctx: Record<string, unknown>) => unknown;
-  serialize(policyShape: unknown): unknown;
-  deserialize(jsonSafe: unknown): unknown;
-};
-
-/**
- * Serializes a policy/derived-roles shape into a JSON-safe document.
- * Throws `KerberosExprError` if any raw JS function is encountered.
- * Pass `{ jsep }` to also validate each `{ $expr }` string via full AST parse.
- */
-export function serializePolicy(shape: unknown, options?: { jsep?: (expr: string) => unknown }): unknown;
-
-/**
- * Deserializes a JSON-safe policy/derived-roles document using the provided codec.
- * Requires `codec.deserialize` (e.g. from `createSafeExprCodec({ jsep })`).
- */
-export function deserializePolicy(json: unknown, codec: PolicyCodec): unknown;
 
 /**
  * ReBAC delegation contract for the `relations` option. Any object with a
@@ -1078,46 +881,34 @@ export function deserializePolicy(json: unknown, codec: PolicyCodec): unknown;
 export type KerberosRelationsResolver<S extends KerberosSchema = AnySchema> = {
   check(
     args: { principal: RequestPrincipal<S>; resource: RequestResource<S>; relation: string },
-    opts?: { memo?: Map<string, unknown> | null; callId?: string | null },
+    opts?: { memo?: Map<string, unknown> | null; callId?: string | null; signal?: KerberosAbortSignal },
   ): boolean | Promise<boolean>;
   list?(
     args: { principal: RequestPrincipal<S>; resource: RequestResource<S>; relations: string[] },
-    opts?: { memo?: Map<string, unknown> | null; callId?: string | null },
+    opts?: { memo?: Map<string, unknown> | null; callId?: string | null; signal?: KerberosAbortSignal },
   ): Set<string> | string[] | Promise<Set<string> | string[]>;
 };
 
-export type KerberosCacheRetry = {
-  /** Read attempts per key. Default 3; `attempts: 1` disables retrying. */
-  attempts?: number;
-  /** Base backoff delay between attempts (exponential, default 25ms); `delayMs: 0` restores immediate retries. */
-  delayMs?: number;
-  /** Full-jitter randomization of the backoff delay (default true). */
-  jitter?: boolean;
-  /** Optional bound on each read attempt; a hung `get` counts as a failed attempt. Off by default. */
-  timeoutMs?: number;
+export type KerberosOptions<S extends KerberosSchema = AnySchema> = {
   /**
-   * What to do after the retry budget is exhausted: `'throw'` (default)
-   * surfaces `KerberosCacheError` per the `onError` semantics; `'miss'` counts
-   * the read as a cache miss so evaluation falls through to the remaining
-   * static sources (opt-in degraded mode — a cache outage no longer disables
-   * statically-resolvable decisions). Applies to the engine's policy reads
-   * only.
+   * The audit log and the diagnostics: `createLogger(pino())` of
+   * `@alexify/kerberos/logging`, or `createLogger()` for the console. `false`
+   * silences the console warnings about failing observers as well.
    */
-  onExhausted?: 'throw' | 'miss';
-};
-
-export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOptions & {
-  logger?: KerberosLogger | boolean;
-  telemetry?: KerberosTelemetryOptions;
-  cache?: CacheLike;
-  /** Retry/backoff/timeout policy for cache.get failures. Default { attempts: 3, delayMs: 25, jitter: true }. */
-  cacheRetry?: KerberosCacheRetry | null;
-  /** Prefix prepended to every cache key (policies + derived roles) for per-tenant/per-environment namespacing on shared stores. */
-  cacheKeyPrefix?: string;
-  codec?: PolicyCodec;
+  logger?: KerberosLoggerPart | false | null;
+  /** Spans and metrics: `createTelemetry({ api })` of `@alexify/kerberos/telemetry`. */
+  telemetry?: KerberosTelemetryPart | null;
+  /** Policies that live in a store: `createPolicyCache(store)` of `@alexify/kerberos/caching`. */
+  cache?: KerberosPolicyCache | null;
+  /** What `planResources` needs: `planner` of `@alexify/kerberos/planning`. Without it the method rejects. */
+  planner?: KerberosPlanner | null;
   /** ReBAC resolver used for relation-backed derived roles. */
   relations?: KerberosRelationsResolver<S> | null;
-  /** Optional bound on each `relations.check`/`relations.list` call; a hung resolver fails as `KerberosRelationsError` instead of hanging authorization. Off by default. */
+  /**
+   * Bound on each `relations.check`/`relations.list` call; a hung resolver
+   * fails as `KerberosRelationsError` instead of hanging authorization, and the
+   * `signal` of the call is aborted. Default 5000 ms; `0` waits without a limit.
+   */
   relationsTimeoutMs?: number;
   /**
    * Engine-level audit enrichment. `{ includeMeta: true }` runs decision
@@ -1129,8 +920,8 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   audit?: { includeMeta?: boolean } | null;
   /**
    * Caps how many resources of a `checkResources` batch evaluate
-   * concurrently (each chain issues its own cache reads). Unbounded by
-   * default — the historical behavior.
+   * concurrently (each chain issues its own cache reads). Default 64;
+   * `Infinity` lifts the limit.
    */
   maxConcurrency?: number;
   /**
@@ -1160,8 +951,8 @@ export type KerberosOptions<S extends KerberosSchema = AnySchema> = ValidationOp
   /**
    * Bounds every awaited hook invocation; a hook that neither resolves nor
    * rejects fails as `KerberosHookError` (`timedOut: true`, following the
-   * hook's throwing/swallowing rule) instead of hanging authorization. Off by
-   * default (`0`), like `relationsTimeoutMs`.
+   * hook's throwing/swallowing rule) instead of hanging authorization.
+   * Default 5000 ms; `0` waits without a limit.
    */
   hooksTimeoutMs?: number | null;
   /**
@@ -1181,20 +972,32 @@ export type AttributeValidationError = {
 };
 
 /**
- * One attribute-schema definition: a plain JSON Schema object (compiled with
- * the engine's `ajv` option), a Zod-like schema (anything with `safeParse`),
- * or a validator function returning error messages (nothing/empty = valid).
+ * How one attribute schema is given:
+ *
+ * - a Standard Schema of any library. It must validate synchronously;
+ * - a function that returns error messages (nothing or an empty list = valid),
+ *   or `false` with the reasons in its `errors`, as a compiled Ajv schema does;
+ * - a JSON Schema, which `compile` turns into one of the two.
+ *
+ * Only the verdict is used: conditions read the attributes of the request, not
+ * the output of the schema.
  */
 export type AttributeSchemaDefinition =
-  | Record<string, unknown>
-  | { safeParse(value: unknown): { success: boolean; error?: { issues?: unknown[] } } }
-  | ((value: unknown) => void | boolean | Array<string | { path?: string; message?: string }>);
+  | StandardSchema
+  | ((value: unknown) => void | null | boolean | Array<string | { path?: string; message?: string }>)
+  | Record<string, unknown>;
 
 export type KerberosAttributeSchemasOptions = {
   /** `'reject'` (default when the option is set) denies invalid requests; `'warn'` only reports; `'none'` disables. */
   enforcement?: 'none' | 'warn' | 'reject';
   /** Maps the `ref` strings used in policies' `schemas:` blocks to validators. */
   definitions?: Record<string, AttributeSchemaDefinition>;
+  /**
+   * Makes a validator of every definition that is a JSON Schema, for example
+   * `(schema) => ajv.compile(schema)`. Called once per definition at
+   * construction.
+   */
+  compile?: (schema: Record<string, unknown>, ref: string) => AttributeSchemaDefinition;
 };
 
 /** Wildcard action token used in policy rules. */
@@ -1208,26 +1011,7 @@ export const DEFAULT_VERSION: 'default';
 /** The base (empty) scope every scope search chain ends with. */
 export const BASE_SCOPE: '';
 
-/**
- * Wraps a CacheLike into the internal read-only reader used by Kerberos
- * (retry loop + typed KerberosCacheError). Exposed for advanced composition.
- */
-export function createCacheReader(
-  cache: CacheLike | false | null | undefined,
-  retry?: KerberosCacheRetry | null,
-): { enabled: boolean; get(key: string): Promise<unknown> };
-
-/**
- * planResources filter outcome (Cerbos-compatible). Declared as a frozen const
- * object rather than a TypeScript `enum` so that the raw wire strings
- * (`'KIND_CONDITIONAL'`) — which is what a serialized plan actually carries —
- * are assignable to the `PlanKind` type. `PlanKind.Conditional` still works.
- */
-export declare const PlanKind: {
-  readonly AlwaysAllowed: 'KIND_ALWAYS_ALLOWED';
-  readonly AlwaysDenied: 'KIND_ALWAYS_DENIED';
-  readonly Conditional: 'KIND_CONDITIONAL';
-};
+/** What a plan filter is (Cerbos-compatible). The constants are `PlanKind` of the `/planning` subpath. */
 export type PlanKind = 'KIND_ALWAYS_ALLOWED' | 'KIND_ALWAYS_DENIED' | 'KIND_CONDITIONAL';
 
 /**
@@ -1296,37 +1080,7 @@ export type PlanResourcesResponse<S extends KerberosSchema = AnySchema> = {
   };
 };
 
-/**
- * Replaces every `relation` operand of a plan with
- * `in(request.resource.id, [ids])` via the supplied lookup (typically backed
- * by `RelationResolver.lookupResources` from `@alexify/kerberos/relations`),
- * then re-normalizes the filter. Returns a new response object.
- */
-export function expandRelationOperands<S extends KerberosSchema = AnySchema>(
-  planResponse: PlanResourcesResponse<S>,
-  lookup: (args: { name: string; relation: string }) => Promise<Iterable<string>> | Iterable<string>,
-): Promise<PlanResourcesResponse<S>>;
-
 /** One entry of a `checkResources` batch — the kind narrows its `actions`. */
-
-/** A query plan in the `@cerbos/core` SDK encoding (flattened operands) that the official Cerbos ORM adapters accept. */
-export type CerbosSdkQueryPlan = {
-  kind: PlanKind;
-  condition?: unknown;
-};
-
-/**
- * Converts a `planResources` response (or its `filter`) from the HTTP-API
- * operand encoding Kerberos emits into the flattened `@cerbos/core` SDK
- * encoding consumed by `@cerbos/orm-prisma` / `@cerbos/orm-drizzle`.
- * Kerberos-only operators are rejected: materialize `relation` operands with
- * `expandRelationOperands` first; `opaque` plans need post-filtering.
- */
-export declare function toCerbosQueryPlan(planOrFilter: {
-  filter?: unknown;
-  kind?: string;
-  condition?: unknown;
-}): CerbosSdkQueryPlan;
 export type CheckResourcesEntry<S extends KerberosSchema = AnySchema> = {
   [K in ResourceKindOf<S>]: { resource: RequestResource<S, K>; actions: ActionOf<S, K>[] };
 }[ResourceKindOf<S>];
@@ -1366,6 +1120,8 @@ export type CheckResourcesResult<S extends KerberosSchema = AnySchema, E = Effec
       reason?: KerberosDecisionReason;
       /** Error class name for `'evaluation-error'` fail-closed denials. */
       errorName?: string;
+      /** The `ALX_ERR_*` code of that error — what alerts should match. */
+      errorCode?: string;
     }>;
     /**
      * Every active imported derived role. Relation-backed roles are listed
@@ -1388,18 +1144,30 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
   static generateCallId(): string;
   static normalizeScope(scope?: string): string;
   static getScopeSearchChain(scope?: string): string[];
-  /** Parses/validates one policy shape or instance with the configured backend. */
-  static parsePolicy(policy: unknown, options?: ValidationOptions & { schema?: unknown; resourceSchema?: unknown; principalSchema?: unknown; roleSchema?: unknown }): ResourcePolicy | PrincipalPolicy | RolePolicy;
-  /** Parses/validates one derived-roles shape or instance with the configured backend. */
-  static parseDerivedRoles(roles: unknown, options?: ValidationOptions & { schema?: unknown }): DerivedRoles;
-  /** Builds and validates the internal request envelope (external-caller seam; the engine validates arguments once at the public-method boundary instead). */
-  static parseRequest(request: { principal: RequestPrincipal; resource: RequestResource; actions: string[]; reqId?: string; callId?: string; includeMeta?: boolean }, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `isAllowed` arguments with the configured backend. */
-  static parseIsAllowedArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `checkResources` arguments with the configured backend. */
-  static parseCheckResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
-  /** Validates `planResources` arguments with the configured backend. */
-  static parsePlanResourcesArgs(args: unknown, options?: ValidationOptions & { schema?: unknown }): Record<string, unknown>;
+  /** The policy as an instance of its class; a shape is checked, an instance returned as it is. */
+  static parsePolicy(policy: unknown): ResourcePolicy | PrincipalPolicy | RolePolicy;
+  /** A derived-roles set as an instance; a shape is checked, an instance returned as it is. */
+  static parseDerivedRoles(roles: unknown): DerivedRoles;
+  /** Checks a request and builds the object conditions receive (`P`, `R` and the rest). */
+  static parseRequest(request: {
+    principal: RequestPrincipal;
+    resource: RequestResource;
+    actions: string[];
+    reqId?: string;
+    callId?: string;
+    includeMeta?: boolean;
+  }): Record<string, unknown>;
+  /** Checks `isAllowed` arguments and returns them; throws `KerberosValidationError`. */
+  static parseIsAllowedArgs(args: unknown): IsAllowedArgs;
+  /** Checks `checkResources` arguments and returns them; throws `KerberosValidationError`. */
+  static parseCheckResourcesArgs(args: unknown): CheckResourcesArgs;
+  /** Checks `planResources` arguments and returns them; throws `KerberosValidationError`. */
+  static parsePlanResourcesArgs(args: unknown): PlanResourcesArgs;
+  /**
+   * Whether the principal may perform one action on one resource. Rejects with
+   * the error of a failed evaluation, or resolves to `false` with
+   * `onError: 'deny'`; malformed arguments always reject.
+   */
   isAllowed<K extends ResourceKindOf<S>>(args: IsAllowedArgs<S, K>): Promise<boolean>;
   /** Subscribes to a lifecycle event (see {@link KerberosEvents}). Chainable; unknown event names are type errors (and a `TypeError` at runtime). */
   on<E extends keyof KerberosEvents>(event: E, listener: KerberosEvents[E]): this;
@@ -1407,60 +1175,21 @@ export class Kerberos<S extends KerberosSchema = AnySchema> {
   off<E extends keyof KerberosEvents>(event: E, listener: KerberosEvents[E]): this;
   removeAllListeners(event?: keyof KerberosEvents): this;
   listenerCount(event: keyof KerberosEvents): number;
+  /**
+   * Evaluates several resources and actions for one principal.
+   * `results[i]` answers `resources[i]`. A resource whose evaluation fails is
+   * denied on its own and does not fail the others.
+   */
   checkResources(args: CheckResourcesArgs<S>, effectAsBoolean: true): Promise<CheckResourcesResponse<S, boolean>>;
   checkResources(args: CheckResourcesArgs<S>, effectAsBoolean?: false): Promise<CheckResourcesResponse<S, Effect>>;
   checkResources(
     args: CheckResourcesArgs<S>,
     effectAsBoolean?: boolean,
   ): Promise<CheckResourcesResponse<S, Effect | boolean>>;
+  /**
+   * The condition a resource must meet for the principal to perform the
+   * action, as a filter for a database query. With several actions, all of them
+   * must be allowed.
+   */
   planResources<K extends ResourceKindOf<S>>(args: PlanResourcesArgs<S, K>): Promise<PlanResourcesResponse<S>>;
 }
-export class KerberosZodSchemas {
-  static buildResourcePolicyInstance(z: unknown): unknown;
-  static buildPrincipalPolicyInstance(z: unknown): unknown;
-  static buildRolePolicyInstance(z: unknown): unknown;
-  static buildDerivedRolesInstance(z: unknown): unknown;
-  static buildIsAllowedArgs(z: unknown): unknown;
-  static buildCheckResourcesArgs(z: unknown): unknown;
-  static buildPlanResourcesArgs(z: unknown): unknown;
-}
-export class KerberosJsonSchemas {
-  static buildResourcePolicyInstance(): Record<string, unknown>;
-  static buildPrincipalPolicyInstance(): Record<string, unknown>;
-  static buildRolePolicyInstance(): Record<string, unknown>;
-  static buildDerivedRolesInstance(): Record<string, unknown>;
-  static buildIsAllowedArgs(): Record<string, unknown>;
-  static buildCheckResourcesArgs(): Record<string, unknown>;
-  static buildPlanResourcesArgs(): Record<string, unknown>;
-}
-export class KerberosTypeBoxSchemas {
-  static buildResourcePolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildPrincipalPolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildRolePolicyInstance(typebox: TypeBoxLike): unknown;
-  static buildDerivedRolesInstance(typebox: TypeBoxLike): unknown;
-  static buildIsAllowedArgs(typebox: TypeBoxLike): unknown;
-  static buildCheckResourcesArgs(typebox: TypeBoxLike): unknown;
-  static buildPlanResourcesArgs(typebox: TypeBoxLike): unknown;
-}
-
-export function registerAjvKeywords(ajv: AjvLike): AjvLike;
-export function createAjvAdapter(ajv: AjvLike, schema: Record<string, unknown>): ParseLikeValidator;
-export function toValidationAdapter(validator: ValidationSchema): ParseLikeValidator | null;
-export function resolveValidationAdapter(options: {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
-  buildZod?: (z: unknown) => unknown;
-  buildTypeBox?: (typebox: TypeBoxLike) => Record<string, unknown>;
-  buildJson?: () => Record<string, unknown>;
-}): ParseLikeValidator | null;
-export function parseWithValidation(value: unknown, options: {
-  schema?: ValidationSchema;
-  z?: unknown;
-  ajv?: AjvLike;
-  typebox?: TypeBoxLike;
-  buildZod?: (z: unknown) => unknown;
-  buildTypeBox?: (typebox: TypeBoxLike) => Record<string, unknown>;
-  buildJson?: () => Record<string, unknown>;
-}): unknown;

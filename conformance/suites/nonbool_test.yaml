@@ -1,0 +1,71 @@
+---
+name: NonBooleanConditionConformance
+description: >-
+  A bare attribute as a condition. With a boolean both engines agree. With a
+  truthy value of another type Cerbos skips the rule, so a DENY is dropped;
+  Kerberos raises and fails closed.
+
+principals:
+  anyone:
+    id: u1
+    roles: ['USER']
+
+resources:
+  yes:
+    id: n1
+    kind: nonbool
+    attr: { flag: true }
+  no:
+    id: n2
+    kind: nonbool
+    attr: { flag: false }
+  empty:
+    id: n3
+    kind: nonbool
+    attr: { flag: '' }
+  text:
+    id: n4
+    kind: nonbool
+    attr: { flag: 'no' }
+  number:
+    id: n5
+    kind: nonbool
+    attr: { flag: 1 }
+
+tests:
+  - name: a boolean attribute decides
+    input:
+      principals: [anyone]
+      resources: ['yes', 'no', empty]
+      actions: [read, drop]
+    expected:
+      - principal: anyone
+        resource: 'yes'
+        actions: { read: EFFECT_ALLOW, drop: EFFECT_DENY }
+      - principal: anyone
+        resource: 'no'
+        actions: { read: EFFECT_DENY, drop: EFFECT_ALLOW }
+      - principal: anyone
+        resource: empty
+        actions: { read: EFFECT_DENY, drop: EFFECT_ALLOW }
+
+  - name: an ALLOW gated on another type does not allow
+    input:
+      principals: [anyone]
+      resources: [text, number]
+      actions: [read]
+    expected:
+      - principal: anyone
+        resources: [text, number]
+        actions: { read: EFFECT_DENY }
+
+  - name: KNOWN DIVERGENCE — a DENY gated on another type
+    input:
+      principals: [anyone]
+      resources: [text, number]
+      actions: [drop]
+    expected:
+      - principal: anyone
+        resources: [text, number]
+        actions: { drop: EFFECT_DENY }
+        cerbosActions: { drop: EFFECT_ALLOW }

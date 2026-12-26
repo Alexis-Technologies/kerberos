@@ -5,6 +5,226 @@ All notable changes to **`@alexify/kerberos`** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [5.0.0] - 2026-12-26
+
+A smaller and a stricter engine.
+
+**Smaller:** the main entry is 25 KB min+gzip, down from 38 KB in 4.3. The
+planner, the `$expr` codec, the cache, telemetry and logging are subpaths that
+connect through options, and the Zod, Ajv and TypeBox backends are gone: the
+engine checks every shape itself. Attribute schemas take a
+[Standard Schema](https://standardschema.dev) of any library.
+
+**Stricter:** a review found cases where something broken (a misspelled policy, a
+corrupt cached document, a cut list of ids) was skipped, and the skipped part was
+a DENY. Such things are refused now, with an error code that says why. Waits for
+a cache, a resolver or a hook have limits, and an outage costs less.
+
+Read [Upgrading from 4.3](#upgrading-from-43) before the update. The guide with
+code before and after is
+[Migrating from 4.x](https://kerberosjs.vercel.app/guide/migrating-from-4).
+
+### Security
+
+These cases allowed an action, or let a row into a filter, where 4.3 had to
+refuse. Each was reproduced on 4.3.0, and those that exist in Cerbos were
+compared with a live 0.55.0 PDP.
+
+- **An `async` condition always held**, because a promise is truthy. It is
+  refused with `ALX_ERR_ASYNC_CONDITION`, as is a variable that is a promise.
+- **A misspelled rule was skipped.** Without a validation backend a DENY with
+  `effect: 'DENY'`, or with `role` instead of `roles`, never fired.
+- **A misspelled condition operator next to a correct one was skipped**, with a
+  validation backend too: `{ any: [...], nome: [isBlocked] }` held for those who
+  are blocked. In the same way everything beside `$expr` in a stored document was
+  dropped, `{ $expr, none: [...] }` lost its `none`.
+- **A misspelled key of a relation schema or a tuple was skipped**: a tuple with
+  `caveatt` granted without its caveat, and an arrow with `al: true` needed one
+  parent instead of all.
+- **A misspelled derived role was skipped**: an import that resolves nowhere, or
+  a name no imported set defines, dropped the DENY that used it.
+- **A corrupt cached policy was read as missing**, and the walk went on to the
+  parent scope. See `onCorruptPolicy` of `createPolicyCache`.
+- **A query plan used only the last of two definitions of one derived role**,
+  while a check used both. Two definitions are refused.
+- **`lookupResources` cut its result at `maxResults` without a word**, and a
+  lookup that returned no list was read as an empty one. Under a DENY, both let
+  forbidden rows into the filter.
+- **A `relations` resolver that rejected with `undefined`** was read as "not
+  granted".
+- **Unknown options were ignored**, so `{ onerror: 'deny' }` or a `cache`
+  without `get()` switched a protection off.
+- **`**` did not match a line break**, so `admin:**` missed `"admin:x\ny"`.
+- **A glob with many stars backtracked.** Five in one pattern took about ten
+  seconds on a 200-character action. Matching is linear now.
+- **The action `__proto__` was missing from the response** of
+  `checkResources`, where reading it gives a truthy object.
+
+### Added
+
+- **Six subpaths**: `/planning` (`planner`, `PlanKind`, `expandRelationOperands`,
+  `toCerbosQueryPlan`), `/caching` (`createPolicyCache`, `createCacheReader`),
+  `/codec` (`createSafeExprCodec`, `serializePolicy`, `deserializePolicy`),
+  `/telemetry` (`createTelemetry`), `/logging` (`createLogger`) and `/schemas`.
+- **Attribute schemas of any library.** `schemas.definitions` takes a Standard
+  Schema (metaschema, Zod 3.24+, `zod/mini`, Valibot, ArkType), a function, or a
+  JSON Schema that the new `schemas.compile` hook turns into one of the two. A
+  schema that answers with a promise is refused, never read as valid.
+- **`createSchemas(metaschema)`** of `/schemas`: metaschema schemas of the
+  arguments, of policies as data and in code, of relation schemas and of the
+  decision metadata, for documents that are checked before they are stored and for
+  endpoints. They export to JSON Schema.
+- **`onCorruptPolicy`** of `createPolicyCache`: `'throw'` (default),
+  `'last-valid'` or `'miss'`.
+- **`retry.breaker`** of `createPolicyCache` and `createCacheReader`: an optional
+  circuit breaker. After a number of failed reads in a row the store is left alone
+  for a while and reads fail at once with `ALX_ERR_UNAVAILABLE`.
+- **An `AbortSignal` for user code.** `relations.check` and `relations.list` get
+  `signal` among their options, every hook gets `{ signal }` as its last
+  argument. It is aborted when that call exceeds its timeout.
+- **Diagnostics channels** `alexify:kerberos:{request,decision,plan,relations,cache}`
+  on Node.js carry every event, so tracing can subscribe without the instance.
+- **`errorCode`** next to `errorName` in events, audit entries and
+  `meta.actions`, and `error.type` on failed spans, request durations and cache
+  reads.
+- **`expectedVersion`** of `loadPolicyBundle` refuses a whole bundle of another
+  version. The hash in the file shows that it was not damaged, not where it came
+  from, and the documentation says so now.
+- **The `cache:breaker` event and the `kerberos.cache.breaker.changes` counter.**
+- **Error codes.** Every error has a `code` that starts with `ALX_ERR_` and says
+  why the call failed, so callers no longer match message text. The codes are a
+  union in the types (`KerberosErrorCode`) and a table in the documentation.
+  Error constructors take `(message, { code, cause, details })`; `details` holds
+  what is wrong with a shape, as `{ path, message }`.
+- **`KerberosConfigError` and `KerberosPolicyError`.** The first is thrown for
+  wrong options, event names and helper arguments and extends `TypeError`. The
+  second is thrown for malformed or duplicate policies, which used to be a bare
+  `Error` or the error of the validation library.
+
+### Changed (breaking)
+
+- **The parts are values made by subpaths.** `logger: createLogger(pino())`,
+  `telemetry: createTelemetry({ api })`, `cache: createPolicyCache(store, options)`.
+  Raw values are refused, and so are the options that moved: `codec`,
+  `cacheRetry` and `cacheKeyPrefix` are arguments of `createPolicyCache`. The
+  relation resolver takes `cache: createCacheReader(store, retry)`.
+- **`planResources` needs the `planner` option.** Without it the method rejects
+  with `KerberosConfigError`, whatever `onError` says.
+- **`z`, `ajv` and `typebox` are gone**, with every schema builder
+  (`*ZodSchemas`, `*JsonSchemas`, `*TypeBoxSchemas`), `registerAjvKeywords`,
+  `createAjvAdapter`, `toValidationAdapter`, `resolveValidationAdapter`,
+  `parseWithValidation`, `parseRelationSchemaShape` and the `parseShape` statics.
+  Policy classes, mocks and test classes lost their `options` parameter.
+- **Malformed policies, options and arguments are refused** at construction or at
+  the call. New for everybody who passed no backend: `roles` must not be empty, a
+  resource of a check needs an `id`, `resources` must not be empty, and every field
+  has its type. A policy may hold only keys the engine reads.
+- **A rule may name both `roles` and `derivedRoles`, and a policy may have no
+  rules**, as in Cerbos. The backends refused both.
+- **A `{ $expr }` condition must be a boolean.** A truthy value of another type
+  throws `ALX_ERR_EXPR_TYPE`; a falsy one still means "not satisfied". Plain
+  functions keep JavaScript truthiness.
+- **`onTruncated` defaults to `'throw'`** in `RelationResolver`.
+- **Role policies that inherit from each other no longer throw.** Every policy of
+  the cycle applies, as in Cerbos.
+- **A failing `getCallId` no longer fails the request.** It gets a generated id.
+- **Every wait has a limit by default**: `retry.timeoutMs` of a cache 1000,
+  `relationsTimeoutMs` 5000 and `hooksTimeoutMs` 5000. A cache that hung used to
+  hang the request, with `onError: 'deny'` as well. `0` waits without a limit.
+- **`maxConcurrency` defaults to 64** in the engine and the resolver; `Infinity`
+  lifts it.
+- **What user code throws is wrapped.** An exception of a condition or variable
+  is the `cause` of a `KerberosPolicyError` (`ALX_ERR_CONDITION_FAILED`), and a
+  failure of a custom `relations` resolver the `cause` of a
+  `KerberosRelationsError` (`ALX_ERR_RELATION_LOOKUP`).
+- **`loadPolicyFile` and `loadPolicyDirectory` throw `KerberosLoaderError`** when
+  a file cannot be read. The filesystem error moved to `cause`.
+- **Wrong options of the resolver, the loader, the importer and the codec throw
+  `KerberosConfigError`** like those of the engine. The resolver and the loader
+  refuse unknown ones too.
+- **A bundle with schemas has format 2**, which older releases refuse. Without
+  schemas it stays format 1 with the same version as before.
+
+### Changed
+
+- **`logger: false` silences the `console.warn`s** about a failing listener, hook or
+  logger and about listener leaks. Without a `logger` they are still printed.
+- **A resource kind no policy names is counted as `_other`** in the metrics of an
+  engine without a cache: callers could create a metric series per invented kind.
+- **Fewer and shorter waits for a cache.** Overlapping reads of one key share one
+  call across requests: a hundred concurrent checks of one scope take 9 reads
+  instead of 900. The scopes of a chain are read together, and so are role and
+  resource policies, so a request takes two or three waves of reads instead of
+  one after another. A cache that answers synchronously is about 5% slower for
+  it.
+- **`checkResources` validates the attributes of the principal once**, not for
+  every resource: a principal of 1 000 nested objects and 100 resources take 0.3 ms
+  instead of 10. With a per-resource hook, which can change the principal, it is
+  still validated each time.
+- **`isAllowed` without a cache and hooks is 6–14% faster**: it allocates fewer
+  promises. A `relations.check` answered by one tuple is about 6% slower, because
+  its arguments are checked in full.
+- **The main entry is 25 KB instead of 38** (min+gzip), `/relations` 18 instead of
+  20. With the planner the engine is 34 KB, with every part 39 KB.
+- **Starting takes about a fifth less time**, because the parts are not loaded
+  until they are imported.
+
+### Fixed
+
+- **`import { promises } from '@alexify/kerberos/loader'` failed**: Node.js did not
+  see the export in an ES module. `require` was not affected.
+- **Bundles dropped the attribute schemas** that `loadPolicyDirectory` collected.
+  `createPolicyBundle` keeps and hashes them, `loadPolicyBundle` returns them.
+- **A bundle was written in place**, so a crash or a concurrent reader could meet
+  a part of it. It is written next to the target and renamed. Windows does not
+  replace a file that somebody has open, so there the rename is tried again for
+  about 0.6 s.
+- **A directory without read permission was taken for a missing one**, so its
+  schemas were skipped.
+- **The CLI cut its output at the size of a pipe buffer**: `kerberos test --json`
+  wrote 64 KB of a longer report on macOS.
+- **Deeply nested YAML, CEL and conditions overflowed the stack** with a bare
+  `RangeError`. The importer refuses them with `ALX_ERR_IMPORT_UNSUPPORTED`.
+- **A key called `__proto__` in Cerbos YAML escaped the check for unknown keys.**
+- **The concurrency limiter could exceed its limit** when a task arrived in the
+  tick another one finished, and slowed down with the length of its queue.
+- **Two policies whose id, version and scope contain dots** could be reported as
+  duplicates: `a` in scope `b.c` and `a.default`, version `b`, scope `c`.
+
+### Upgrading from 4.3
+
+The [migration guide](https://kerberosjs.vercel.app/guide/migrating-from-4) shows
+every changed option and import before and after. What may stop at startup or
+behave differently:
+
+| You see | Do this |
+| --- | --- |
+| `was removed in 5.0`, or `pass create…()` | The option moved to a subpath; the message names the function. |
+| Another `KerberosConfigError` at construction | The option was ignored before. Fix its name or type. |
+| `planResources() needs the planner option` | Pass `planner` of `@alexify/kerberos/planning`. |
+| `/principal/roles must be a non-empty array` | Give a visitor without roles one of your own, such as `anonymous`. |
+| `/resource/id must be a string` | For an object that does not exist yet pass a placeholder: `{ kind: 'expense', id: 'new' }`. |
+| `KerberosPolicyError` at construction | The message names the policy and the rule. A rule needs a known `effect` and `roles` or `derivedRoles`, and a condition only `all`, `any` and `none`. |
+| `ALX_ERR_UNRESOLVED_DERIVED_ROLE` | Import the set that defines the role, or fix the name. |
+| `ALX_ERR_DUPLICATE_DERIVED_ROLE` | Keep one definition and join the conditions with `any: [...]`. |
+| `ALX_ERR_ASYNC_CONDITION` | Conditions are synchronous. Load the data first and pass it as an attribute, or use a relation. |
+| `ALX_ERR_EXPR_TYPE` from a condition | Compare explicitly: `R.attr.flag === true`. |
+| `KerberosCodecError` from a cached policy | The document is broken and used to be skipped. `onCorruptPolicy: 'last-valid'` keeps the last good version, `'miss'` is the old behaviour. |
+| `ALX_ERR_RELATION_TRUNCATED` | Raise `maxResults`, or pass `onTruncated: 'ignore'` where a sample is enough. |
+| A timeout error | Raise `retry.timeoutMs` of the cache, `relationsTimeoutMs` or `hooksTimeoutMs`; `0` waits without a limit as before. |
+| Code that matches error messages | Match `error.code`. An exception of your own condition or resolver is in `error.cause`. |
+| `error.code === 'ENOENT'` from the loader | It is `error.cause.code` now. |
+| A dashboard shows the kind `_other` | Requests name a kind that no policy has. |
+| An older service cannot read a bundle | Bundles with schemas have format 2. Update the service first, or build without `_schemas/`. |
+
+### Tooling
+
+- CI tests Node.js 18.12.0, 20, 22, 24 and 26 and adds Windows, and compares the
+  policies both engines must refuse with a live Cerbos PDP
+  (`conformance/invalid/`).
+
 ## [4.3.0] - 2026-09-30
 
 A performance release. The work comes from the scaling measurements of the
@@ -838,6 +1058,9 @@ Initial release.
 - In-browser / serverless authorization.
 - Built-in test harness (`Tests`).
 
+[unreleased]: https://github.com/Alexis-Technologies/kerberos/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/Alexis-Technologies/kerberos/compare/v4.3.0...v5.0.0
+[4.3.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.3.0
 [4.2.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.2.0
 [4.1.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.1.0
 [4.0.0]: https://github.com/Alexis-Technologies/kerberos/releases/tag/v4.0.0

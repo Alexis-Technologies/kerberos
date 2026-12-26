@@ -20,11 +20,20 @@
  *   failure; the hub warns about leaks instead).
  */
 
+const { KerberosConfigError } = require('./errors.js');
+
 const RESOLVED = Promise.resolve();
 
-function aggregate(errors, eventName) {
+const aggregate = (errors, eventName) => {
   return new AggregateError(errors, `${errors.length} listener(s) for "${String(eventName)}" failed`);
-}
+};
+
+/** Waits for asynchronous listeners and rejects with every failure, the synchronous ones included. */
+const settleListeners = async (pending, errors, eventName) => {
+  const settled = await Promise.allSettled(pending);
+  for (const { status, reason } of settled) if (status === 'rejected') errors.push(reason);
+  if (errors.length > 0) throw aggregate(errors, eventName);
+};
 
 class Emitter {
   #events = new Map();
@@ -60,12 +69,7 @@ class Emitter {
     if (pending === null) {
       return errors === null ? RESOLVED : Promise.reject(aggregate(errors, eventName));
     }
-    return Promise.allSettled(pending).then((settled) => {
-      for (const outcome of settled) {
-        if (outcome.status === 'rejected') (errors ??= []).push(outcome.reason);
-      }
-      if (errors !== null) throw aggregate(errors, eventName);
-    });
+    return settleListeners(pending, errors ?? [], eventName);
   }
 
   #dropOnceListeners(eventName, event, len) {
@@ -134,6 +138,7 @@ const ENGINE_EVENTS = Object.freeze([
   'cache:hit',
   'cache:miss',
   'cache:error',
+  'cache:breaker',
 ]);
 
 const RESOLVER_EVENTS = Object.freeze([
@@ -144,15 +149,37 @@ const RESOLVER_EVENTS = Object.freeze([
   'cache:hit',
   'cache:miss',
   'cache:error',
+  'cache:breaker',
 ]);
+
+// The diagnostics channel every event is also published on, by its prefix.
+const CHANNEL_NAMES = Object.freeze({
+  request: 'alexify:kerberos:request',
+  decision: 'alexify:kerberos:decision',
+  plan: 'alexify:kerberos:plan',
+  relations: 'alexify:kerberos:relations',
+  relation: 'alexify:kerberos:relations',
+  cache: 'alexify:kerberos:cache',
+});
+
+const openChannels = (eventNames, getChannel) => {
+  const channels = new Map();
+  for (const eventName of eventNames) {
+    const prefix = eventName.split(':', 1)[0];
+    channels.set(eventName, getChannel(CHANNEL_NAMES[prefix]));
+  }
+  return channels;
+};
 
 const DEFAULT_MAX_LISTENERS = 10;
 
-function assertListener(listener) {
+const invalidListener = (message) => new KerberosConfigError(message, { code: 'ALX_ERR_INVALID_LISTENER' });
+
+const assertListener = (listener) => {
   if (typeof listener !== 'function') {
-    throw new TypeError(`Invalid event listener — expected a function, got ${typeof listener}`);
+    throw invalidListener(`Invalid event listener — expected a function, got ${typeof listener}`);
   }
-}
+};
 
 /**
  * Wraps an `Emitter` behind the contract the engine and the resolver rely on:
@@ -168,30 +195,35 @@ function assertListener(listener) {
  *   `removeAllListeners(name?)` maps to the emitter's `clear`;
  * - `maxListeners` (default 10, `0` disables) is leak detection, never a
  *   limit: the first subscription past it calls `onLeak(name, count, max)`
- *   once per event name — a per-request `on()` is the classic mistake.
- *
- * @param {{
- *   onSwallowed?: (error: unknown, eventName: string) => void,
- *   allowed?: readonly string[] | null,
- *   maxListeners?: number,
- *   onLeak?: (eventName: string, count: number, max: number) => void,
- * }} [options]
+ *   once per event name — a per-request `on()` is the classic mistake;
+ * - with `getChannel` every event also goes to its `alexify:kerberos:*`
+ *   diagnostics channel as `{ event, source, ...payload }`, so tracing can
+ *   subscribe without holding the instance. A channel without subscribers
+ *   counts as no listener.
  */
-function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MAX_LISTENERS, onLeak } = {}) {
+const createEventHub = ({
+  onSwallowed,
+  allowed = null,
+  maxListeners = DEFAULT_MAX_LISTENERS,
+  onLeak,
+  getChannel = null,
+  source = 'engine',
+} = {}) => {
+  const channels = openChannels(getChannel === null ? [] : allowed, getChannel);
   const emitter = new Emitter();
   const swallow = typeof onSwallowed === 'function' ? onSwallowed : () => {};
   const allowedSet = allowed ? new Set(allowed) : null;
   const leakWarned = new Set();
 
-  function assertName(eventName) {
+  const assertName = (eventName) => {
     if (allowedSet !== null && !allowedSet.has(eventName)) {
-      throw new TypeError(
+      throw invalidListener(
         `Invalid event name — unknown event "${String(eventName)}" (expected one of ${allowed.join(', ')})`,
       );
     }
-  }
+  };
 
-  function subscribe(eventName, listener, once) {
+  const subscribe = (eventName, listener, once) => {
     assertName(eventName);
     assertListener(listener);
     if (maxListeners > 0 && !leakWarned.has(eventName)) {
@@ -207,9 +239,9 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
     }
     if (once) emitter.once(eventName, listener);
     else emitter.on(eventName, listener);
-  }
+  };
 
-  function report(error, eventName) {
+  const report = (error, eventName) => {
     const reasons = error instanceof AggregateError ? error.errors : [error];
     for (const reason of reasons) {
       try {
@@ -218,13 +250,15 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
         // The swallow path is best-effort by definition.
       }
     }
-  }
+  };
 
   const hub = {
     // True while anything is subscribed — derived, so unsubscribing restores
     // the callers' fast paths.
     get active() {
-      return emitter.hasListeners();
+      if (emitter.hasListeners()) return true;
+      for (const channel of channels.values()) if (channel.hasSubscribers) return true;
+      return false;
     },
     on(eventName, listener) {
       subscribe(eventName, listener, false);
@@ -246,15 +280,21 @@ function createEventHub({ onSwallowed, allowed = null, maxListeners = DEFAULT_MA
       return emitter.listenerCount(eventName);
     },
     wants(eventName) {
-      return emitter.hasListeners() && emitter.listenerCount(eventName) > 0;
+      if (emitter.hasListeners() && emitter.listenerCount(eventName) > 0) return true;
+      const channel = channels.get(eventName);
+      return channel !== undefined && channel.hasSubscribers;
     },
     emit(eventName, payload) {
+      const channel = channels.get(eventName);
+      if (channel !== undefined && channel.hasSubscribers) {
+        channel.publish({ event: eventName, source, ...payload });
+      }
       const pending = emitter.emit(eventName, payload);
       if (pending === RESOLVED) return;
       pending.then(undefined, (error) => report(error, eventName));
     },
   };
   return hub;
-}
+};
 
-module.exports = { DEFAULT_MAX_LISTENERS, ENGINE_EVENTS, Emitter, RESOLVER_EVENTS, createEventHub };
+module.exports = { CHANNEL_NAMES, DEFAULT_MAX_LISTENERS, ENGINE_EVENTS, Emitter, RESOLVER_EVENTS, createEventHub };

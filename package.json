@@ -1,7 +1,8 @@
 {
   "name": "@alexify/kerberos",
-  "version": "4.3.0",
-  "description": "Fast, zero-dependency in-process authorization engine for Node.js and browsers — ABAC, RBAC and ReBAC (Zanzibar-style relations) with Cerbos-like policies, caveats, OpenTelemetry and pluggable validation/caching",
+  "version": "5.0.0",
+  "description": "Fast, zero-dependency in-process authorization engine for Node.js and browsers — ABAC, RBAC and ReBAC (Zanzibar-style relations) with Cerbos-like policies, caveats, attribute schemas of any Standard Schema library, OpenTelemetry and pluggable caching",
+  "type": "commonjs",
   "main": "index.js",
   "bin": {
     "kerberos": "bin/kerberos.js"
@@ -31,35 +32,66 @@
       "types": "./cerbos.d.ts",
       "default": "./cerbos.js"
     },
+    "./planning": {
+      "types": "./planning.d.ts",
+      "default": "./planning.js"
+    },
+    "./caching": {
+      "types": "./caching.d.ts",
+      "default": "./caching.js"
+    },
+    "./codec": {
+      "types": "./codec.d.ts",
+      "default": "./codec.js"
+    },
+    "./telemetry": {
+      "types": "./telemetry.d.ts",
+      "default": "./telemetry.js"
+    },
+    "./logging": {
+      "types": "./logging.d.ts",
+      "default": "./logging.js"
+    },
+    "./schemas": {
+      "types": "./schemas.d.ts",
+      "default": "./schemas.js"
+    },
     "./loader": {
       "types": "./loader.d.ts",
       "browser": "./src/loader/browser.js",
       "default": "./loader.js"
-    }
+    },
+    "./package.json": "./package.json"
   },
+  "sideEffects": false,
   "directories": {
-    "test": "test"
+    "test": "tests"
   },
   "scripts": {
-    "test": "node --test test/*.test.js",
-    "test:coverage": "c8 --all --include 'src/**' --check-coverage --lines 95 --statements 95 --branches 90 --functions 95 --reporter text --reporter lcov node --test test/*.test.js",
+    "test": "node --test tests/unit/*.test.js",
+    "test:coverage": "c8 --all --include 'src/**' --check-coverage --lines 95 --statements 95 --branches 90 --functions 95 --reporter text --reporter lcov node --test tests/unit/*.test.js",
+    "test:runtime": "node --test tests/runtime/*.test.js",
     "test:types": "tsd",
+    "check:dts": "tsc --noEmit --strict --target es2022 --skipLibCheck false index.d.ts tests.d.ts relations.d.ts cerbos.d.ts loader.d.ts schemas.d.ts planning.d.ts caching.d.ts codec.d.ts telemetry.d.ts logging.d.ts && tsc -p tests/consumer",
     "test:conformance": "node --test conformance/*.test.js",
     "bench": "node bench/bench.js",
     "bench:coldstart": "node bench/coldstart.js",
-    "lint": "oxlint src test scripts bench conformance bin",
-    "format": "oxfmt src test scripts bench conformance bin",
-    "format:check": "oxfmt --check src test scripts bench conformance bin",
+    "lint": "oxlint src tests scripts bench conformance bin",
+    "format": "oxfmt src tests scripts bench conformance bin",
+    "format:check": "oxfmt --check src tests scripts bench conformance bin",
     "size": "node scripts/size.js",
+    "check:pack": "node scripts/check-pack.js",
     "docs:dev": "vitepress dev docs",
     "docs:build": "vitepress build docs",
     "docs:preview": "vitepress preview docs",
     "bench:compare": "node bench/compare.js",
     "bench:report": "node bench/report.js",
-    "size:compare": "node scripts/size-compare.js"
+    "size:compare": "node scripts/size-compare.js",
+    "prepare": "alexiskills claude --pack design,library,runtime,backend,security",
+    "prepublishOnly": "pnpm run lint && pnpm run format:check && pnpm run test:coverage && pnpm run test:runtime && pnpm run test:types && pnpm run check:dts && pnpm run test:conformance && pnpm run size --check && pnpm run check:pack"
   },
   "tsd": {
-    "directory": "test"
+    "directory": "tests/types"
   },
   "repository": {
     "type": "git",
@@ -86,7 +118,8 @@
     "permissions",
     "policy-as-code",
     "derived-roles",
-    "opentelemetry"
+    "opentelemetry",
+    "standard-schema"
   ],
   "author": "Alex Dolid <dolid.sasha@gmail.com>",
   "license": "MIT",
@@ -95,48 +128,49 @@
   },
   "homepage": "https://kerberosjs.vercel.app/",
   "devDependencies": {
+    "@alexify/metaschema": "^4.0.0",
+    "@alexify/metaskills": "^1.3.0",
     "@braintree/sanitize-url": "^7.1.2",
     "@casl/ability": "^7.0.1",
     "@cerbos/api": "^0.11.1",
     "@cerbos/grpc": "^0.29.1",
     "@cerbos/orm-drizzle": "^0.1.0",
     "@cerbos/orm-prisma": "^4.1.0",
-    "@jsep-plugin/new": "^1.0.4",
-    "@jsep-plugin/object": "^1.2.2",
-    "@jsep-plugin/ternary": "^1.1.4",
+    "@jsep-plugin/new": "^1.1.0",
+    "@jsep-plugin/object": "^1.3.0",
+    "@jsep-plugin/ternary": "^1.2.0",
     "@open-policy-agent/opa-wasm": "^1.10.0",
     "@opentelemetry/api": "^1.9.1",
-    "@opentelemetry/context-async-hooks": "^2.9.0",
-    "@opentelemetry/sdk-metrics": "^2.9.0",
-    "@opentelemetry/sdk-trace-base": "^2.9.0",
-    "@prisma/client": "^7.10.0",
+    "@opentelemetry/context-async-hooks": "^2.12.2",
+    "@opentelemetry/sdk-metrics": "^2.12.2",
+    "@opentelemetry/sdk-trace-base": "^2.12.0",
+    "@prisma/client": "^7.10.1",
     "@rbac/rbac": "^2.2.2",
-    "@sinclair/typebox": "^0.34.48",
     "@vercel/analytics": "^2.0.1",
-    "@vercel/speed-insights": "^2.0.0",
+    "@vercel/speed-insights": "^2.1.1",
     "accesscontrol": "^3.1.1",
-    "ajv": "^8.18.0",
-    "c8": "^10.1.3",
+    "ajv": "^8.20.0",
+    "c8": "^12.0.0",
     "casbin": "^5.51.1",
-    "cytoscape": "^3.34.0",
+    "cytoscape": "^3.35.1",
     "cytoscape-cose-bilkent": "^4.1.0",
-    "dayjs": "^1.11.21",
+    "dayjs": "^1.11.23",
     "debug": "^4.4.3",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "easy-rbac": "^4.0.0",
-    "esbuild": "^0.28.1",
-    "jsep": "^1.4.0",
+    "esbuild": "^0.28.2",
+    "jsep": "^1.6.0",
     "keyv": "^5.6.0",
-    "mermaid": "^11.16.0",
-    "oxfmt": "^0.58.0",
-    "oxlint": "^1.73.0",
-    "pino": "^10.3.1",
-    "tsd": "^0.31.2",
-    "typescript": "^5.8.3",
+    "mermaid": "^11.17.2",
+    "oxfmt": "^0.84.0",
+    "oxlint": "^1.99.0",
+    "pino": "^10.4.0",
+    "tsd": "^0.33.0",
+    "typescript": "^7.1.2",
     "vitepress": "^1.6.4",
     "vitepress-plugin-mermaid": "^2.0.17",
-    "yaml": "^2.9.0",
-    "zod": "^4.1.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   },
   "engines": {
     "node": ">=18.0.0"
@@ -157,8 +191,21 @@
     "cerbos.d.ts",
     "loader.js",
     "loader.d.ts",
+    "planning.js",
+    "planning.d.ts",
+    "caching.js",
+    "caching.d.ts",
+    "codec.js",
+    "codec.d.ts",
+    "telemetry.js",
+    "telemetry.d.ts",
+    "logging.js",
+    "logging.d.ts",
+    "schemas.js",
+    "schemas.d.ts",
     "bin/",
     "src/",
+    "!**/CLAUDE.md",
     "LICENSE",
     "README.md",
     "CHANGELOG.md",

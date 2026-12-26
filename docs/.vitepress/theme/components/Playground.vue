@@ -32,7 +32,7 @@ onMounted(async () => {
       import('@jsep-plugin/ternary'),
       import('@jsep-plugin/new'),
     ]);
-    const K = (kerberosMod as any).default ?? kerberosMod;
+    const K = kerberosMod as any;
     const jsep = (jsepMod as any).default ?? jsepMod;
     jsep.plugins.register(
       (objMod as any).default ?? objMod,
@@ -90,7 +90,7 @@ async function run() {
       K.deserializePolicy(d, codec),
     );
 
-    const kerberos = new K.Kerberos(policies, derivedRoles);
+    const kerberos = new K.Kerberos(policies, derivedRoles, { planner: K.planner });
     const output = await kerberos[method.value](request as any);
     result.value = JSON.stringify(output, null, 2);
     durationMs.value = performance.now() - startedAt;

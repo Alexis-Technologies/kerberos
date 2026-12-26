@@ -60,32 +60,32 @@ browser bundle (esbuild)</title>
 <path class="bar" d="M306,164H369.73095703125A4,4 0 0 1 373.73095703125,168V174A4,4 0 0 1 369.73095703125,178H306Z"/>
 <text class="value" x="379.73095703125" y="176">18.3 KB</text>
 </g>
+<g><title>Kerberos.js · @alexify/kerberos
+25.1 KB min+gzip
+75.2 KB minified
+browser bundle (esbuild)</title>
+<text class="label hl" x="20" y="208">Kerberos.js</text>
+<text class="sublabel" x="20" y="223">@alexify/kerberos</text>
+<path class="bar hl" d="M306,204H394.8541015625A4,4 0 0 1 398.8541015625,208V214A4,4 0 0 1 394.8541015625,218H306Z"/>
+<text class="value" x="404.8541015625" y="216">25.1 KB</text>
+</g>
 <g><title>AccessControl · accesscontrol
 29.0 KB min+gzip
 92.5 KB minified
 browser bundle (esbuild)</title>
-<text class="label" x="20" y="208">AccessControl</text>
-<text class="sublabel" x="20" y="223">accesscontrol</text>
-<path class="bar" d="M306,204H409.17353515625A4,4 0 0 1 413.17353515625,208V214A4,4 0 0 1 409.17353515625,218H306Z"/>
-<text class="value" x="419.17353515625" y="216">29.0 KB</text>
+<text class="label" x="20" y="248">AccessControl</text>
+<text class="sublabel" x="20" y="263">accesscontrol</text>
+<path class="bar" d="M306,244H409.17353515625A4,4 0 0 1 413.17353515625,248V254A4,4 0 0 1 409.17353515625,258H306Z"/>
+<text class="value" x="419.17353515625" y="256">29.0 KB</text>
 </g>
 <g><title>casbin · Node-only, does not bundle for the browser
 33.9 KB min+gzip
 125.3 KB minified
 Node bundle — does not bundle for the browser</title>
-<text class="label" x="20" y="248">casbin</text>
-<text class="sublabel" x="20" y="263">Node-only, does not bundle for the browser</text>
-<path class="bar" d="M306,244H427.42060546875A4,4 0 0 1 431.42060546875,248V254A4,4 0 0 1 427.42060546875,258H306Z"/>
-<text class="value" x="437.42060546875" y="256">33.9 KB</text>
-</g>
-<g><title>Kerberos.js · @alexify/kerberos
-38.3 KB min+gzip
-134.3 KB minified
-browser bundle (esbuild)</title>
-<text class="label hl" x="20" y="288">Kerberos.js</text>
-<text class="sublabel" x="20" y="303">@alexify/kerberos</text>
-<path class="bar hl" d="M306,284H443.6912109375A4,4 0 0 1 447.6912109375,288V294A4,4 0 0 1 443.6912109375,298H306Z"/>
-<text class="value" x="453.6912109375" y="296">38.3 KB</text>
+<text class="label" x="20" y="288">casbin</text>
+<text class="sublabel" x="20" y="303">Node-only, does not bundle for the browser</text>
+<path class="bar" d="M306,284H427.42060546875A4,4 0 0 1 431.42060546875,288V294A4,4 0 0 1 427.42060546875,298H306Z"/>
+<text class="value" x="437.42060546875" y="296">33.9 KB</text>
 </g>
 <g><title>OPA · 29.1 KB SDK + 51.7 KB compiled policy (.wasm)
 80.8 KB min+gzip

@@ -1,0 +1,7 @@
+apiVersion: 'api.cerbos.dev/v1'
+rolePolicy:
+  role: CYCLE_B
+  parentRoles: ['CYCLE_A']
+  rules:
+    - resource: rolecycle
+      allowActions: ['view', 'drop']

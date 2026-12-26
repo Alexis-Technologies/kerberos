@@ -1,4 +1,5 @@
 const { randomUUID } = require('node:crypto');
+const diagnostics = require('node:diagnostics_channel');
 
 /**
  * Node.js platform runtime. The browser counterpart (`./browser.js`) is
@@ -6,23 +7,23 @@ const { randomUUID } = require('node:crypto');
  * modules exporting the exact same interface.
  */
 
-/**
- * Generates a UUID v4 call identifier.
- *
- * @returns {string}
- */
+/** Generates a UUID v4 call identifier. */
 const generateCallId = () => randomUUID();
 
 /**
  * Returns a high-resolution timestamp in milliseconds. Only differences are
  * ever used (durations), so the monotonic `process.hrtime` clock serves as
  * well as `performance.now()` — without loading node:perf_hooks at startup.
- *
- * @returns {number}
  */
 const getNow = () => {
-  const [seconds, nanoseconds] = process.hrtime();
-  return seconds * 1e3 + nanoseconds / 1e6;
+  const time = process.hrtime();
+  return time[0] * 1e3 + time[1] / 1e6;
 };
 
-module.exports = { generateCallId, getNow };
+/**
+ * A named diagnostics channel. Only plain channels: `tracingChannel` does not
+ * exist on every supported Node.js version.
+ */
+const getChannel = (name) => diagnostics.channel(name);
+
+module.exports = { generateCallId, getChannel, getNow };

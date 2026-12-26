@@ -1,0 +1,10 @@
+# Two role policies that inherit from each other (rolecycle_a, rolecycle_b).
+# Cerbos loads them and applies both.
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: rolecycle
+  rules:
+    - actions: ['*']
+      effect: EFFECT_ALLOW
+      roles: ['*']

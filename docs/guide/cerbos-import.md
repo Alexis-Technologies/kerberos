@@ -4,7 +4,8 @@ The `@alexify/kerberos/cerbos` subpath turns an existing **Cerbos policy reposit
 
 ```js
 import { importCerbosPolicies } from '@alexify/kerberos/cerbos';
-import { Kerberos, createSafeExprCodec, deserializePolicy } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createSafeExprCodec, deserializePolicy } from '@alexify/kerberos/codec';
 import jsep from 'jsep';
 import jsepObject from '@jsep-plugin/object';
 import jsepTernary from '@jsep-plugin/ternary';

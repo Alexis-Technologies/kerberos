@@ -53,7 +53,7 @@ const response = await kerberos.checkResources({
 
 ## `kerberos.planResources(args) => Promise<PlanResourcesResponse>`
 
-Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](/guide/query-plans).
+Builds a **resources query plan**: instead of a yes/no decision for one resource, it returns a *filter* describing **which** resources of a kind the principal may act on — ready to translate into a database query. See [Query Plans](/guide/query-plans). The method needs the `planner` option:
 
 - `args.principal` — the principal (`id`, `roles`, optional `policyVersion`, `scope`, `attr`).
 - `args.resource` — the resource **kind** (`kind`, optional `policyVersion`, `scope`, `attr`). No `id`: `attr` carries only the *known* attributes; everything else stays unknown and surfaces in the filter.
@@ -61,6 +61,9 @@ Builds a **resources query plan**: instead of a yes/no decision for one resource
 - `args.reqId` / `args.includeMeta` — as in `checkResources`; `includeMeta` adds `filterDebug`, `matchedScopes` and the `resolution` trace.
 
 ```javascript
+import { planner } from '@alexify/kerberos/planning';
+
+const kerberos = new Kerberos(policies, derivedRoles, { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'user1', roles: ['USER'] },
   resource: { kind: 'expense' },
@@ -74,7 +77,7 @@ const plan = await kerberos.planResources({
 
 ## Events: `kerberos.on(event, listener) => this`
 
-`on`, `once`, `off` and `removeAllListeners(event?)` (all chainable) plus `listenerCount(event)` subscribe to the engine's lifecycle events — `request:start` / `request:end` / `request:error`, `decision`, `plan`, `relations:resolved`, `cache:hit` / `cache:miss` / `cache:error`. Listeners are contained (a throwing listener never affects a decision), unknown event names throw a `TypeError`, the first subscription past `maxListeners` (default 10) warns about a likely leak, and there is no public `emit`. Lifecycle **hooks** (awaited, may veto or enrich) are configured through the `hooks` option instead. See [Hooks & events](/guide/hooks#events).
+`on`, `once`, `off` and `removeAllListeners(event?)` (all chainable) plus `listenerCount(event)` subscribe to the engine's lifecycle events — `request:start` / `request:end` / `request:error`, `decision`, `plan`, `relations:resolved`, `cache:hit` / `cache:miss` / `cache:error`. Listeners are contained (a throwing listener never affects a decision), unknown event names throw a `KerberosConfigError`, the first subscription past `maxListeners` (default 10) warns about a likely leak, and there is no public `emit`. Lifecycle **hooks** (awaited, may veto or enrich) are configured through the `hooks` option instead. See [Hooks & events](/guide/hooks#events).
 
 ```javascript
 kerberos.on('decision', ({ callId, resource, actions }) => metrics.record(callId, resource.kind, actions));

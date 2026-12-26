@@ -25,9 +25,9 @@
 const { KerberosImportError } = require('./errors.js');
 const { parseCel } = require('./cel.js');
 
-function unsupported(what, source) {
+const unsupported = (what, source) => {
   throw new KerberosImportError(`${what} — in \`${source}\``);
-}
+};
 
 // JavaScript operator precedence tiers used for minimal parenthesization.
 const PREC = {
@@ -102,25 +102,24 @@ const TIMESTAMP_ACCESSORS = {
 const DURATION_ACCESSORS = { getHours: 3600000, getMinutes: 60000, getSeconds: 1000, getMilliseconds: 1 };
 
 const GO_DURATION_RE = /^[+-]?(\d+(\.\d+)?(ns|us|µs|μs|ms|s|m|h))+$/;
+const GO_DURATION_PART = /(?<amount>\d+(?:\.\d+)?)(?<unit>ns|us|µs|μs|ms|s|m|h)/g;
 const GO_DURATION_UNIT_MS = { ns: 1e-6, us: 1e-3, µs: 1e-3, μs: 1e-3, ms: 1, s: 1000, m: 60000, h: 3600000 };
 
 /** Parses a Go-style duration literal (`"72h3m0.5s"`, `"300s"`) into milliseconds. */
-function parseGoDuration(text, source) {
+const parseGoDuration = (text, source) => {
   if (typeof text !== 'string' || !GO_DURATION_RE.test(text)) {
     unsupported(`\`duration("${text}")\` is not a valid duration literal`, source);
   }
   const sign = text[0] === '-' ? -1 : 1;
   let ms = 0;
-  for (const [, amount, , unit] of text.matchAll(/(\d+(\.\d+)?)(ns|us|µs|μs|ms|s|m|h)/g)) {
-    ms += Number(amount) * GO_DURATION_UNIT_MS[unit];
+  for (const { groups } of text.matchAll(GO_DURATION_PART)) {
+    ms += Number(groups.amount) * GO_DURATION_UNIT_MS[groups.unit];
   }
   return sign * ms;
-}
+};
 
 /** Emits a JS string literal the jsep lexer reads back to exactly `value`. */
-function emitString(value) {
-  return JSON.stringify(value);
-}
+const emitString = (value) => JSON.stringify(value);
 
 class Translator {
   constructor(source) {
@@ -171,7 +170,7 @@ class Translator {
       case 'index':
         return this.wrap(`${this.emit(node.object, PREC.postfix)}[${this.emit(node.index, 0)}]`, PREC.postfix, minPrec);
       case 'list':
-        return `[${node.elements.map((element) => this.emit(element, 0)).join(', ')}]`;
+        return `[${this.emitList(node.elements)}]`;
       case 'map':
         return this.emitMap(node);
       case 'unary':
@@ -231,13 +230,21 @@ class Translator {
     return this.wrap(`${this.emit(node.object, PREC.postfix)}.${node.field}`, PREC.postfix, minPrec);
   }
 
+  /** Comma-separated expressions: list elements or call arguments. */
+  emitList(nodes) {
+    const parts = [];
+    for (const node of nodes) parts.push(this.emit(node, 0));
+    return parts.join(', ');
+  }
+
   emitMap(node) {
-    const entries = node.entries.map(({ key, value }) => {
+    const entries = [];
+    for (const { key, value } of node.entries) {
       if (key.type !== 'lit' || key.kind !== 'string') {
         this.fail('map literals with non-string keys are not supported');
       }
-      return `${emitString(key.value)}: ${this.emit(value, 0)}`;
-    });
+      entries.push(`${emitString(key.value)}: ${this.emit(value, 0)}`);
+    }
     return `{ ${entries.join(', ')} }`;
   }
 
@@ -287,7 +294,7 @@ class Translator {
     switch (name) {
       case 'has': {
         arity(1);
-        const [arg] = args;
+        const arg = args[0];
         if (arg.type !== 'select' && arg.type !== 'index') {
           this.fail('`has()` requires a field selection argument');
         }
@@ -305,7 +312,7 @@ class Translator {
         return this.wrap('Date.now()', PREC.postfix, minPrec);
       case 'duration': {
         arity(1);
-        const [arg] = args;
+        const arg = args[0];
         if (arg.type !== 'lit' || arg.kind !== 'string') {
           this.fail('`duration()` with a non-literal argument is not supported');
         }
@@ -351,12 +358,10 @@ class Translator {
     const arity = (n) => {
       if (args.length !== n) this.fail(`\`.${name}()\` expects ${n} argument${n === 1 ? '' : 's'}`);
     };
-    const method = (jsName) =>
-      this.wrap(
-        `${this.emit(target, PREC.postfix)}.${jsName}(${args.map((arg) => this.emit(arg, 0)).join(', ')})`,
-        PREC.postfix,
-        minPrec,
-      );
+    const method = (jsName) => {
+      const call = `${this.emit(target, PREC.postfix)}.${jsName}(${this.emitList(args)})`;
+      return this.wrap(call, PREC.postfix, minPrec);
+    };
 
     if (MACROS.has(name)) {
       this.fail(`CEL macro \`.${name}()\` cannot be translated (the $expr interpreter has no lambdas)`);
@@ -446,13 +451,10 @@ class Translator {
 /**
  * Translates one CEL expression into a `$expr`-compatible JavaScript
  * expression string.
- *
- * @param {string} source
- * @returns {string}
  */
-function celToExpr(source) {
+const celToExpr = (source) => {
   const ast = parseCel(source);
   return new Translator(source).emit(ast, 0);
-}
+};
 
 module.exports = { celToExpr, parseGoDuration };

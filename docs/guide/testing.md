@@ -64,7 +64,7 @@ describe('KerberosTests', () => {
       ],
     };
 
-    const kerberos = new Kerberos(policies, derivedRoles, { logger: true });
+    const kerberos = new Kerberos(policies, derivedRoles, { logger: createLogger() });
     const tests = new KerberosTests(kerberos, [expenseTestPolicy]);
 
     tests.run({}, { describe, it, assert });

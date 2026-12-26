@@ -43,106 +43,106 @@
 <line class="axis" x1="276" y1="71" x2="276" y2="527"/>
 <text class="group" x="20" y="89">IN-PROCESS</text>
 <g><title>CASL · ability built once per user
-40,360,948 ops/s
-24.8 ns per decision
-samples 40.3M – 40.4M
+52,878,146 ops/s
+18.9 ns per decision
+samples 52.8M – 53.2M
 @casl/ability@7.0.1</title>
 <text class="label" x="20" y="116">CASL</text>
 <text class="sublabel" x="20" y="131">ability built once per user</text>
-<path class="bar" d="M276,112H640.4769090848499A4,4 0 0 1 644.4769090848499,116V122A4,4 0 0 1 640.4769090848499,126H276Z"/>
-<text class="value" x="650.4769090848499" y="124">40.4M</text>
+<path class="bar" d="M276,112H649.8620977667535A4,4 0 0 1 653.8620977667535,116V122A4,4 0 0 1 649.8620977667535,126H276Z"/>
+<text class="value" x="659.8620977667535" y="124">52.9M</text>
 </g>
 <g><title>@rbac/rbac · can(role, operation, params)
-24,468,013 ops/s
-40.9 ns per decision
-samples 24.3M – 24.6M
+33,374,898 ops/s
+30 ns per decision
+samples 32.1M – 33.5M
 @rbac/rbac@2.2.2</title>
 <text class="label" x="20" y="156">@rbac/rbac</text>
 <text class="sublabel" x="20" y="171">can(role, operation, params)</text>
-<path class="bar" d="M276,152H623.0878958987291A4,4 0 0 1 627.0878958987291,156V162A4,4 0 0 1 623.0878958987291,166H276Z"/>
-<text class="value" x="633.0878958987291" y="164">24.5M</text>
+<path class="bar" d="M276,152H633.8735960231766A4,4 0 0 1 637.8735960231766,156V162A4,4 0 0 1 633.8735960231766,166H276Z"/>
+<text class="value" x="643.8735960231766" y="164">33.4M</text>
 </g>
 <g><title>CASL · ability built per request
-4,345,004 ops/s
-230 ns per decision
-samples 4.33M – 4.35M
+5,632,238 ops/s
+178 ns per decision
+samples 5.32M – 5.72M
 @casl/ability@7.0.1</title>
 <text class="label" x="20" y="196">CASL</text>
 <text class="sublabel" x="20" y="211">ability built per request</text>
-<path class="bar" d="M276,192H563.0392140366858A4,4 0 0 1 567.0392140366858,196V202A4,4 0 0 1 563.0392140366858,206H276Z"/>
-<text class="value" x="573.0392140366858" y="204">4.35M</text>
+<path class="bar" d="M276,192H572.0544822410671A4,4 0 0 1 576.0544822410671,196V202A4,4 0 0 1 572.0544822410671,206H276Z"/>
+<text class="value" x="582.0544822410671" y="204">5.63M</text>
 </g>
 <g><title>AccessControl · tryCan(…).do(…)
-1,171,817 ops/s
-853 ns per decision
-samples 1.17M – 1.18M
+1,594,807 ops/s
+627 ns per decision
+samples 1.56M – 1.62M
 accesscontrol@3.1.1</title>
 <text class="label" x="20" y="236">AccessControl</text>
 <text class="sublabel" x="20" y="251">tryCan(…).do(…)</text>
-<path class="bar" d="M276,232H517.5087900088931A4,4 0 0 1 521.5087900088931,236V242A4,4 0 0 1 517.5087900088931,246H276Z"/>
-<text class="value" x="527.5087900088931" y="244">1.17M</text>
+<path class="bar" d="M276,232H528.2166515100757A4,4 0 0 1 532.2166515100757,236V242A4,4 0 0 1 528.2166515100757,246H276Z"/>
+<text class="value" x="538.2166515100757" y="244">1.59M</text>
 </g>
 <g><title>Kerberos.js · isAllowed · checkResources
-817,004 ops/s
-1.22 µs per decision
-samples 813k – 826k
-@alexify/kerberos@4.3.0</title>
+1,255,969 ops/s
+796 ns per decision
+samples 1.13M – 1.29M
+@alexify/kerberos@5.0.0</title>
 <text class="label hl" x="20" y="276">Kerberos.js</text>
 <text class="sublabel" x="20" y="291">isAllowed · checkResources</text>
-<path class="bar hl" d="M276,272H504.9779441663527A4,4 0 0 1 508.9779441663527,276V282A4,4 0 0 1 504.9779441663527,286H276Z"/>
-<text class="value" x="514.9779441663527" y="284">817k</text>
+<path class="bar hl" d="M276,272H519.9183113821128A4,4 0 0 1 523.9183113821128,276V282A4,4 0 0 1 519.9183113821128,286H276Z"/>
+<text class="value" x="529.9183113821128" y="284">1.26M</text>
 </g>
 <g><title>easy-rbac · can(roles, operation, params)
-770,500 ops/s
-1.3 µs per decision
-samples 766k – 772k
+1,016,329 ops/s
+984 ns per decision
+samples 1.01M – 1.03M
 easy-rbac@4.0.0</title>
 <text class="label" x="20" y="316">easy-rbac</text>
 <text class="sublabel" x="20" y="331">can(roles, operation, params)</text>
-<path class="bar" d="M276,312H502.941802767726A4,4 0 0 1 506.941802767726,316V322A4,4 0 0 1 502.941802767726,326H276Z"/>
-<text class="value" x="512.941802767726" y="324">770k</text>
+<path class="bar" d="M276,312H512.562728375234A4,4 0 0 1 516.562728375234,316V322A4,4 0 0 1 512.562728375234,326H276Z"/>
+<text class="value" x="522.562728375234" y="324">1.02M</text>
 </g>
 <g><title>OPA · Rego compiled to WebAssembly, in-process
-468,286 ops/s
-2.14 µs per decision
-samples 467k – 470k
+610,391 ops/s
+1.64 µs per decision
+samples 585k – 639k
 @open-policy-agent/opa-wasm@1.10.0 · compiled with openpolicyagent/opa:1.21.1</title>
 <text class="label" x="20" y="356">OPA</text>
 <text class="sublabel" x="20" y="371">Rego compiled to WebAssembly, in-process</text>
-<path class="bar" d="M276,352H485.640923828621A4,4 0 0 1 489.640923828621,356V362A4,4 0 0 1 485.640923828621,366H276Z"/>
-<text class="value" x="495.640923828621" y="364">468k</text>
+<path class="bar" d="M276,352H494.84864675585754A4,4 0 0 1 498.84864675585754,356V362A4,4 0 0 1 494.84864675585754,366H276Z"/>
+<text class="value" x="504.84864675585754" y="364">610k</text>
 </g>
 <g><title>casbin · enforce · batchEnforce
-383,029 ops/s
-2.61 µs per decision
-samples 380k – 385k
+506,879 ops/s
+1.97 µs per decision
+samples 474k – 514k
 casbin@5.51.1</title>
 <text class="label" x="20" y="396">casbin</text>
 <text class="sublabel" x="20" y="411">enforce · batchEnforce</text>
-<path class="bar" d="M276,392H478.65850250305743A4,4 0 0 1 482.65850250305743,396V402A4,4 0 0 1 478.65850250305743,406H276Z"/>
-<text class="value" x="488.65850250305743" y="404">383k</text>
+<path class="bar" d="M276,392H488.3923284707909A4,4 0 0 1 492.3923284707909,396V402A4,4 0 0 1 488.3923284707909,406H276Z"/>
+<text class="value" x="498.3923284707909" y="404">507k</text>
 </g>
 <text class="group" x="20" y="437">SIDECAR — A NETWORK ROUND-TRIP PER CALL</text>
 <g><title>OPA server · REST Data API, sidecar on localhost
-2,053 ops/s
-487 µs per decision
-samples 2,019 – 2,266
+2,445 ops/s
+409 µs per decision
+samples 2,206 – 2,576
 openpolicyagent/opa:1.21.1</title>
 <text class="label" x="20" y="464">OPA server</text>
 <text class="sublabel" x="20" y="479">REST Data API, sidecar on localhost</text>
-<path class="bar" d="M276,460H296.9981718129102A4,4 0 0 1 300.9981718129102,464V470A4,4 0 0 1 296.9981718129102,474H276Z"/>
-<text class="value" x="306.9981718129102" y="472">2,053</text>
+<path class="bar" d="M276,460H303.0557163031023A4,4 0 0 1 307.0557163031023,464V470A4,4 0 0 1 303.0557163031023,474H276Z"/>
+<text class="value" x="313.0557163031023" y="472">2,445</text>
 </g>
 <g><title>Cerbos PDP · gRPC SDK, sidecar on localhost
-1,495 ops/s
-669 µs per decision
-samples 1,460 – 1,538
+1,623 ops/s
+616 µs per decision
+samples 1,454 – 1,675
 @cerbos/grpc@0.29.1 · ghcr.io/cerbos/cerbos:0.55.0</title>
 <text class="label" x="20" y="504">Cerbos PDP</text>
 <text class="sublabel" x="20" y="519">gRPC SDK, sidecar on localhost</text>
-<path class="bar" d="M276,500H285.97990640475444A4,4 0 0 1 289.97990640475444,504V510A4,4 0 0 1 285.97990640475444,514H276Z"/>
-<text class="value" x="295.97990640475444" y="512">1,495</text>
+<path class="bar" d="M276,500H288.8336617002177A4,4 0 0 1 292.8336617002177,504V510A4,4 0 0 1 288.8336617002177,514H276Z"/>
+<text class="value" x="298.8336617002177" y="512">1,623</text>
 </g>
 <text class="caption" x="20" y="568">Apple M3 Max · 16 cores · Node v24.14.1 · Docker 27.4.0 · median of 5 × 1 s samples, each library in a fresh process ·</text>
-<text class="caption" x="20" y="584">2026-10-03</text>
+<text class="caption" x="20" y="584">2026-12-26</text>
 </svg>

@@ -42,12 +42,12 @@ const KNOWN_UNSUPPORTED = {
   exportConstants: 'exported constant sets',
 };
 
-function unsupported(what, where) {
+const unsupported = (what, where) => {
   throw new ConformanceUnsupportedError(`${where}: ${what} is not supported by the conformance corpus`);
-}
+};
 
 /** Cerbos writes `{ expr }` / `{ all: { of: [...] } }`; Kerberos wants `{ $expr }` / `{ all: [...] }`. */
-function translateMatch(match, where) {
+const translateMatch = (match, where) => {
   if (match === null || typeof match !== 'object') unsupported(`malformed condition (${typeof match})`, where);
 
   const keys = Object.keys(match);
@@ -65,18 +65,18 @@ function translateMatch(match, where) {
     return { [key]: list.map((entry, i) => translateMatch(entry, `${where}.${key}[${i}]`)) };
   }
   return unsupported(`condition operator \`${key}\``, where);
-}
+};
 
-function translateCondition(condition, where) {
+const translateCondition = (condition, where) => {
   if (condition === undefined) return undefined;
   if (!condition || typeof condition !== 'object' || !('match' in condition)) {
     unsupported('condition without `match`', where);
   }
   return { match: translateMatch(condition.match, `${where}.match`) };
-}
+};
 
 /** Cerbos output expressions are bare CEL strings; Kerberos wants `{ $expr }`. */
-function translateOutput(output, where) {
+const translateOutput = (output, where) => {
   if (output === undefined) return undefined;
   if (typeof output === 'string') return { $expr: output };
   if (output && typeof output === 'object' && output.when) {
@@ -89,10 +89,10 @@ function translateOutput(output, where) {
     return { when };
   }
   return unsupported('unrecognized output shape', where);
-}
+};
 
 /** `{ local: { name: 'expr' }, import: [...] }` → `{ name: { $expr } }`. */
-function translateBindings(bindings, where, label) {
+const translateBindings = (bindings, where, label) => {
   if (bindings === undefined) return undefined;
   if (Array.isArray(bindings.import) && bindings.import.length > 0) {
     unsupported(`imported ${label} sets`, where);
@@ -104,16 +104,16 @@ function translateBindings(bindings, where, label) {
     out[name] = label === 'constant' ? value : { $expr: value };
   }
   return Object.keys(out).length > 0 ? out : undefined;
-}
+};
 
-function assertNoUnsupportedKeys(body, where, allowed) {
+const assertNoUnsupportedKeys = (body, where, allowed) => {
   for (const key of Object.keys(body)) {
     if (KNOWN_UNSUPPORTED[key]) unsupported(KNOWN_UNSUPPORTED[key], where);
     if (!allowed.has(key)) unsupported(`unrecognized key \`${key}\``, where);
   }
-}
+};
 
-function shared(body, where) {
+const shared = (body, where) => {
   return {
     ...(translateBindings(body.variables, where, 'variable') && {
       variables: translateBindings(body.variables, where, 'variable'),
@@ -122,7 +122,7 @@ function shared(body, where) {
       constants: translateBindings(body.constants, where, 'constant'),
     }),
   };
-}
+};
 
 const TRANSLATORS = {
   resourcePolicy(body, where) {
@@ -224,7 +224,7 @@ const TRANSLATORS = {
 };
 
 /** Translates one parsed Cerbos document into `{ kind, document }`. */
-function translateDocument(doc, where) {
+const translateDocument = (doc, where) => {
   for (const key of Object.keys(doc)) {
     if (IGNORED_TOP_LEVEL.has(key) || POLICY_KINDS.includes(key)) continue;
     if (KNOWN_UNSUPPORTED[key]) unsupported(KNOWN_UNSUPPORTED[key], where);
@@ -237,13 +237,13 @@ function translateDocument(doc, where) {
   const kind = POLICY_KINDS.find((candidate) => doc[candidate] !== undefined);
   if (!kind) unsupported('document declares no policy body', where);
   return { kind, document: TRANSLATORS[kind](doc[kind], `${where}.${kind}`) };
-}
+};
 
 /**
  * Reads every policy document in `dir` and returns Kerberos constructor
  * arguments plus the raw Cerbos documents (which the live-PDP run serves).
  */
-function loadCorpus(dir) {
+const loadCorpus = (dir) => {
   const policies = [];
   const derivedRoles = [];
   const raw = [];
@@ -272,6 +272,6 @@ function loadCorpus(dir) {
   }
 
   return { policies, derivedRoles, raw };
-}
+};
 
 module.exports = { ConformanceUnsupportedError, loadCorpus, translateDocument };

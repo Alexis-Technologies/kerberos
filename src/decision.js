@@ -21,16 +21,15 @@
  * falls through). Across buckets an ALLOW from any role wins (anti-lockout).
  * Nothing decided anywhere → default deny.
  *
- * This one walk subsumes what used to be three separate mechanisms (resource
- * conflict resolution, the role-policy filter, per-source scope lookup), and
- * is shared by `ResourcePolicy.check` (a single-scope, no-rows instance of
- * it), both engine drivers, and — symbolically — the query planner.
+ * This one walk is shared by `ResourcePolicy.check` (a single-scope, no-rows
+ * instance of it), both engine drivers, and — symbolically — the query planner.
  *
  * Pure and synchronous; the engine resolves policies/derived roles first.
  */
 
-const { Effect } = require('./schemas');
+const { Effect } = require('./tokens.js');
 const { matchesPattern } = require('./matching.js');
+const { setOwn } = require('./own-property.js');
 
 /**
  * Does `rule` (already known to have fired) reach principal role `role`?
@@ -41,9 +40,9 @@ const { matchesPattern } = require('./matching.js');
  * `role === null` is the anonymous bucket of a principal with no roles: only
  * bare-`*` patterns reach it.
  */
-function ruleCoversRole(rule, role, derivedRoles) {
-  // Policy rules carry a precompiled matcher; a plain rule object (legacy
-  // call shape) falls back to matching pattern by pattern.
+const ruleCoversRole = (rule, role, derivedRoles) => {
+  // Policy rules carry a precompiled matcher; a plain rule object
+  // falls back to matching pattern by pattern.
   const matcher = rule.rolesMatcher;
   if (matcher) {
     if (role === null ? matcher.matchesAll : matcher.matches(role)) return true;
@@ -55,8 +54,8 @@ function ruleCoversRole(rule, role, derivedRoles) {
   if (Array.isArray(rule.derivedRoles) && derivedRoles) {
     for (const name of rule.derivedRoles) {
       if (!derivedRoles.has(name)) continue;
-      // A plain Set (legacy call shape) carries no parentRoles — treat the
-      // active role as reaching every bucket.
+      // A plain Set (`ResourcePolicy.check`) carries no parentRoles: the active
+      // role reaches every bucket.
       const parentRoles = derivedRoles.get?.(name);
       if (!Array.isArray(parentRoles) || parentRoles.length === 0) return true;
       for (const pattern of parentRoles) {
@@ -65,23 +64,42 @@ function ruleCoversRole(rule, role, derivedRoles) {
     }
   }
   return false;
-}
+};
+
+const CONDITION_NOT_MET = 'condition-not-met';
+
+/** The last fired rule that reaches the bucket names the decision. */
+const lastCovering = (firedRules, role, { srcBase, scope, derivedRoles }) => {
+  let covering = null;
+  for (const { rule, src } of firedRules) if (ruleCoversRole(rule, role, derivedRoles)) covering = src;
+  return covering === null ? null : { matchedPolicy: srcBase, matchedRule: covering, reason: null, scope };
+};
+
+/** The synthetic deny of the first role policy that does not allowlist the action. */
+const rowDeny = (policies, action, verdictOf) => {
+  if (policies === undefined) return null;
+  for (const policy of policies) {
+    const { allowed, conditionFailed, scope, srcBase } = verdictOf(policy);
+    if (allowed.has(action)) continue;
+    const reason = conditionFailed.has(action) ? CONDITION_NOT_MET : 'rule-miss';
+    return { matchedPolicy: srcBase, matchedRule: null, reason, scope };
+  }
+  return null;
+};
 
 /**
- * @param {object} input
  * @param {Record<string, unknown>} input.req - narrowed to the undecided actions
  * @param {Array<{
  *   scope: string,
- *   resource: { policy: import('./ResourcePolicy').ResourcePolicy, derivedRoles: Map<string, string[]|null> } | null,
- *   rows: Map<string|null, Array<import('./RolePolicy').RolePolicy>>,
+ *   resource: { policy: import('./resource-policy').ResourcePolicy, derivedRoles: Map<string, string[]|null> } | null,
+ *   rows: Map<string|null, Array<import('./role-policy').RolePolicy>>,
  * }>} input.scopes - one entry per scope of the resource scope chain, most specific first
  * @param {boolean} [input.settleDerivedRoles] - resolve every imported derived
  *   role after the walk so `meta.effectiveDerivedRoles` is complete (tracing only)
  * @param {boolean} [input.collectDerivedRoles] - fill `meta.effectiveDerivedRoles`
  *   at all (the engine skips it for untraced requests, whose meta is discarded)
- * @returns {{ effects: Map, outputs: Map, meta: { actions: Record<string, object>, effectiveDerivedRoles: string[] }, hadSources: boolean }}
  */
-function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collectDerivedRoles = true }) {
+const evaluateDecisionLayer = ({ req, scopes, settleDerivedRoles = false, collectDerivedRoles = true }) => {
   const effects = new Map();
   const outputs = new Map();
   const actionsMeta = {};
@@ -97,9 +115,8 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
       }
     }
   }
-  // A principal with no roles is rejected by every validation backend, but the
-  // engine runs without one by default — one anonymous bucket keeps bare-`*`
-  // rules working instead of silently denying.
+  // The engine refuses a principal without roles, but a policy can be asked
+  // directly: one anonymous bucket keeps bare-`*` rules working there.
   const buckets = uniqueRoles.length > 0 ? uniqueRoles : [null];
 
   // Policies are evaluated lazily, as the walk reaches them: a resource policy
@@ -136,7 +153,7 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
     if (verdict === undefined) {
       verdict = policy.evaluateAllowlist(req);
       rowVerdicts.set(policy, verdict);
-      for (const [src, output] of verdict.outputs) outputs.set(src, output);
+      for (const entry of verdict.outputs) outputs.set(entry[0], entry[1]);
     }
     return verdict;
   };
@@ -148,52 +165,19 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
 
     for (const role of buckets) {
       for (const { resourceEval, rows } of scopeEvals) {
-        const perAction = resourceEval?.action(action);
-        if (perAction?.conditionFailed) conditionFailed = true;
+        const fired = resourceEval?.action(action);
+        if (fired?.conditionFailed) conditionFailed = true;
 
         // Deny beats allow within the bucket at this scope.
-        let deny = null;
-        if (perAction) {
-          for (const fired of perAction.firedDenies) {
-            if (ruleCoversRole(fired.rule, role, resourceEval.derivedRoles)) {
-              deny = { matchedPolicy: resourceEval.srcBase, matchedRule: fired.src, scope: resourceEval.scope };
-              // keep scanning: the LAST covering deny names the rule (existing convention)
-            }
-          }
-        }
-        if (!deny) {
-          const rowPolicies = rows.get(role);
-          if (rowPolicies) {
-            for (const policy of rowPolicies) {
-              const verdict = verdictOf(policy);
-              if (verdict.allowed.has(action)) continue;
-              if (verdict.conditionFailed.has(action)) conditionFailed = true;
-              deny = {
-                matchedPolicy: verdict.srcBase,
-                reason: verdict.conditionFailed.has(action) ? 'condition-not-met' : 'rule-miss',
-                scope: verdict.scope,
-              };
-              break;
-            }
-          }
-        }
+        const deny =
+          (fired && lastCovering(fired.firedDenies, role, resourceEval)) ?? rowDeny(rows.get(role), action, verdictOf);
         if (deny) {
-          if (!firstDenyMeta) firstDenyMeta = deny;
+          conditionFailed ||= deny.reason === CONDITION_NOT_MET;
+          firstDenyMeta ??= deny;
           break;
         }
-
-        if (perAction) {
-          let allow = null;
-          for (const fired of perAction.firedAllows) {
-            if (ruleCoversRole(fired.rule, role, resourceEval.derivedRoles)) {
-              allow = { matchedPolicy: resourceEval.srcBase, matchedRule: fired.src, scope: resourceEval.scope };
-            }
-          }
-          if (allow) {
-            winningAllow = allow;
-            break;
-          }
-        }
+        if (fired) winningAllow = lastCovering(fired.firedAllows, role, resourceEval);
+        if (winningAllow) break;
       }
       // Across buckets an allow wins immediately.
       if (winningAllow) break;
@@ -201,8 +185,9 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
 
     if (winningAllow) {
       effects.set(action, Effect.Allow);
-      actionsMeta[action] = { matchedPolicy: winningAllow.matchedPolicy, matchedRule: winningAllow.matchedRule };
-      if (winningAllow.scope) actionsMeta[action].matchedScope = winningAllow.scope;
+      const meta = { matchedPolicy: winningAllow.matchedPolicy, matchedRule: winningAllow.matchedRule };
+      if (winningAllow.scope) meta.matchedScope = winningAllow.scope;
+      setOwn(actionsMeta, action, meta);
       continue;
     }
 
@@ -214,12 +199,12 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
       if (firstDenyMeta.matchedRule) meta.matchedRule = firstDenyMeta.matchedRule;
       if (firstDenyMeta.reason) meta.reason = firstDenyMeta.reason;
       if (firstDenyMeta.scope) meta.matchedScope = firstDenyMeta.scope;
-      actionsMeta[action] = meta;
+      setOwn(actionsMeta, action, meta);
     } else {
       // Nothing fired anywhere: default deny, explained.
       const meta = { reason: conditionFailed ? 'condition-not-met' : 'rule-miss' };
       if (mostSpecificSrcBase) meta.matchedPolicy = mostSpecificSrcBase;
-      actionsMeta[action] = meta;
+      setOwn(actionsMeta, action, meta);
     }
   }
 
@@ -237,6 +222,6 @@ function evaluateDecisionLayer({ req, scopes, settleDerivedRoles = false, collec
     meta: { actions: actionsMeta, effectiveDerivedRoles: [...effectiveDerivedRoles] },
     hadSources,
   };
-}
+};
 
 module.exports = { evaluateDecisionLayer, ruleCoversRole };

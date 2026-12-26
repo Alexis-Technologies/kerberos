@@ -1,0 +1,195 @@
+const { cloneShapeTree, deepFreeze } = require('../freeze.js');
+const { compileMatcher } = require('../matching.js');
+const { assertDefinitions } = require('../policy-checks.js');
+const { parseConditions, parseConstants, parseVariables } = require('../policy-parsers.js');
+
+/**
+ * Represents a derived roles definition set.
+ */
+class DerivedRoles {
+  #shape = null;
+
+  /** @type {ReadonlySet<string>} */
+  #names = new Set();
+
+  // Condition-backed definitions by name, and their names in definition order —
+  // the lazy activation below evaluates by name.
+  #conditionDefsByName = new Map();
+
+  #conditionNames = [];
+
+  #hasRelationDefinitions = false;
+
+  constructor(shape) {
+    this.#shape = cloneShapeTree(shape);
+    this.#names = assertDefinitions(this.#shape);
+    if (this.#shape.constants) this.#shape.constants = parseConstants(this.#shape.constants);
+    if (this.#shape.variables) this.#shape.variables = parseVariables(this.#shape.variables);
+    if (this.#shape.definitions?.length) {
+      const defs = [];
+      for (const def of this.#shape.definitions) {
+        const parsedDef = { ...def };
+        if (def.condition) parsedDef.condition = parseConditions(def.condition);
+        if (Array.isArray(def.parentRoles) && def.parentRoles.length) {
+          // Cerbos matches parentRoles with globs (`*` and partial patterns
+          // like `adm*`) — precompiled here, non-enumerable like the policy
+          // rule matchers.
+          Object.defineProperty(parsedDef, 'parentRolesMatcher', { value: compileMatcher(def.parentRoles) });
+        }
+        defs.push(parsedDef);
+        if (parsedDef.relation) {
+          this.#hasRelationDefinitions = true;
+        } else {
+          this.#conditionDefsByName.set(parsedDef.name, parsedDef);
+          this.#conditionNames.push(parsedDef.name);
+        }
+      }
+      this.#shape.definitions = defs;
+    }
+
+    // Post-construction hardening: the parsed shape IS live evaluation state
+    // (stored in the engine's policy Maps), and the constructor-time
+    // duplicate/deny integrity guards would be bypassable by mutating
+    // `policy.shape` afterwards. Frozen here, matching the codec's frozen
+    // shared ASTs and the Relations module's frozen compiled refs.
+    deepFreeze(this.#shape);
+  }
+
+  get name() {
+    return this.#shape.name;
+  }
+
+  /** Every name this set defines, condition-backed or relation-backed. */
+  get names() {
+    return this.#names;
+  }
+
+  get roles() {
+    const rolesMap = new Map();
+    for (const def of this.#shape.definitions) rolesMap.set(def.name, def);
+    return rolesMap;
+  }
+
+  get shape() {
+    return this.#shape;
+  }
+
+  /** Whether any definition is relation-backed (resolved on the async phase). */
+  get hasRelationDefinitions() {
+    return this.#hasRelationDefinitions;
+  }
+
+  // Shared evaluation prelude: request enriched with constants/variables plus
+  // an O(1) principal-roles set for parent-role gating.
+  #buildEvalContext(req) {
+    // Skip the request copies when the definition set declares neither
+    // constants nor variables (the common case) — conditions then read `C`/`V`
+    // as undefined either way.
+    const constants = this.#shape.constants?.get();
+    const reqWithConstants = constants === undefined ? req : { ...req, constants, C: constants };
+
+    const variables = this.#shape.variables?.get(reqWithConstants);
+    const reqWithVariables =
+      variables === undefined ? reqWithConstants : { ...reqWithConstants, variables, V: variables };
+
+    return { reqWithVariables, principalRoles: reqWithVariables.P.roles ?? [] };
+  }
+
+  /**
+   * Resolves active condition-backed derived roles for a request.
+   * Relation-backed definitions are skipped here — they require async
+   * resolution and are surfaced via `getRelationCandidates` instead.
+   */
+  get(req) {
+    return new Set(this.getActivated(req).keys());
+  }
+
+  /**
+   * Same resolution as {@link get}, but keyed by role name with the
+   * definition's `parentRoles` as the value.
+   *
+   * Conflict resolution in a resource policy runs per principal role, and a
+   * derived role does not form a dimension of its own — it collapses into the
+   * principal roles that activated it. The engine therefore needs to know which
+   * roles each active derived role stands for, which a bare name cannot say.
+   */
+  getActivated(req) {
+    const roles = new Map();
+    const activation = this.createActivation(req);
+    for (const name of activation.names) {
+      const active = activation.resolve(name);
+      if (active) roles.set(name, active.parentRoles);
+    }
+    return roles;
+  }
+
+  /**
+   * Lazy counterpart of {@link getActivated} for one request: `resolve(name)`
+   * evaluates that name's condition-backed definition on first use and
+   * memoizes the answer — `{ parentRoles }` when it activates, `null` otherwise.
+   * The engine only resolves the names a rule actually asks about, so a
+   * definition no rule needs is never evaluated. `names` lists every
+   * condition-backed name in definition order.
+   */
+  createActivation(req) {
+    const defsByName = this.#conditionDefsByName;
+    const results = new Map();
+    let context = null;
+    return {
+      names: this.#conditionNames,
+      // The memoized answer, without evaluating (undefined = not resolved yet).
+      peek: (name) => results.get(name),
+      resolve: (name) => {
+        let result = results.get(name);
+        if (result !== undefined) return result;
+        result = null;
+        const def = defsByName.get(name);
+        if (def) {
+          context ??= this.#buildEvalContext(req);
+          const isReached = def.parentRolesMatcher.matchesAny(context.principalRoles);
+          if (isReached && def.condition.isFulfilled(context.reqWithVariables)) {
+            result = { parentRoles: def.parentRoles };
+          }
+        }
+        results.set(name, result);
+        return result;
+      },
+    };
+  }
+
+  /**
+   * Returns the relation-backed definitions whose synchronous gates
+   * (optional `parentRoles`, optional `condition`) pass for this request. The
+   * engine resolves the returned relations through the configured `relations`
+   * resolver on its async phase.
+   *
+   * @param {ReadonlySet<string>} [names] - only consider definitions with these
+   *   names (the engine passes the derived roles its rules reference)
+   */
+  getRelationCandidates(req, names) {
+    const candidates = [];
+
+    if (!this.#hasRelationDefinitions || names?.size === 0) return candidates;
+
+    let context = null;
+    for (const def of this.#shape.definitions) {
+      if (!def.relation) continue;
+      if (names && !names.has(def.name)) continue;
+      context ??= this.#buildEvalContext(req);
+
+      if (Array.isArray(def.parentRoles) && def.parentRoles.length) {
+        if (!def.parentRolesMatcher.matchesAny(context.principalRoles)) continue;
+      }
+      if (def.condition && !def.condition.isFulfilled(context.reqWithVariables)) continue;
+
+      // `parentRoles` is optional for relation-backed definitions; when absent
+      // the role is not gated on a principal role at all, and the engine treats
+      // it as standing for every role.
+      candidates.push({ name: def.name, relation: def.relation, parentRoles: def.parentRoles ?? null });
+    }
+
+    return candidates;
+  }
+}
+
+module.exports = { DerivedRoles };

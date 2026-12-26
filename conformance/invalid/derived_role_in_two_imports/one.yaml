@@ -1,0 +1,9 @@
+apiVersion: 'api.cerbos.dev/v1'
+derivedRoles:
+  name: one
+  definitions:
+    - name: banned
+      parentRoles: ['*']
+      condition:
+        match:
+          expr: R.attr.locked == true

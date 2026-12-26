@@ -37,7 +37,16 @@ function kerberosBrowserBundle() {
       if (cached) return cached;
       const esbuild = await import('esbuild');
       const result = await esbuild.build({
-        entryPoints: [`${packageRoot}browser.js`],
+        // The engine with the two parts the playground needs, as an application
+        // would import them.
+        stdin: {
+          contents: `
+            export { Kerberos } from './browser.js';
+            export { createSafeExprCodec, deserializePolicy } from './codec.js';
+            export { planner } from './planning.js';
+          `,
+          resolveDir: packageRoot,
+        },
         bundle: true,
         format: 'esm',
         platform: 'browser',
@@ -54,7 +63,7 @@ function kerberosBrowserBundle() {
 const ogTitle = 'Kerberos.js — embedded authorization engine for Node.js & the browser';
 const ogDescription =
   'Zero-dependency, in-process authorization engine for JavaScript. Cerbos-style RBAC + ABAC policies, ' +
-  'Zanzibar-inspired ReBAC relations and Cerbos-compatible query plans — no server to deploy, ~38 KB min+gzip.';
+  'Zanzibar-inspired ReBAC relations and Cerbos-compatible query plans — no server to deploy, ~25 KB min+gzip.';
 const repo = 'https://github.com/Alexis-Technologies/kerberos';
 const base = '/';
 const hostname = 'https://kerberosjs.vercel.app/';
@@ -115,6 +124,8 @@ export default withMermaid(
     lang: 'en-US',
     base,
     cleanUrls: true,
+    // Notes for agents sit next to the pages; they are not pages.
+    srcExclude: ['**/CLAUDE.md'],
     lastUpdated: true,
     sitemap: { hostname },
 
@@ -179,6 +190,7 @@ export default withMermaid(
               { text: 'Policy Types', link: '/guide/policy-types' },
               { text: 'Scopes & Versions', link: '/guide/scopes' },
               { text: 'Architecture', link: '/guide/architecture' },
+              { text: 'Migrating from 4.x', link: '/guide/migrating-from-4' },
             ],
           },
           {
@@ -254,7 +266,16 @@ export default withMermaid(
     vite: {
       plugins: [kerberosBrowserBundle()],
       optimizeDeps: {
-        include: ['jsep', '@jsep-plugin/object', '@jsep-plugin/ternary', '@jsep-plugin/new'],
+        include: [
+          'jsep',
+          '@jsep-plugin/object',
+          '@jsep-plugin/ternary',
+          '@jsep-plugin/new',
+          // CommonJS that mermaid imports as a default export. Without this the
+          // dev server hands it to the browser as it is, and every page is blank.
+          'mermaid > fastdom',
+          'mermaid > fastdom/extensions/fastdom-promised.js',
+        ],
       },
     },
   }),

@@ -4,7 +4,7 @@ const { before, describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
 const path = require('node:path');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
 const jsep = require('jsep');
 const jsepObject = require('@jsep-plugin/object');
 const jsepTernary = require('@jsep-plugin/ternary');
@@ -13,6 +13,7 @@ const jsepNew = require('@jsep-plugin/new');
 const { loadCorpus } = require('./lib/load.js');
 const { loadSuites } = require('./lib/suite.js');
 const pdp = require('./lib/pdp.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
 
 const POLICY_DIR = path.join(__dirname, 'policies');
 const SUITE_DIR = path.join(__dirname, 'suites');
@@ -41,7 +42,7 @@ describe('Cerbos conformance — decisions', () => {
     });
   }
 
-  it('loads the whole corpus (nothing silently skipped)', () => {
+  it('should load the whole corpus (nothing silently skipped)', () => {
     // The loader throws on anything outside the supported subset, so reaching
     // here means every document translated. Guard the counts too: a corpus file
     // that stopped being picked up would otherwise pass vacuously.
@@ -57,7 +58,7 @@ describe('Cerbos conformance — decisions', () => {
   for (const { file, cases } of suites) {
     describe(file, () => {
       for (const testCase of cases) {
-        it(testCase.label, async () => {
+        it(`should decide ${testCase.label}`, async () => {
           const { results } = await kerberos.checkResources({
             principal: testCase.principal,
             resources: [{ resource: testCase.resource, actions: testCase.actions }],

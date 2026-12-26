@@ -1,3 +1,5 @@
+const { setOwn } = require('./own-property.js');
+
 /**
  * Recursively freezes a plain object/array tree in place. Functions and
  * already-frozen nodes are left untouched (user-supplied condition/variable
@@ -9,15 +11,14 @@
  * constructor-time duplicate/deny guards would otherwise be bypassable by
  * mutating `policy.shape` afterwards).
  *
- * @param {unknown} node
  * @returns {unknown} the same node, frozen
  */
-function deepFreeze(node) {
+const deepFreeze = (node) => {
   if (!node || typeof node !== 'object' || Object.isFrozen(node)) return node;
   Object.freeze(node);
   for (const key of Object.keys(node)) deepFreeze(node[key]);
   return node;
-}
+};
 
 /**
  * Deep-copies the plain-object/array spine of a parsed policy shape while
@@ -28,14 +29,11 @@ function deepFreeze(node) {
  *
  * An own `__proto__` key is copied as a plain data property (defineProperty
  * bypasses the setter) — same discipline as the codec's deepTransform.
- *
- * @param {unknown} value
- * @returns {unknown}
  */
-function cloneShapeTree(value) {
+const cloneShapeTree = (value) => {
   if (Array.isArray(value)) {
-    const out = new Array(value.length);
-    for (let i = 0; i < value.length; i++) out[i] = cloneShapeTree(value[i]);
+    const out = [];
+    for (let i = 0; i < value.length; i++) out.push(cloneShapeTree(value[i]));
     return out;
   }
   if (value && typeof value === 'object') {
@@ -45,16 +43,11 @@ function cloneShapeTree(value) {
     if (proto !== Object.prototype && proto !== null) return value;
     const out = {};
     for (const key of Object.keys(value)) {
-      const cloned = cloneShapeTree(value[key]);
-      if (key === '__proto__') {
-        Object.defineProperty(out, key, { value: cloned, enumerable: true, writable: true, configurable: true });
-      } else {
-        out[key] = cloned;
-      }
+      setOwn(out, key, cloneShapeTree(value[key]));
     }
     return out;
   }
   return value;
-}
+};
 
 module.exports = { cloneShapeTree, deepFreeze };

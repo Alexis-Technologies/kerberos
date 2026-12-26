@@ -1,0 +1,28 @@
+# Conditions whose value is not a boolean. CEL has no truthiness: Cerbos treats
+# such a condition as not satisfied. Kerberos refuses a truthy value of another
+# type like any other type error — see DIVERGENCES.md.
+apiVersion: 'api.cerbos.dev/v1'
+resourcePolicy:
+  version: default
+  resource: nonbool
+  rules:
+    - name: allow-if-flag
+      actions: ['read']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+      condition:
+        match:
+          expr: R.attr.flag
+
+    - name: anyone-may-drop
+      actions: ['drop']
+      effect: EFFECT_ALLOW
+      roles: ['*']
+
+    - name: deny-if-flag
+      actions: ['drop']
+      effect: EFFECT_DENY
+      roles: ['*']
+      condition:
+        match:
+          expr: R.attr.flag

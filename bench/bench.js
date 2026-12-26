@@ -32,7 +32,17 @@ const SRC = path.resolve(options.src);
 const SAMPLES = Number(options.samples);
 const RESULTS_FILE = path.join(__dirname, 'results', 'engine.json');
 
-const { Kerberos, Effect } = require(path.join(SRC, 'src', 'index.js'));
+const load = (entry) => require(path.join(SRC, entry));
+
+const { Kerberos, Effect } = load('index.js');
+
+// Up to 4.x the main entry held everything and took raw options; since 5.0 the
+// parts come from subpaths. One harness measures both.
+const HAS_PARTS = fs.existsSync(path.join(SRC, 'planning.js'));
+const { createSafeExprCodec, deserializePolicy } = load(HAS_PARTS ? 'codec.js' : 'index.js');
+const planning = HAS_PARTS ? { planner: load('planning.js').planner } : {};
+const cacheOptions = (store, codec) =>
+  HAS_PARTS ? { cache: load('caching.js').createPolicyCache(store, { codec }) } : { cache: store, codec };
 
 const WARMUP_ITERATIONS = 2_000;
 // Slow scenarios (millisecond-scale batches) stop warming up after this long
@@ -41,7 +51,7 @@ const WARMUP_MAX_MS = 500;
 const MEASURE_MS = 1_000;
 const filter = positionals[0] ?? '';
 
-async function bench(name, fn) {
+const bench = async (name, fn) => {
   if (!name.includes(filter)) return null;
   const warmupStart = performance.now();
   for (let i = 0; i < WARMUP_ITERATIONS && performance.now() - warmupStart < WARMUP_MAX_MS; i++) await fn();
@@ -61,7 +71,7 @@ async function bench(name, fn) {
   const opsPerSec = Math.round(rates.length % 2 ? rates[mid] : (rates[mid - 1] + rates[mid]) / 2);
   console.log(`${name.padEnd(66)} ${opsPerSec.toLocaleString('en-US').padStart(12)} ops/sec`);
   return { name, opsPerSec };
-}
+};
 
 const principal = { id: 'sally', roles: ['USER'], attr: { department: 'SALES' } };
 const resource = { id: 'expense1', kind: 'expense', attr: { ownerId: 'sally', status: 'OPEN', amount: 500 } };
@@ -105,7 +115,7 @@ const benchDerivedRoles = {
   definitions: [{ name: 'OWNER', parentRoles: ['USER'], condition: { match: ({ P, R }) => R.attr.ownerId === P.id } }],
 };
 
-function buildManyResources(count) {
+const buildManyResources = (count) => {
   const resources = [];
   for (let i = 0; i < count; i++) {
     resources.push({
@@ -114,9 +124,9 @@ function buildManyResources(count) {
     });
   }
   return resources;
-}
+};
 
-async function main() {
+const main = async () => {
   console.log(`Node ${process.version} | ${new Date().toISOString()}\n`);
   const results = [];
 
@@ -191,19 +201,6 @@ async function main() {
       scoped.isAllowed({ principal, action: 'view', resource: scopedResource })),
   );
 
-  // Validation-backend scenario: the same simple check with Zod configured —
-  // measures the args-validation cost on top of evaluation.
-  try {
-    const { z } = require('zod');
-    const validated = new Kerberos(simplePolicies, [], { z });
-    results.push(
-      await bench('isAllowed — simple role match + Zod validation', () =>
-        validated.isAllowed({ principal, action: 'view', resource })),
-    );
-  } catch {
-    console.log('(zod not installed — skipping the validation-backend scenario)');
-  }
-
   // Hooks/events scenarios: the baseline above is what every request pays
   // with nothing configured; these measure the seams themselves — a sync
   // listener (the emitter's promise-free fast path), request-level hooks (one
@@ -262,7 +259,8 @@ async function main() {
         },
       ],
     ]);
-    const cached = new Kerberos([], [], { cache: store, codec: { jsep } });
+    const codec = createSafeExprCodec({ jsep });
+    const cached = new Kerberos([], [], cacheOptions(store, codec));
     const docResource = { id: 'doc1', kind: 'document', attr: { status: 'OPEN' } };
     results.push(
       await bench('isAllowed — cache-backed dynamic policy ($expr)', () =>
@@ -285,8 +283,6 @@ async function main() {
 
     // Query planning: partial evaluation of a rich $expr policy (variables +
     // constants + allow/deny rules) into a Cerbos-shaped filter.
-    const { createSafeExprCodec, deserializePolicy } = require(path.join(SRC, 'src', 'index.js'));
-    const codec = createSafeExprCodec({ jsep });
     const plannable = new Kerberos(
       [
         deserializePolicy(
@@ -316,6 +312,7 @@ async function main() {
         ),
       ],
       [],
+      planning,
     );
     results.push(
       await bench('planResources — $expr policy (variables + deny rule)', () =>
@@ -324,7 +321,7 @@ async function main() {
   }
 
   // ReBAC scenarios: the built-in Zanzibar-lite resolver over static tuples.
-  const { RelationResolver } = require(path.join(SRC, 'src', 'Relations', 'index.js'));
+  const { RelationResolver } = load('relations.js');
   const relationSchema = {
     relationSchema: {
       definitions: {
@@ -389,7 +386,7 @@ async function main() {
   await scalingScenarios(results, RelationResolver);
 
   return results;
-}
+};
 
 /**
  * Scaling sweeps over the dimensions that drive decision cost: rules per
@@ -397,7 +394,7 @@ async function main() {
  * relation-graph depth under a batch. Every scenario name starts with
  * `scaling —` so `node bench/bench.js scaling` runs just these.
  */
-async function scalingScenarios(results, RelationResolver) {
+const scalingScenarios = async (results, RelationResolver) => {
   const user = { id: 'sally', roles: ['USER'] };
   const expense = { id: 'e1', kind: 'expense', attr: { ownerId: 'sally' } };
 
@@ -550,22 +547,19 @@ async function scalingScenarios(results, RelationResolver) {
     await bench('scaling — 100 concurrent relations.check, shared memo, depth 16', () => {
       const memo = new Map();
       return Promise.all(
-        docResources.map(({ resource }) =>
-          folderRelations.check(
-            { resource: `document:${resource.id}`, permission: 'view', subject: 'user:deep' },
-            { memo },
-          ),
+        docResources.map(({ resource: { id } }) =>
+          folderRelations.check({ resource: `document:${id}`, permission: 'view', subject: 'user:deep' }, { memo }),
         ),
       );
     }),
   );
-}
+};
 
 /**
  * Merges this run into bench/results/engine.json under the benchmarked
  * version: a filtered run (e.g. `scaling`) only replaces its own scenarios.
  */
-function writeResults(results) {
+const writeResults = (results) => {
   const { version } = JSON.parse(fs.readFileSync(path.join(SRC, 'package.json'), 'utf8'));
   let file = { releases: {} };
   try {
@@ -585,8 +579,11 @@ function writeResults(results) {
   fs.mkdirSync(path.dirname(RESULTS_FILE), { recursive: true });
   fs.writeFileSync(RESULTS_FILE, `${JSON.stringify(file, null, 2)}\n`);
   console.log(`\nWrote ${path.relative(path.join(__dirname, '..'), RESULTS_FILE)} (${version})`);
-}
+};
 
-main().then((results) => {
+const run = async () => {
+  const results = await main();
   if (options.json) writeResults(results);
-});
+};
+
+run();

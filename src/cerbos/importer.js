@@ -13,7 +13,9 @@
  * A policy with `disabled: true` is skipped, matching Cerbos's own loader.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { KerberosConfigError } = require('../errors.js');
+const { getOwn, setOwn } = require('../own-property.js');
+const { KerberosImportError, SYNTAX } = require('./errors.js');
 const { parseYamlDocuments } = require('./yaml.js');
 const { celToExpr } = require('./translate.js');
 
@@ -37,92 +39,107 @@ const DROPPABLE = new Set(['schemas']);
 
 const EFFECTS = new Set(['EFFECT_ALLOW', 'EFFECT_DENY']);
 
-function fail(message) {
-  throw new KerberosImportError(message);
-}
+const unsupported = (what, where) => {
+  throw new KerberosImportError(`${where}: ${what} is not supported by the importer`);
+};
 
-function unsupported(what, where) {
-  fail(`${where}: ${what} is not supported by the importer`);
-}
+const invalidInput = (message, cause) => {
+  throw new KerberosImportError(message, { code: SYNTAX, cause });
+};
+
+const invalidOption = (message) => {
+  throw new KerberosConfigError(message);
+};
 
 /** Translates one CEL string, prefixing translation errors with the location. */
-function toExpr(source, where) {
+const toExpr = (source, where) => {
   if (typeof source !== 'string') unsupported(`non-string expression (${typeof source})`, where);
   try {
     return { $expr: celToExpr(source) };
   } catch (error) {
-    if (error instanceof KerberosImportError) fail(`${where}: ${error.message}`);
-    throw error;
+    if (!(error instanceof KerberosImportError)) throw error;
+    throw new KerberosImportError(`${where}: ${error.message}`, { code: error.code, cause: error });
   }
-}
+};
 
-function assertKeys(body, allowed, where, drop) {
+const assertKeys = (body, allowed, where, drop) => {
   for (const key of Object.keys(body)) {
     if (allowed.has(key)) continue;
-    if (KNOWN_UNSUPPORTED[key]) {
+    if (getOwn(KNOWN_UNSUPPORTED, key)) {
       if (drop.has(key) && DROPPABLE.has(key)) continue;
-      unsupported(KNOWN_UNSUPPORTED[key], where);
+      unsupported(getOwn(KNOWN_UNSUPPORTED, key), where);
     }
     unsupported(`unrecognized key \`${key}\``, where);
   }
-}
+};
 
-function checkEffect(effect, where) {
+const checkEffect = (effect, where) => {
   if (!EFFECTS.has(effect)) unsupported(`effect \`${effect}\``, where);
   return effect;
-}
+};
 
-function checkScopePermissions(value, where) {
+const checkScopePermissions = (value, where) => {
   // OVERRIDE_PARENT is the Cerbos default and exactly what Kerberos implements.
   if (value === undefined || value === 'SCOPE_PERMISSIONS_OVERRIDE_PARENT') return;
   unsupported(`scopePermissions \`${value}\``, where);
-}
+};
+
+/** Translates every entry of a list, telling each where it stands in the document. */
+const translateEach = (list, where, translate) => {
+  const translated = [];
+  for (let i = 0; i < list.length; i++) translated.push(translate(list[i], `${where}[${i}]`));
+  return translated;
+};
+
+// Documents may come as parsed JSON, which has no depth limit of its own.
+const MAX_CONDITION_DEPTH = 100;
 
 /** Cerbos `{ expr }` / `{ all: { of: [...] } }` → Kerberos `{ $expr }` / `{ all: [...] }`. */
-function translateMatch(match, where) {
+const translateMatch = (match, where, depth = 1) => {
+  if (depth > MAX_CONDITION_DEPTH) unsupported(`a condition nested deeper than ${MAX_CONDITION_DEPTH} levels`, where);
   if (match === null || typeof match !== 'object') unsupported(`malformed condition (${typeof match})`, where);
   const keys = Object.keys(match);
   if (keys.length !== 1) unsupported(`condition with ${keys.length} keys (${keys.join(', ')})`, where);
-  const [key] = keys;
+  const key = keys[0];
 
   if (key === 'expr') return toExpr(match.expr, where);
   if (key === 'all' || key === 'any' || key === 'none') {
     const branch = match[key];
     const list = branch && typeof branch === 'object' && Array.isArray(branch.of) ? branch.of : null;
     if (!list) unsupported(`\`${key}\` without an \`of:\` list`, where);
-    return { [key]: list.map((entry, i) => translateMatch(entry, `${where}.${key}[${i}]`)) };
+    return { [key]: translateEach(list, `${where}.${key}`, (entry, at) => translateMatch(entry, at, depth + 1)) };
   }
   return unsupported(`condition operator \`${key}\``, where);
-}
+};
 
-function translateCondition(condition, where) {
+const translateCondition = (condition, where) => {
   if (condition === undefined) return undefined;
   if (!condition || typeof condition !== 'object') unsupported('malformed condition', where);
   if ('script' in condition) unsupported('script conditions', where);
   if (!('match' in condition)) unsupported('condition without `match`', where);
   assertKeys(condition, new Set(['match']), where, new Set());
   return { match: translateMatch(condition.match, `${where}.match`) };
-}
+};
 
 /** Cerbos `output: { expr }` / `{ when: {...} }` → Kerberos `{ $expr }` / `{ when: {...} }`. */
-function translateOutput(output, where) {
+const translateOutput = (output, where) => {
   if (output === undefined) return undefined;
   if (!output || typeof output !== 'object') unsupported('malformed output', where);
   assertKeys(output, new Set(['expr', 'when']), where, new Set());
   if (typeof output.expr === 'string') return toExpr(output.expr, `${where}.expr`);
   if (output.when && typeof output.when === 'object') {
     const when = {};
-    for (const [key, value] of Object.entries(output.when)) {
+    for (const key of Object.keys(output.when)) {
       if (key !== 'ruleActivated' && key !== 'conditionNotMet') unsupported(`output.when.${key}`, where);
-      when[key] = toExpr(value, `${where}.when.${key}`);
+      when[key] = toExpr(output.when[key], `${where}.when.${key}`);
     }
     return { when };
   }
   return unsupported('output without `expr` or `when`', where);
-}
+};
 
 /** Cerbos `{ import: [...], local: { name: 'cel' } }` variable/constant bindings. */
-function translateBindings(bindings, where, label) {
+const translateBindings = (bindings, where, label) => {
   if (bindings === undefined) return undefined;
   if (!bindings || typeof bindings !== 'object') unsupported(`malformed ${label}s block`, where);
   assertKeys(bindings, new Set(['import', 'local']), where, new Set());
@@ -131,21 +148,22 @@ function translateBindings(bindings, where, label) {
   }
   const local = bindings.local ?? {};
   const out = {};
-  for (const [name, value] of Object.entries(local)) {
+  for (const name of Object.keys(local)) {
+    const value = local[name];
     // Constants are literal JSON in both engines; variables are expressions.
-    out[name] = label === 'constant' ? value : toExpr(value, `${where}.local.${name}`);
+    setOwn(out, name, label === 'constant' ? value : toExpr(value, `${where}.local.${name}`));
   }
   return Object.keys(out).length > 0 ? out : undefined;
-}
+};
 
-function shared(body, where) {
+const shared = (body, where) => {
   const variables = translateBindings(body.variables, `${where}.variables`, 'variable');
   const constants = translateBindings(body.constants, `${where}.constants`, 'constant');
   return { ...(variables && { variables }), ...(constants && { constants }) };
-}
+};
 
 /** Cerbos `schemas: { principalSchema/resourceSchema: { ref, ignoreWhen } }` — passed through verbatim. */
-function translateSchemas(schemas, where) {
+const translateSchemas = (schemas, where) => {
   if (!schemas || typeof schemas !== 'object') unsupported('malformed schemas block', where);
   assertKeys(schemas, new Set(['principalSchema', 'resourceSchema']), where, new Set());
   const out = {};
@@ -166,7 +184,7 @@ function translateSchemas(schemas, where) {
     out[key] = entry;
   }
   return out;
-}
+};
 
 const TRANSLATORS = {
   resourcePolicy(body, where, drop) {
@@ -196,8 +214,7 @@ const TRANSLATORS = {
         ...(body.importDerivedRoles && { importDerivedRoles: body.importDerivedRoles }),
         ...(body.schemas && !drop.has('schemas') && { schemas: translateSchemas(body.schemas, `${where}.schemas`) }),
         ...shared(body, where),
-        rules: body.rules.map((rule, i) => {
-          const at = `${where}.rules[${i}]`;
+        rules: translateEach(body.rules, `${where}.rules`, (rule, at) => {
           assertKeys(
             rule,
             new Set(['name', 'actions', 'effect', 'roles', 'derivedRoles', 'condition', 'output']),
@@ -206,6 +223,7 @@ const TRANSLATORS = {
           );
           const condition = translateCondition(rule.condition, at);
           const output = translateOutput(rule.output, `${at}.output`);
+          if (!rule.roles && !rule.derivedRoles) unsupported('a rule without `roles` or `derivedRoles`', at);
           return {
             ...(rule.name && { name: rule.name }),
             actions: rule.actions,
@@ -235,14 +253,12 @@ const TRANSLATORS = {
         version: body.version ?? 'default',
         ...(body.scope !== undefined && { scope: body.scope }),
         ...shared(body, where),
-        rules: body.rules.map((rule, i) => {
-          const at = `${where}.rules[${i}]`;
+        rules: translateEach(body.rules, `${where}.rules`, (rule, at) => {
           assertKeys(rule, new Set(['resource', 'actions']), at, drop);
           if (!Array.isArray(rule.actions)) unsupported('principal rule without an actions list', at);
           return {
             resource: rule.resource,
-            actions: rule.actions.map((action, j) => {
-              const atAction = `${at}.actions[${j}]`;
+            actions: translateEach(rule.actions, `${at}.actions`, (action, atAction) => {
               assertKeys(action, new Set(['name', 'action', 'effect', 'condition', 'output']), atAction, drop);
               const condition = translateCondition(action.condition, atAction);
               const output = translateOutput(action.output, `${atAction}.output`);
@@ -271,8 +287,7 @@ const TRANSLATORS = {
         version: body.version ?? 'default',
         ...(body.scope !== undefined && { scope: body.scope }),
         ...(body.parentRoles && { parentRoles: body.parentRoles }),
-        rules: body.rules.map((rule, i) => {
-          const at = `${where}.rules[${i}]`;
+        rules: translateEach(body.rules, `${where}.rules`, (rule, at) => {
           assertKeys(rule, new Set(['name', 'resource', 'allowActions', 'condition']), at, drop);
           const condition = translateCondition(rule.condition, at);
           return {
@@ -289,12 +304,14 @@ const TRANSLATORS = {
   derivedRoles(body, where, drop) {
     assertKeys(body, new Set(['name', 'definitions', 'variables', 'constants']), where, drop);
     if (!Array.isArray(body.definitions)) unsupported('derivedRoles without a definitions list', where);
+    const names = new Set();
     return {
       name: body.name,
       ...shared(body, where),
-      definitions: body.definitions.map((def, i) => {
-        const at = `${where}.definitions[${i}]`;
+      definitions: translateEach(body.definitions, `${where}.definitions`, (def, at) => {
         assertKeys(def, new Set(['name', 'parentRoles', 'condition']), at, drop);
+        if (names.has(def.name)) unsupported(`a second definition of \`${def.name}\``, at);
+        names.add(def.name);
         const condition = translateCondition(def.condition, at);
         return {
           name: def.name,
@@ -306,8 +323,13 @@ const TRANSLATORS = {
   },
 };
 
+const kindOf = (doc) => {
+  for (const kind of POLICY_KINDS) if (doc[kind] !== undefined) return kind;
+  return null;
+};
+
 /** Translates one parsed Cerbos document; `null` when the policy is disabled. */
-function translateDocument(doc, where, drop) {
+const translateDocument = (doc, where, drop) => {
   if (!doc || typeof doc !== 'object' || Array.isArray(doc)) {
     unsupported(`malformed document (${Array.isArray(doc) ? 'array' : typeof doc})`, where);
   }
@@ -316,34 +338,34 @@ function translateDocument(doc, where, drop) {
   }
   for (const key of Object.keys(doc)) {
     if (IGNORED_TOP_LEVEL.has(key) || POLICY_KINDS.includes(key)) continue;
-    if (KNOWN_UNSUPPORTED[key]) unsupported(KNOWN_UNSUPPORTED[key], where);
+    if (getOwn(KNOWN_UNSUPPORTED, key)) unsupported(getOwn(KNOWN_UNSUPPORTED, key), where);
     if (key === 'variables' || key === 'constants') {
       unsupported('top-level (legacy) variables/constants — use the policy-scoped form', where);
     }
     unsupported(`unrecognized top-level key \`${key}\``, where);
   }
 
-  const kind = POLICY_KINDS.find((candidate) => doc[candidate] !== undefined);
-  if (!kind) unsupported('document declares no policy body', where);
+  const kind = kindOf(doc);
+  if (kind === null) unsupported('document declares no policy body', where);
   if (doc.disabled === true) return null;
   return { kind, document: TRANSLATORS[kind](doc[kind], `${where}.${kind}`, drop) };
-}
+};
 
 /** One input → parsed documents. Strings may be YAML (multi-document) or JSON. */
-function parseInput(input, where) {
+const parseInput = (input, where) => {
   if (typeof input === 'string') {
     if (input.trimStart().startsWith('{')) {
       try {
         return [JSON.parse(input)];
       } catch (error) {
-        fail(`${where}: invalid JSON — ${error.message}`);
+        invalidInput(`${where}: invalid JSON — ${error.message}`, error);
       }
     }
     return parseYamlDocuments(input);
   }
   if (input && typeof input === 'object' && !Array.isArray(input)) return [input];
-  return fail(`${where}: expected a YAML/JSON string or a parsed document object`);
-}
+  return invalidInput(`${where}: expected a YAML/JSON string or a parsed document object`);
+};
 
 /**
  * Imports Cerbos policy documents into Kerberos serialized documents.
@@ -358,30 +380,32 @@ function parseInput(input, where) {
  *   Serialized documents (`{ $expr }` conditions). Deserialize each with
  *   `deserializePolicy(doc, codec)` before passing to the Kerberos constructor.
  */
-function importCerbosPolicies(input, options = {}) {
-  if (options === null || typeof options !== 'object') fail('options must be an object');
+const importCerbosPolicies = (input, options = {}) => {
+  if (options === null || typeof options !== 'object') invalidOption('options must be an object');
   const dropList = options.drop ?? [];
-  if (!Array.isArray(dropList)) fail('options.drop must be an array');
+  if (!Array.isArray(dropList)) invalidOption('options.drop must be an array');
   for (const entry of dropList) {
-    if (!DROPPABLE.has(entry)) fail(`options.drop: \`${entry}\` is not a droppable feature (droppable: schemas)`);
+    if (!DROPPABLE.has(entry)) {
+      invalidOption(`options.drop: \`${entry}\` is not a droppable feature (droppable: schemas)`);
+    }
   }
   const drop = new Set(dropList);
 
   const inputs = Array.isArray(input) ? input : [input];
   const policies = [];
   const derivedRoles = [];
-  for (const [inputIndex, entry] of inputs.entries()) {
-    const whereBase = inputs.length === 1 ? 'document' : `input[${inputIndex}]`;
-    const documents = parseInput(entry, whereBase);
-    for (const [docIndex, doc] of documents.entries()) {
-      const where = documents.length === 1 ? whereBase : `${whereBase}[${docIndex}]`;
-      const translated = translateDocument(doc, where, drop);
+  for (let i = 0; i < inputs.length; i++) {
+    const whereBase = inputs.length === 1 ? 'document' : `input[${i}]`;
+    const documents = parseInput(inputs[i], whereBase);
+    for (let j = 0; j < documents.length; j++) {
+      const where = documents.length === 1 ? whereBase : `${whereBase}[${j}]`;
+      const translated = translateDocument(documents[j], where, drop);
       if (!translated) continue; // disabled policy
       if (translated.kind === 'derivedRoles') derivedRoles.push(translated.document);
       else policies.push(translated.document);
     }
   }
   return { policies, derivedRoles };
-}
+};
 
 module.exports = { importCerbosPolicies };

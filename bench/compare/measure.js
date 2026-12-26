@@ -9,17 +9,15 @@ const { performance } = require('node:perf_hooks');
 
 const MAX_CHUNK = 1 << 16;
 
-function isThenable(value) {
-  return value !== null && typeof value === 'object' && typeof value.then === 'function';
-}
+const isThenable = (value) => value !== null && typeof value === 'object' && typeof value.then === 'function';
 
-function median(values) {
+const median = (values) => {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = sorted.length >> 1;
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
+};
 
-async function measure(fn, { warmupMs, sampleMs, samples }) {
+const measure = async (fn, { warmupMs, sampleMs, samples }) => {
   let sink = 0;
   const runSync = (count) => {
     for (let i = 0; i < count; i++) if (fn()) sink++;
@@ -51,6 +49,6 @@ async function measure(fn, { warmupMs, sampleMs, samples }) {
   }
   if (sink < 0) throw new Error('unreachable');
   return { median: median(rates), min: Math.min(...rates), max: Math.max(...rates), samples: rates };
-}
+};
 
 module.exports = { measure, median, isThenable };

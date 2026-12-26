@@ -1,35 +1,40 @@
 # Caching / Storing policies
 
-Kerberos.js can resolve policies dynamically from a remote store (Redis, MongoDB, PostgreSQL, in-memory, ...) instead of loading every policy up front. Following the same delegating philosophy as the `logger` option, Kerberos stays **agnostic**: it does not implement caching, TTL or invalidation logic itself. You pass a `cache`, and Kerberos simply calls `cache.get(key)` when it needs a policy. Everything else — storage, layering, expiry, and multi-host invalidation — is delegated to dedicated solutions such as [`keyv`](https://keyv.org), [`cacheable`](https://cacheable.org) (`CacheSync`) and [`qified`](https://qified.org).
+Kerberos.js can resolve policies dynamically from a remote store (Redis, MongoDB, PostgreSQL, in-memory, ...) instead of loading every policy up front. Following the same delegating philosophy as the `logger` option, Kerberos stays **agnostic**: it does not implement caching, TTL or invalidation logic itself. You wrap your store with `createPolicyCache` of the `/caching` subpath, and Kerberos simply calls its `get(key)` when it needs a policy. Everything else — storage, layering, expiry, and multi-host invalidation — is delegated to dedicated solutions such as [`keyv`](https://keyv.org), [`cacheable`](https://cacheable.org) (`CacheSync`) and [`qified`](https://qified.org).
 
 ## How it works (fallback layer)
 
-Static policies passed to the constructor stay in memory; the `cache` is a fallback source. Resolution collects the **whole policy chain** along the scope search chain, with per-scope precedence:
+Static policies passed to the constructor stay in memory; the store is a fallback source. Resolution collects the **whole policy chain** along the scope search chain, with per-scope precedence:
 
-1. For each scope in the chain (most specific → base), look the policy up in memory first, then — only on a miss at that scope, and only if a `cache` is configured — call `await cache.get(key)`.
-2. On a hit, the JSON document is handled according to the `codec` option (see below).
+1. For each scope in the chain (most specific → base), look the policy up in memory first, then — only on a miss at that scope, and only if a `cache` is configured — call `await store.get(key)`.
+2. On a hit, the JSON document goes through the `codec` (see below).
 3. Every policy found participates in [per-action scope evaluation](/guide/scopes) — a more specific policy decides first, and actions it does not decide fall through to less specific ones.
 4. If nothing matches, the action falls back to `EFFECT_DENY` (unchanged behavior).
 
 ```mermaid
 flowchart TD
-    IN(["lookup<br/>resource · expense ·<br/>default · acme.corp"]) --> S["next scope:<br/>acme.corp → acme<br/>→ (base)"]
+    IN(["lookup<br/>resource · expense ·<br/>default · acme.corp"]) --> S["every scope at once:<br/>acme.corp, acme,<br/>(base)"]
     S --> MEM{{"in memory?"}}
-    MEM -->|yes| ADD["add to the chain"]
+    MEM -->|yes| ADD["collect the policy"]
     MEM -->|no| C{{"cache configured?"}}
-    C -->|no| MORE
-    C -->|yes| GET["cache.get(key)<br/>retries per cacheRetry"]
+    C -->|no| NONE["nothing here"]
+    C -->|yes| GET["store.get(key)<br/>with retries"]
     GET -->|"document"| DES["codec → constructor<br/>memoized per raw value"]
     DES -->|built| ADD
-    DES -->|corrupt| MORE
-    GET -->|empty| MORE
+    DES -->|corrupt| BAD(["KerberosCodecError<br/>(onCorruptPolicy)"])
+    GET -->|empty| NONE
     GET -->|"retries exhausted"| FAIL(["KerberosCacheError"])
-    ADD --> MORE{{"more scopes?"}}
-    MORE -->|yes| S
-    MORE -->|no| OUT(["the chain,<br/>most specific first"])
+    ADD --> OUT(["the chain,<br/>most specific first"])
+    NONE --> OUT
 ```
 
 Within one `checkResources` batch each distinct lookup (source, id, version and scope) resolves once, however many resources need it — concurrent resources share the pending promise — and a raw value the cache returns again (same object, or same string under the same key) reuses the policy instance built from it instead of deserializing it again.
+
+Reads are kept few and short, which matters once the cache is across a network:
+
+- **Overlapping reads of one key share one call**, across requests: a hundred concurrent `isAllowed` calls of one scope cost the reads of one. Nothing is kept once the read is over, so a request that starts after a policy changed reads the change.
+- **A request takes at most a few waves of reads**: the scopes of the principal chain, then role and resource policies together, then the derived roles they import. Role and resource policies are read only when the principal's own policies left something to decide.
+- **Every read has a deadline** (`retry.timeoutMs`, one second), and `retry.breaker` stops asking a backend that keeps failing. See [`retry`](/guide/configuration#options).
 
 ::: info
 Precedence is **per scope**: an in-memory policy wins at its own scope, but no longer shadows a *more specific* cached policy at a deeper scope. Hybrid deployments (static org-wide defaults in code + per-tenant overrides in the store) resolve the way scope specificity implies.
@@ -46,7 +51,7 @@ Cache keys follow this layout:
 
 `<version>` defaults to `default`, and `<scope>` is empty for unscoped policies (e.g. `resource:expense:default:`).
 
-## `CacheLike`
+## The store
 
 The only requirement is a single `get` method, so any cache backend works:
 
@@ -56,15 +61,15 @@ type CacheLike = {
 };
 ```
 
-## `codec` option — three modes
+## The `codec` — three modes
 
-The `codec` option controls how a value returned from the cache is transformed before being passed to the policy constructor:
+The `codec` of `createPolicyCache(store, { codec })` turns a stored value into what the policy classes take:
 
-| Provided option | Behaviour |
-| --------------- | --------- |
-| `codec: { jsep }` | Kerberos uses the **built-in AST allowlist evaluator** with the pre-configured `jsep` instance you supply. `{ $expr: "..." }` descriptors are resolved into runtime evaluator functions. |
-| `codec: { deserialize }` | Your own **custom deserialization** function is called on the raw cached value. |
-| *(omit `codec`)* | The cached value is **passed as-is** to the policy constructor — no `{ $expr }` transformation. Use this when your stored JSON documents don't contain expression descriptors (e.g. plain rules with static `effect` and `roles`). |
+| `codec` | Behaviour |
+| ------- | --------- |
+| `createSafeExprCodec({ jsep })` | The **built-in AST allowlist evaluator** of the `/codec` subpath, with the pre-configured `jsep` instance you supply. `{ $expr: "..." }` descriptors are resolved into runtime evaluator functions. |
+| `{ deserialize }` | Your own **custom deserialization** function is called on the raw cached value. |
+| *(omitted)* | The stored value is **passed as-is** to the policy constructor — no `{ $expr }` transformation. Use this when your stored JSON documents don't contain expression descriptors (e.g. plain rules with static `effect` and `roles`). |
 
 ::: warning
 **`jsep` is not a dependency of `@alexify/kerberos`.** It is deliberately kept out so you only pay for it when you need expression-based policies. Install it (and any plugins) separately and pass the instance to Kerberos.
@@ -139,7 +144,11 @@ import jsep from 'jsep';
 import jsepObject from '@jsep-plugin/object';
 import jsepTernary from '@jsep-plugin/ternary';
 import jsepNew from '@jsep-plugin/new';
-import { Kerberos, serializePolicy } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec, serializePolicy } from '@alexify/kerberos/codec';
 
 // 1. Configure jsep once — register plugins and any extra unary operators.
 jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
@@ -167,7 +176,8 @@ await keyv.set('resource:document:default:', serializePolicy({
 }, { jsep }));
 
 // 3. Pass the same jsep instance so Kerberos can evaluate $expr at runtime.
-const kerberos = new Kerberos([], [], { cache: keyv, codec: { jsep } });
+const codec = createSafeExprCodec({ jsep });
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(keyv, { codec }) });
 
 const allowed = await kerberos.isAllowed({
   principal: { id: 'u1', roles: ['USER'] },
@@ -217,6 +227,8 @@ import jsepObject from '@jsep-plugin/object';
 import jsepTernary from '@jsep-plugin/ternary';
 import jsepNew from '@jsep-plugin/new';
 import { Kerberos } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 // Configure jsep once per process.
 jsep.plugins.register(jsepObject, jsepTernary, jsepNew);
@@ -234,7 +246,8 @@ const cacheable = new Cacheable({
   cacheSync, // distributed invalidation via qified pub/sub
 });
 
-const kerberos = new Kerberos([], [], { cache: cacheable, codec: { jsep } });
+const codec = createSafeExprCodec({ jsep });
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(cacheable, { codec }) });
 
 // Reads transparently use layer 1 -> layer 2; writes/invalidations are handled
 // by cacheable + qified, not by Kerberos.

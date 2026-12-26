@@ -1,0 +1,8 @@
+# Commits that only renamed files or changed style.
+
+# refactor: name the files of src in kebab-case
+4f5e9ed8d923f004f96abb4a2a60b058ec5a1f8e
+# test: move tests to tests/unit, start every title with should
+d30b2eb8cf75ad3ef05596b28e79d0b2772bec32
+# refactor: apply js-conventions in src
+298aa91d84f34326cfd43e195929da15bb21d0fd

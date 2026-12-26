@@ -17,7 +17,7 @@ e = some(where (p.eft == allow))
 m = r.sub.Roles.includes(p.sub) && r.obj.Kind == p.obj && r.act == p.act${extraCondition}
 `;
 
-function modelAndPolicy(scenario) {
+const modelAndPolicy = (scenario) => {
   switch (scenario.id) {
     case 'rbac':
       return { model: MODEL(''), lines: ['p, USER, post, view'] };
@@ -29,7 +29,7 @@ function modelAndPolicy(scenario) {
     default:
       throw new Error(`no policy for scenario "${scenario.id}"`);
   }
-}
+};
 
 const toSub = (principal) => ({ Id: principal.id, Roles: principal.roles });
 const toObj = (resource) => ({ Kind: resource.kind, Id: resource.id, OwnerId: resource.attr.ownerId });

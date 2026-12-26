@@ -19,7 +19,7 @@ const { strict: assert } = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('../index.js');
+const { Kerberos } = require('../index.js');
 const { importCerbosPolicies } = require('../cerbos.js');
 const jsep = require('jsep');
 const jsepObject = require('@jsep-plugin/object');
@@ -28,6 +28,8 @@ const jsepNew = require('@jsep-plugin/new');
 
 const { loadSuites } = require('./lib/suite.js');
 const { canonicalizeFilter, usesKerberosOnlyOperators } = require('./lib/canonical.js');
+const { createSafeExprCodec, deserializePolicy } = require('../codec.js');
+const { planner } = require('../planning.js');
 
 jsep.plugins.register(jsepObject.default ?? jsepObject, jsepTernary.default ?? jsepTernary, jsepNew.default ?? jsepNew);
 jsep.addUnaryOp('typeof');
@@ -48,10 +50,17 @@ for (const file of fs.readdirSync(POLICY_DIR).sort()) {
 const kerberos = new Kerberos(
   policies.map((policy) => deserializePolicy(policy, codec)),
   derivedRoles.map((roles) => deserializePolicy(roles, codec)),
+  { planner },
 );
 
+const importParseYaml = (text) => {
+  const { parseYamlDocuments } = require('../src/cerbos/yaml.js');
+  const [doc] = parseYamlDocuments(text);
+  return doc;
+};
+
 describe('Cerbos conformance — via the public importer', () => {
-  it('imports the whole corpus (nothing silently skipped)', () => {
+  it('should import the whole corpus (nothing silently skipped)', () => {
     assert.ok(policies.length >= 2, `expected corpus policies, got ${policies.length}`);
     assert.ok(derivedRoles.length >= 1, `expected corpus derived roles, got ${derivedRoles.length}`);
   });
@@ -60,7 +69,7 @@ describe('Cerbos conformance — via the public importer', () => {
     for (const { file, cases } of loadSuites(SUITE_DIR)) {
       describe(file, () => {
         for (const testCase of cases) {
-          it(testCase.label, async () => {
+          it(`should decide ${testCase.label}`, async () => {
             const { results } = await kerberos.checkResources({
               principal: testCase.principal,
               resources: [{ resource: testCase.resource, actions: testCase.actions }],
@@ -90,7 +99,7 @@ describe('Cerbos conformance — via the public importer', () => {
       describe(file, () => {
         for (const [index, test] of (suite.tests ?? []).entries()) {
           const actions = test.actions ?? (test.action ? [test.action] : null);
-          it(test.description ?? `tests[${index}]`, async () => {
+          it(`should plan ${test.description ?? `tests[${index}]`}`, async () => {
             const response = await kerberos.planResources({
               principal: suite.principal,
               resource: test.resource,
@@ -110,8 +119,3 @@ describe('Cerbos conformance — via the public importer', () => {
 });
 
 /** The suites are plain YAML too — read them with the importer's own parser. */
-function importParseYaml(text) {
-  const { parseYamlDocuments } = require('../src/cerbos/yaml.js');
-  const [doc] = parseYamlDocuments(text);
-  return doc;
-}

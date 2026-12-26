@@ -35,16 +35,18 @@ Paths are relative to `src/`:
 
 | Layer | Modules | Responsibility |
 | ----- | ------- | -------------- |
-| [Public API](/api/kerberos) | `Kerberos.js`, `lifecycle.js` | argument validation, the request lifecycle, the two evaluation drivers, response shaping |
-| [Policy model](/guide/policy-types) | one folder per DSL concept: `ResourcePolicy/`, `DerivedRoles/`, `Conditions/`, … | parse and normalize a policy shape, evaluate its rules for one request |
-| [Matching](/guide/scopes#wildcards) | `matching.js`, `ruleIndex.js` | Cerbos globs and kind sanitization, precompiled per rule; per-action / per-role rule indexes |
-| [Decision](#the-decision-walk) | `decision.js`, `derivedRoleView.js` | the unified decision walk; derived roles resolved on demand |
+| [Public API](/api/kerberos) | `kerberos.js`, `lifecycle.js` | argument validation, the request lifecycle, response shaping |
+| Engine | `engine/` | finding policies in memory and in the cache, the two evaluation drivers, one observer for every sink |
+| [Policy model](/guide/policy-types) | one folder per DSL concept: `resource-policy/`, `derived-roles/`, `conditions/`, … | parse and normalize a policy shape, evaluate its rules for one request |
+| [Matching](/guide/scopes#wildcards) | `matching.js`, `rule-index.js` | Cerbos globs and kind sanitization, precompiled per rule; per-action / per-role rule indexes |
+| [Decision](#the-decision-walk) | `decision.js`, `derived-role-view.js` | the unified decision walk; derived roles resolved on demand |
 | [Query planning](/guide/query-plans) | `planning/` | partial evaluation of `$expr` ASTs into a plan tree, Cerbos filter output, ORM and ReBAC bridges |
-| [Dynamic policies](/guide/caching) | `caching/cache.js`, `caching/codec.js` | read-only cache reader with retries; the AST-allowlist `$expr` interpreter |
-| [Validation](/guide/schema-validation) | `validation/`, `attributeSchemas.js` | pluggable Zod / JSON Schema / TypeBox backends; attribute-schema enforcement |
+| [Dynamic policies](/guide/caching) | `caching/` | read-only reader with retries and a circuit breaker; built policies by document; the AST-allowlist `$expr` interpreter |
+| [Validation](/guide/schema-validation) | `policy-checks.js`, `shape-checks.js`, `request-checks.js`, `attribute-schemas.js` | the shape of policies and arguments; attribute schemas of any Standard Schema library |
 | [Observability](/guide/hooks) | `logging.js`, `telemetry.js`, `hooks.js`, `events.js` | audit entries, spans and metrics, awaited hooks, synchronous events |
+| Parts | `parts.js` | how an engine gets the planner, the cache, the logger and telemetry, which live in subpaths and are never imported by it |
 | [Platform](/guide/installation#browser-usage) | `runtime/node.js`, `runtime/browser.js` | call ids and the clock — the only platform-specific files of the main entry |
-| [Subpaths](/api/exports) | `Relations/`, `cerbos/`, `loader/`, `Tests/`; the CLI is `bin/kerberos.js` at the root | ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
+| [Subpaths](/api/exports) | `planning/`, `caching/`, `telemetry.js`, `logging.js`, `schemas/`, `relations/`, `cerbos/`, `loader/`, `tests/`, `cli/` | the parts above, metaschema schemas, ReBAC resolver, Cerbos importer, Node file loader, test DSL, CLI — each bundled only when imported |
 
 ## Life of a request
 
@@ -143,7 +145,7 @@ For a confidential document, each bucket walks the chain like this:
 - Roles `['employee', 'contractor']` → `view` ✅, `edit` ✅: the `employee` bucket allows, and an allow from any role wins.
 - Roles `['contractor']` → `view` ❌, `edit` ❌. For a non-confidential document the deny's condition fails, so `view` falls through to the base allow ✅, while `edit` stays denied by the role policy.
 
-**Only what can affect the decision is evaluated.** A resource policy is evaluated per (scope, action) the first time the walk reaches it, with its constants and variables built once per scope; a role policy is evaluated the first time a bucket needs its verdict. A scope the walk never reaches for an action — because a more specific scope already decided it — runs no conditions (so an erroring condition there cannot fail the request) and emits no outputs. A default deny walks, and therefore evaluates, every scope. Behind the walk, `src/ruleIndex.js` narrows each policy to the rules whose `actions` can match the action (split by literal role once a policy has more than 8 rules) — always in rule order, so the index only shortens the scan.
+**Only what can affect the decision is evaluated.** A resource policy is evaluated per (scope, action) the first time the walk reaches it, with its constants and variables built once per scope; a role policy is evaluated the first time a bucket needs its verdict. A scope the walk never reaches for an action — because a more specific scope already decided it — runs no conditions (so an erroring condition there cannot fail the request) and emits no outputs. A default deny walks, and therefore evaluates, every scope. Behind the walk, `src/rule-index.js` narrows each policy to the rules whose `actions` can match the action (split by literal role once a policy has more than 8 rules) — always in rule order, so the index only shortens the scan.
 
 ### Derived roles, on demand
 
@@ -184,7 +186,7 @@ flowchart TD
     MEMO --> CORE
 ```
 
-The zero-dependency baseline — static policies, no cache, no relations — never allocates a promise inside the evaluation. Both drivers call the same principal-chain evaluation, decision walk and merge step, so they cannot disagree; `test/SyncAsyncParity.test.js` pins that end to end. Per-resource hooks (`beforeResource` / `afterResource`) wrap either driver in an async frame; request-level hooks do not change the driver.
+The zero-dependency baseline — static policies, no cache, no relations — never allocates a promise inside the evaluation. Both drivers call the same principal-chain evaluation, decision walk and merge step, so they cannot disagree; `tests/unit/sync-async-parity.test.js` pins that end to end. Per-resource hooks (`beforeResource` / `afterResource`) wrap either driver in an async frame; request-level hooks do not change the driver.
 
 ## Query planning
 

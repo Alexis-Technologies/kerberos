@@ -1,0 +1,13 @@
+{
+  ".": 26500,
+  "./tests": 29000,
+  "./relations": 18500,
+  "./cerbos": 12700,
+  "./planning": 13200,
+  "./caching": 4800,
+  "./codec": 5100,
+  "./telemetry": 4400,
+  "./logging": 3200,
+  "./schemas": 6200,
+  "./loader": 600
+}

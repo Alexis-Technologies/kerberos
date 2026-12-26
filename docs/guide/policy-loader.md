@@ -4,13 +4,13 @@ The core package never touches the filesystem — policies come from the constru
 
 ```js
 import { loadPolicyDirectory } from '@alexify/kerberos/loader';
-import { Kerberos, createSafeExprCodec } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 const codec = createSafeExprCodec({ jsep }); // the usual dynamic-policy setup
 
 const { policies, derivedRoles, schemas } = loadPolicyDirectory('./policies', { codec });
 const kerberos = new Kerberos(policies, derivedRoles, {
-  ajv,
   schemas: { enforcement: 'reject', definitions: schemas }, // _schemas/ wired in one line
 });
 ```
@@ -57,7 +57,7 @@ Both drivers run the **same shared core** — routing, parsing, classification, 
 
 ## Versioned bundles (GitOps)
 
-A bundle is one JSON artifact holding the whole policy set, stamped with a **content-addressed version** — the SHA-256 of the canonical (sorted-key) JSON of its documents. The same policies always produce the same version; any change produces a new one; nothing about the stamp is trust-based:
+A bundle is one JSON artifact holding the whole policy set, stamped with a **content-addressed version** — the SHA-256 of the canonical (sorted-key) JSON of its documents and `_schemas/` definitions. The same content always produces the same version; any change produces a new one:
 
 ```js
 import { loadPolicyDirectory, writePolicyBundle, loadPolicyBundle } from '@alexify/kerberos/loader';
@@ -67,10 +67,17 @@ const content = loadPolicyDirectory('./policies'); // no codec — serialized do
 const bundle = writePolicyBundle('./dist/policies.bundle.json', content);
 console.log(bundle.version); // e.g. '9f2c…' — tag the release with it
 
-// Boot: load and VERIFY (a hand-edited, truncated or foreign bundle throws).
-const { policies, derivedRoles, version } = loadPolicyBundle('./dist/policies.bundle.json', { codec });
-const kerberos = new Kerberos(policies, derivedRoles);
+// Boot: load and VERIFY (a hand-edited or truncated bundle throws).
+const { policies, derivedRoles, schemas } = loadPolicyBundle('./dist/policies.bundle.json', {
+  codec,
+  expectedVersion: process.env.POLICY_VERSION, // optional: refuse any other bundle
+});
+const kerberos = new Kerberos(policies, derivedRoles, {
+  schemas: { definitions: schemas, compile: (schema) => ajv.compile(schema) },
+});
 ```
+
+The hash travels inside the file. It shows that the bundle is whole, **not where it came from**: whoever can replace the file can stamp their own. `expectedVersion` closes that gap when the version reaches the service another way (a release record, a signed manifest, an environment variable of the deploy).
 
 ```mermaid
 flowchart TD
@@ -86,7 +93,11 @@ flowchart TD
     BUNDLE -->|"S3 · image · database"| LOAD
 ```
 
-The same artifact is one command away: `npx kerberos bundle ./policies --out dist/policies.bundle.json` (add `--reproducible` for byte-stable output). `loadPolicyBundle` recomputes the hash on load (`verify: false` opts out) and accepts either a file path or an already-parsed object — so the same verification works for a bundle fetched from S3 or a database. `createPolicyBundle(content, { createdAt: null })` produces byte-reproducible output for content-addressed storage.
+The same artifact is one command away: `npx kerberos bundle ./policies --out dist/policies.bundle.json` (add `--reproducible` for byte-stable output). `loadPolicyBundle` recomputes the hash on load (`verify: false` opts out) and accepts either a file path or an already-parsed object — so the same verification works for a bundle fetched from S3 or a database. `createPolicyBundle(content, { createdAt: null })` produces byte-reproducible output for content-addressed storage. `writePolicyBundle` replaces the file at once, so a service that reads it meanwhile sees the old bundle or the new one, never a part.
+
+A bundle is written next to the target and renamed over it, so a reader meets the old one or the new one, never a part. Windows does not replace a file that somebody has open: there the rename is tried again for about 0.6 s, then `writePolicyBundle` throws `KerberosLoaderError` and the old bundle stays.
+
+A bundle with schemas has format 2, which releases before 5.0 refuse; without schemas it stays format 1 with the version it always had.
 
 Bundles hold **serialized** documents only (`{ $expr }` descriptors) — trying to bundle deserialized policies (live functions) throws instead of silently producing a hollow artifact.
 

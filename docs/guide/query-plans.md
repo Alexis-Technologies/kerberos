@@ -5,7 +5,9 @@
 The response is shaped like the [Cerbos PlanResources API](https://docs.cerbos.dev/cerbos/latest/api/#resources-query-plan) (`filter.kind` + `condition` operand tree, same operator vocabulary), so Cerbos-ecosystem query-plan adapters ([queryPlanToPrisma](https://github.com/cerbos/query-plan-adapters), etc.) understand the shape. Kerberos adds two operators of its own: [`opaque`](#opaque-conditions-post-filtering) and [`relation`](#relation-operands-rebac).
 
 ```javascript
-const { Kerberos, createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos');
+const { Kerberos } = require('@alexify/kerberos');
+const { createSafeExprCodec, deserializePolicy } = require('@alexify/kerberos/codec');
+const { planner } = require('@alexify/kerberos/planning');
 
 const codec = createSafeExprCodec({ jsep });
 const policy = deserializePolicy({
@@ -19,7 +21,7 @@ const policy = deserializePolicy({
   },
 }, codec);
 
-const kerberos = new Kerberos([policy], []);
+const kerberos = new Kerberos([policy], [], { planner });
 const plan = await kerberos.planResources({
   principal: { id: 'u1', roles: ['USER'] },
   resource: { kind: 'expense' },
@@ -62,7 +64,7 @@ flowchart TD
 
 In the bucket formula, `D_i` is the deny rules at scope `i` that reach role `r` plus the deny rows of `r`'s role policies there, `A_i` is the allow rules reaching `r`, and `allowed` past the base scope is `FALSE`. Several actions plan as the AND of their per-action plans.
 
-Every step keeps its runtime semantics: a principal policy that decides overrides everything (deny wins within it, a failed condition falls through to the parent scope); within a role and scope deny beats allow and the first deciding scope seals the role; role policies only contribute deny rows; an allow reached by any role wins; nothing decided means deny — the parity is enforced by a property-style test suite ([`test/PlanParity.test.js`](https://github.com/Alexis-Technologies/kerberos/blob/main/test/PlanParity.test.js)) that grid-samples unknown attributes and compares the filter against real `isAllowed` results.
+Every step keeps its runtime semantics: a principal policy that decides overrides everything (deny wins within it, a failed condition falls through to the parent scope); within a role and scope deny beats allow and the first deciding scope seals the role; role policies only contribute deny rows; an allow reached by any role wins; nothing decided means deny — the parity is enforced by a property-style test suite ([`tests/unit/plan-parity.test.js`](https://github.com/Alexis-Technologies/kerberos/blob/main/tests/unit/plan-parity.test.js)) that grid-samples unknown attributes and compares the filter against real `isAllowed` results.
 
 ## Operators
 
@@ -76,7 +78,7 @@ The planner works on the codec's `{ $expr }` ASTs, so **plannable conditions are
 
 - **Author conditions as `{ $expr: '…' }`**, not JS functions — a plain function is a black box and plans as `opaque`.
 - **Prefer `===` over `==`** — both map to `eq`, but SQL `=` has no JS coercion semantics.
-- **Compare booleans explicitly** (`R.attr.isPublic === true`): a bare `R.attr.isPublic` leaf is planned as `eq(attr, true)`, which diverges for truthy non-boolean values.
+- **Keep boolean attributes boolean.** A bare `R.attr.isPublic` plans as `eq(attr, true)`. In a check, a truthy value of another type (`1`, `"yes"`) throws `KerberosExprError` (`ALX_ERR_EXPR_TYPE`), so the two never disagree about an ALLOW — but the row still passes a translated filter whose DENY reads the attribute. Validate the attribute (`schemas`), or compare explicitly (`R.attr.isPublic === true`).
 - **`.includes` means list membership** — use it on array attrs (a residual receiver is assumed to be a list; a constant *string* receiver would mean substring semantics and plans as `opaque`).
 - Not plannable (always sound, degrade to `opaque`): `??`, `**`, bitwise ops, `typeof`, ternaries whose test reads unknown attrs, method calls other than `.includes`, `Math`/`Date` over unknown values, object/`new` expressions over unknown values.
 - **Filters are guaranteed JSON-safe.** A folded constant that JSON transport would corrupt (`undefined` vanishes, `NaN`/`Infinity` become `null`, `Date` objects become strings, `BigInt` throws) is never emitted into an operand — the condition degrades to `opaque` instead. Comparing against possibly-missing principal attrs (`R.attr.owner === P.attr.dept` with no `dept`) therefore plans as `opaque`, not as a broken operand.
@@ -94,7 +96,7 @@ The planner works on the codec's `{ $expr }` ASTs, so **plannable conditions are
 [Relation-backed derived roles](/guide/rebac#relation-backed-derived-roles) plan as `{ operator: 'relation', operands: [{ value: { name, relation } }] }` — the ABAC part of the filter is complete, the ReBAC part depends on relationship data. Materialize it with `expandRelationOperands`:
 
 ```javascript
-const { expandRelationOperands } = require('@alexify/kerberos');
+const { expandRelationOperands } = require('@alexify/kerberos/planning');
 const { RelationResolver } = require('@alexify/kerberos/relations');
 
 const resolver = new RelationResolver({ schema, tuples });
@@ -104,14 +106,14 @@ const expanded = await expandRelationOperands(plan, ({ relation }) =>
 // (an empty id list folds the branch to FALSE — possibly the whole plan to KIND_ALWAYS_DENIED)
 ```
 
-The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, like the engine's `relations` seam. Without expansion, treat `relation` like `opaque`: post-check the rows. Mind the cardinality: a principal with access to a very large set of resources materializes a very large `in`-list — for those cases a post-check (or a resolver-side limit) can beat expansion.
+The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, like the engine's `relations` seam. It must return a list (an empty one when there are no ids): anything else throws `KerberosRelationsError`, because under a DENY "no ids" means "every row". Without expansion, treat `relation` like `opaque`: post-check the rows. Mind the cardinality: a principal with access to a very large set of resources materializes a very large `in`-list — for those cases a post-check (or a resolver-side limit) can beat expansion.
 
 ## Using the official Cerbos ORM adapters
 
 Cerbos's own [query-plan adapters](https://github.com/cerbos/query-plan-adapters) — [`@cerbos/orm-prisma`](https://www.npmjs.com/package/@cerbos/orm-prisma) and [`@cerbos/orm-drizzle`](https://www.npmjs.com/package/@cerbos/orm-drizzle) — accept Kerberos plans through one exported hop: `toCerbosQueryPlan` converts the HTTP-API operand encoding Kerberos emits (`{ variable }` / `{ expression }`) into the flattened `@cerbos/core` SDK encoding the adapters consume (`{ name }` / `{ operator, operands }`; the plan kinds are byte-identical):
 
 ```javascript
-import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos';
+import { toCerbosQueryPlan, expandRelationOperands } from '@alexify/kerberos/planning';
 import { queryPlanToPrisma } from '@cerbos/orm-prisma';
 
 const plan = await kerberos.planResources({ principal, resource: { kind: 'document' }, action: 'view' });
@@ -130,7 +132,7 @@ The two Kerberos-only operators follow the refuse-to-guess rule at this boundary
 - **`relation`** (ReBAC dependency) — materialize it first: `toCerbosQueryPlan(await expandRelationOperands(plan, lookup))`; the expanded plan renders as a plain `id IN (...)` filter. Handing an *unexpanded* plan to the converter throws, naming `expandRelationOperands`.
 - **`opaque`** (statically unplannable condition) — the converter throws with a post-filtering directive; translate the rest of the query and filter the rows through `checkResources` afterwards.
 
-This path is CI-verified against the real adapter packages (`test/OrmAdapters.test.js`): conditional/membership plans render the expected Prisma `where` objects and Drizzle SQL, and both special operators take exactly the routes above.
+This path is CI-verified against the real adapter packages (`tests/unit/orm-adapters.test.js`): conditional/membership plans render the expected Prisma `where` objects and Drizzle SQL, and both special operators take exactly the routes above.
 
 One caveat that is not ours: the adapter packages are CommonJS but depend on the ESM-only `@cerbos/core`, so **loading them** needs Node's `require(esm)` support — Node **20.19+ / 22.12+**. On Node 18 they cannot be required at all, and the verification suite skips accordingly. `toCerbosQueryPlan` itself, like the rest of Kerberos, runs on Node 18; only the third-party adapters are gated.
 

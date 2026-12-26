@@ -9,7 +9,7 @@ security reports. You should receive a response within a few days.
 
 ## Supported versions
 
-Only the latest published `3.x` release receives security fixes.
+Only the latest published `5.x` release receives security fixes.
 
 ## Threat model
 
@@ -23,18 +23,26 @@ deliberately different from a networked authorization server:
   sandbox in-memory policy functions.
 - **Dynamic (cache-stored) policies are data.** Policies loaded through the
   `cache` option must be JSON. With the built-in safe codec
-  (`codec: { jsep }`), `{ "$expr": "..." }` descriptors are evaluated by an
+  (`createSafeExprCodec({ jsep })`), `{ "$expr": "..." }` descriptors are evaluated by an
   **eval-free AST allowlist interpreter**: no `eval`, no `new Function`, no
   `fn.toString()`; identifiers resolve only against `{P, R, V, C}` and curated
   safe builtins; `__proto__` / `prototype` / `constructor` access is blocked at
   the interpreter level regardless of spelling; expression length, nesting
   depth and the AST cache size are bounded by default (configurable via
-  `codec: { maxExprLength, maxDepth, maxCachedExprs }`).
+  `createSafeExprCodec({ jsep, maxExprLength, maxDepth, maxCachedExprs })`).
 - **A compromised policy store means compromised authorization decisions.**
   The codec prevents code execution and resource exhaustion from a hostile
   store, but an attacker who can write policies can still grant or deny
   permissions. Protect the store (Redis/Mongo/Postgres) accordingly and use
   the `serializePolicy` helper to validate documents before writing them.
+- **A policy that cannot be read is not a missing policy.** A cached document
+  that fails to deserialize or to build raises `KerberosCodecError` instead of
+  counting as a miss: it may hold a DENY, and the walk would go on to an ALLOW
+  of the parent scope. `onCorruptPolicy` changes that. In the same way a policy
+  with an unknown effect or key, a derived role nobody defines, an unknown
+  engine option and an `async` condition are refused rather than skipped.
+- **Glob patterns are matched in linear time.** A stored policy with many `*`
+  in one pattern cannot stall the process.
 - **Call IDs are correlation identifiers, not security tokens.** In insecure
   browser contexts (plain HTTP) where `crypto.randomUUID` is unavailable, IDs
   fall back to a `Math.random`-based pseudo UUID.
@@ -79,16 +87,16 @@ deliberately different from a networked authorization server:
 ## Philosophy: opt-in safety layers
 
 Kerberos targets users who know what they are doing; safety layers are
-explicit, composable opt-ins rather than built-in overhead:
+explicit and composable:
 
-- **Validation** is provided by the validation backend you pass (`z`, `ajv`,
-  or `ajv` + `typebox`). Without a backend, policy shapes are accepted as-is
-  for zero construction overhead — malformed policies then fail at evaluation
-  time. If you load policies from anywhere you do not fully control, configure
-  a validation backend.
-- **Dynamic-policy safety** is provided by using `codec` together with
-  `cache`. Passing `cache` without a codec hands cached values to policy
-  constructors unmodified — do that only when you fully trust the store.
+- **Shapes are always checked.** Policies, derived roles, relation schemas and
+  the arguments of every call are checked by the engine itself; there is no
+  option to turn that off. What it cannot know is your data: declare
+  [attribute schemas](https://kerberosjs.vercel.app/guide/schema-validation#attribute-schemas-cerbos-schemas) so that a wrongly typed attribute
+  denies instead of flowing into a condition.
+- **Dynamic-policy safety** is provided by the `codec` of `createPolicyCache`.
+  Without one, stored values go to the policy constructors unmodified — do that
+  only when you fully trust the store.
 - **Failure semantics** are controlled by `onError` (`'throw'` by default;
   `'deny'` for fail-closed deployments). A throwing logger or telemetry
   backend can never affect authorization results — those integrations are

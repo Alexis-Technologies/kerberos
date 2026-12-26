@@ -1,15 +1,15 @@
 import type {
-  CacheLike,
   Conditions,
   ConditionsSchema,
-  KerberosLogger,
-  KerberosTelemetryOptions,
+  KerberosAbortSignal,
+  KerberosHookCall,
+  KerberosLoggerPart,
+  KerberosTelemetryPart,
   PolicyCodec,
   RequestPrincipal,
   RequestResource,
-  TypeBoxLike,
-  ValidationOptions,
 } from './index.js';
+import type { KerberosCacheReader } from './caching.js';
 
 /** Which public resolver method a hook or event belongs to. */
 export type RelationRequestKind = 'check' | 'list' | 'lookupSubjects' | 'lookupResources';
@@ -43,9 +43,14 @@ export type RelationRequestSummary = { success: boolean; durationMs: number; err
 export type RelationResolverHooks = {
   beforeRequest?: (
     ctx: RelationHookContext,
+    call: KerberosHookCall,
   ) => void | Record<string, unknown> | Promise<void | Record<string, unknown>>;
-  afterRequest?: (ctx: RelationHookContext, summary: RelationRequestSummary) => void | Promise<void>;
-  onError?: (error: unknown, ctx: RelationHookContext) => void | Promise<void>;
+  afterRequest?: (
+    ctx: RelationHookContext,
+    summary: RelationRequestSummary,
+    call: KerberosHookCall,
+  ) => void | Promise<void>;
+  onError?: (error: unknown, ctx: RelationHookContext, call: KerberosHookCall) => void | Promise<void>;
 };
 
 export type RelationRequestEventBase = { callId: string; kind: RelationRequestKind };
@@ -54,10 +59,11 @@ export type RelationRequestEndEvent = RelationRequestEventBase & {
   success: boolean;
   error?: string;
   errorName?: string;
+  errorCode?: string;
   /** Set when a `beforeRequest` hook replaced the arguments. */
   enriched?: true;
 };
-export type RelationRequestErrorEvent = RelationRequestEventBase & { error: string; errorName?: string };
+export type RelationRequestErrorEvent = RelationRequestEventBase & { error: string; errorName?: string; errorCode?: string };
 export type RelationCheckedEvent = RelationRequestEventBase & {
   resource: { kind: string; id: string };
   relation: string;
@@ -73,6 +79,7 @@ export type RelationCacheEvent = {
   callId: string | null;
   error?: string;
   errorName?: string;
+  errorCode?: string;
 };
 
 /**
@@ -154,12 +161,11 @@ export type RelationTuple =
       caveat?: { name: string; context?: Record<string, unknown> };
     };
 
-export type RelationSchemaOptions = ValidationOptions & { codec?: PolicyCodec };
+export type RelationSchemaOptions = { codec?: PolicyCodec };
 
 /** Compiled relation schema (definitions, rewrite trees, caveat registry). */
 export class RelationSchema {
   constructor(shape: RelationSchemaShape, options?: RelationSchemaOptions);
-  static parseShape(shape: unknown, options?: RelationSchemaOptions): unknown;
   static parseCaveat(name: string, def: unknown, options?: RelationSchemaOptions): Conditions;
   get shape(): unknown;
   get definitions(): Map<
@@ -196,24 +202,26 @@ export function parseTuple(raw: RelationTuple): {
   caveat: { name: string; context: Record<string, unknown> | null } | null;
 };
 
-export type RelationResolverOptions = ValidationOptions & {
+export type RelationResolverOptions = {
   schema: RelationSchemaShape | RelationSchema;
   /** Static tuples — indexed in both directions at construction (zero IO). */
   tuples?: RelationTuple[];
-  /** Dynamic tuples: read-only fallback keyed `rel:<type>:<id>:<relation>`. */
-  cache?: CacheLike;
-  /** Retry/backoff/timeout policy (same shape as the engine's `cacheRetry`, minus `onExhausted` — relation reads never degrade to a miss, since "not found" would widen access in exclusion positions). */
-  cacheRetry?: { attempts?: number; delayMs?: number; jitter?: boolean; timeoutMs?: number } | null;
+  /**
+   * Tuples that live in a store, under `rel:<type>:<id>:<relation>`:
+   * `createCacheReader(store)` of `@alexify/kerberos/caching`.
+   */
+  cache?: KerberosCacheReader | null;
   /** Compiles `{ $expr }` caveat conditions (eval-free). */
   codec?: PolicyCodec;
-  logger?: KerberosLogger | boolean;
+  /** `createLogger(logger)` of `@alexify/kerberos/logging`; `false` silences the console warnings too. */
+  logger?: KerberosLoggerPart | false | null;
   /**
-   * OpenTelemetry delegation (same shapes as the Kerberos option): one span
+   * `createTelemetry({ api })` of `@alexify/kerberos/telemetry`: one span
    * per public call plus `kerberos.relations.checks` and
    * `kerberos.cache.requests` (kind `relation`) metrics. Guarded — telemetry
    * can never affect resolution.
    */
-  telemetry?: KerberosTelemetryOptions | null;
+  telemetry?: KerberosTelemetryPart | null;
   /** Subject type used when mapping a Kerberos principal (default 'user'). */
   subjectType?: string;
   mapPrincipal?: (principal: RequestPrincipal) => string;
@@ -233,22 +241,23 @@ export type RelationResolverOptions = ValidationOptions & {
    */
   maxResults?: number;
   /**
-   * What to do when a lookup result exceeds `maxResults`: `'ignore'` (default)
-   * returns the first `maxResults` entries silently (historical behavior);
-   * `'throw'` raises `KerberosRelationsError` instead — recommended whenever
-   * lookup results feed a query-plan filter, where a silently narrowed list
-   * would drop authorized rows. Truncation is always recorded on the call's
+   * What to do when a lookup result exceeds `maxResults`: `'throw'` (default)
+   * raises `KerberosRelationsError` (`ALX_ERR_RELATION_TRUNCATED`), `'ignore'`
+   * returns the first `maxResults` entries. A cut list must not feed a
+   * query-plan filter: it drops rows the subject may see, and under a DENY lets
+   * through rows it may not. Truncation is always recorded on the call's
    * telemetry span as `kerberos.result.truncated`.
    */
-  onTruncated?: 'ignore' | 'throw';
+  onTruncated?: 'throw' | 'ignore';
   /**
    * Caps the concurrent candidate-verification checks of `lookupResources`
-   * (the fan-out that scales with tuple volume). Unbounded by default.
+   * (the fan-out that scales with tuple volume). Default 64; `Infinity` lifts
+   * the limit.
    */
   maxConcurrency?: number;
   /** Lifecycle hooks around every public call (see {@link RelationResolverHooks}). */
   hooks?: RelationResolverHooks | null;
-  /** Bounds every awaited hook invocation (`KerberosHookError`, `timedOut: true`). Off by default. */
+  /** Bounds every awaited hook invocation (`KerberosHookError`, `timedOut: true`). Default 5000 ms; `0` waits without a limit. */
   hooksTimeoutMs?: number | null;
   /** Listener-leak warning threshold per event name (default 10; `0` disables). Never a limit. */
   maxListeners?: number | null;
@@ -266,6 +275,8 @@ export type RelationCallOptions = {
   memo?: Map<string, unknown> | null;
   /** Correlation id stamped on the call's telemetry span as `kerberos.call_id` — the engine passes its kerberosCallId through the relations seam automatically. */
   callId?: string | null;
+  /** Passed by the engine; this resolver does not need it, its reads are bounded by the `retry` of the cache. */
+  signal?: KerberosAbortSignal;
 };
 
 export type RelationCheckArgs = {
@@ -328,27 +339,3 @@ export class RelationResolver {
   removeAllListeners(event?: keyof RelationResolverEvents): this;
   listenerCount(event: keyof RelationResolverEvents): number;
 }
-
-export class RelationsZodSchemas {
-  static buildShape(z: unknown): unknown;
-  static buildTupleShape(z: unknown): unknown;
-  static buildCheckArgs(z: unknown): unknown;
-  static buildLookupSubjectsArgs(z: unknown): unknown;
-  static buildLookupResourcesArgs(z: unknown): unknown;
-}
-export class RelationsJsonSchemas {
-  static buildShape(): Record<string, unknown>;
-  static buildTupleShape(): Record<string, unknown>;
-  static buildCheckArgs(): Record<string, unknown>;
-  static buildLookupSubjectsArgs(): Record<string, unknown>;
-  static buildLookupResourcesArgs(): Record<string, unknown>;
-}
-export class RelationsTypeBoxSchemas {
-  static buildShape(typebox: TypeBoxLike): unknown;
-  static buildTupleShape(typebox: TypeBoxLike): unknown;
-  static buildCheckArgs(typebox: TypeBoxLike): unknown;
-  static buildLookupSubjectsArgs(typebox: TypeBoxLike): unknown;
-  static buildLookupResourcesArgs(typebox: TypeBoxLike): unknown;
-}
-
-export function parseRelationSchemaShape(shape: unknown, options?: RelationSchemaOptions): unknown;

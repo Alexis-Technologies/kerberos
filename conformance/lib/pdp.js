@@ -10,7 +10,7 @@
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
-async function post(baseUrl, endpoint, body, timeoutMs = DEFAULT_TIMEOUT_MS) {
+const post = async (baseUrl, endpoint, body, timeoutMs = DEFAULT_TIMEOUT_MS) => {
   const response = await fetch(`${baseUrl.replace(/\/$/, '')}${endpoint}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -22,10 +22,10 @@ async function post(baseUrl, endpoint, body, timeoutMs = DEFAULT_TIMEOUT_MS) {
     throw new Error(`Cerbos ${endpoint} responded ${response.status}: ${text.slice(0, 500)}`);
   }
   return JSON.parse(text);
-}
+};
 
 /** Polls `/_cerbos/health` until the PDP reports SERVING. */
-async function waitUntilReady(baseUrl, { attempts = 60, delayMs = 1000 } = {}) {
+const waitUntilReady = async (baseUrl, { attempts = 60, delayMs = 1000 } = {}) => {
   let lastError;
   for (let i = 0; i < attempts; i += 1) {
     try {
@@ -39,10 +39,10 @@ async function waitUntilReady(baseUrl, { attempts = 60, delayMs = 1000 } = {}) {
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
   throw new Error(`Cerbos at ${baseUrl} never became ready: ${lastError?.message ?? 'no SERVING response'}`);
-}
+};
 
 /** POST /api/check/resources — note `actions` is per resource entry, not top level. */
-async function checkResources(baseUrl, { principal, resources, requestId }) {
+const checkResources = async (baseUrl, { principal, resources, requestId }) => {
   const body = {
     ...(requestId && { requestId }),
     principal,
@@ -50,10 +50,10 @@ async function checkResources(baseUrl, { principal, resources, requestId }) {
   };
   const response = await post(baseUrl, '/api/check/resources', body);
   return (response.results ?? []).map((result) => result.actions ?? {});
-}
+};
 
 /** POST /api/plan/resources — `resource` here carries no `id`. */
-async function planResources(baseUrl, { principal, resource, actions, requestId }) {
+const planResources = async (baseUrl, { principal, resource, actions, requestId }) => {
   const response = await post(baseUrl, '/api/plan/resources', {
     ...(requestId && { requestId }),
     principal,
@@ -61,6 +61,6 @@ async function planResources(baseUrl, { principal, resource, actions, requestId 
     actions,
   });
   return response.filter ?? null;
-}
+};
 
 module.exports = { checkResources, planResources, waitUntilReady };

@@ -1,1 +1,1 @@
-module.exports = require('./src/Tests/index.js');
+module.exports = require('./src/tests/index.js');

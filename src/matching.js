@@ -21,7 +21,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { ALL_ACTIONS } = require('./schemas');
+const { ALL_ACTIONS } = require('./tokens.js');
 
 // Cerbos sanitizes resource KIND names before they reach the rule table:
 // `namer.SanitizedResource` (internal/namer/namer.go) replaces every run of
@@ -48,18 +48,15 @@ const HAS_NON_IDENTIFIER_CHAR = /[^\w.]/;
  * Cerbos's resource-name sanitization, applied to one kind or one policy
  * `resource` field. Returns the value unchanged when it is not a legacy-shaped
  * name (a glob, a name starting with a digit, `a::b`, …).
- *
- * @param {string} kind
- * @returns {string}
  */
 // One request asks for the same kind several times (the resource-policy
 // lookup, then every principal/role policy along the chain), so the last
 // answer is memoized — a string identity check instead of a regex test. One
 // slot, no eviction policy needed.
-let lastKind;
-let lastSanitizedKind;
+let lastKind = '';
+let lastSanitizedKind = '';
 
-function sanitizeResourceKind(kind) {
+const sanitizeResourceKind = (kind) => {
   if (kind === lastKind) return lastSanitizedKind;
   // A kind made only of identifier characters sanitizes to itself, whatever
   // its shape — one unanchored test, no replace, no allocation.
@@ -70,18 +67,96 @@ function sanitizeResourceKind(kind) {
   lastKind = kind;
   lastSanitizedKind = sanitized;
   return sanitized;
-}
+};
 
-// Escapes regex metacharacters except `*`; `**` crosses `:` segments, a
-// single `*` stays within one.
-function patternToRegExp(pattern) {
-  // Splitting on `**` first keeps the two wildcard forms from interfering
-  // regardless of what other characters the pattern contains.
-  const parts = pattern.split('**').map((part) => part.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^:]*'));
-  return new RegExp(`^${parts.join('.*')}$`);
-}
+const STAR = 0;
+const DOUBLE_STAR = 1;
 
-// Bounded pattern → RegExp cache for eval-time matching of patterns that are
+/** Literal characters and stars; a run of stars is one token, and two or more cross segments. */
+const tokenize = (pattern) => {
+  const tokens = [];
+  let i = 0;
+  while (i < pattern.length) {
+    if (pattern[i] !== '*') {
+      tokens.push(pattern[i]);
+      i++;
+      continue;
+    }
+    const start = i;
+    while (pattern[i] === '*') i++;
+    tokens.push(i - start > 1 ? DOUBLE_STAR : STAR);
+  }
+  return tokens;
+};
+
+const isStar = (token) => typeof token === 'number';
+
+// A star may match nothing, so reaching it also reaches what follows it.
+const skipStars = (tokens, states) => {
+  for (let t = 0; t < tokens.length; t++) if (states[t] === 1 && isStar(tokens[t])) states[t + 1] = 1;
+};
+
+/**
+ * Follows every possible position in the pattern at once, one character at a
+ * time: `value.length × tokens.length` steps whatever the pattern. A RegExp
+ * with several stars backtracks instead, and each star multiplies the time by
+ * the length of the value: a stored policy with six of them stops the process.
+ */
+const matchTokens = (tokens, value) => {
+  let states = new Uint8Array(tokens.length + 1);
+  let next = new Uint8Array(tokens.length + 1);
+  states[0] = 1;
+  skipStars(tokens, states);
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i];
+    next.fill(0);
+    let isAlive = false;
+    for (let t = 0; t < tokens.length; t++) {
+      if (states[t] === 0) continue;
+      const token = tokens[t];
+      if (token === DOUBLE_STAR || (token === STAR && char !== ':')) next[t] = 1;
+      else if (token === char) next[t + 1] = 1;
+      else continue;
+      isAlive = true;
+    }
+    if (!isAlive) return false;
+    skipStars(tokens, next);
+    const previous = states;
+    states = next;
+    next = previous;
+  }
+  return states[tokens.length] === 1;
+};
+
+/**
+ * Compiles a glob into a predicate. One star, which is nearly every pattern in
+ * practice, needs no walk: the value starts with what precedes the star, ends
+ * with what follows it, and a single `*` leaves no `:` in between.
+ */
+const compileGlob = (pattern) => {
+  const tokens = tokenize(pattern);
+  let at = -1;
+  let stars = 0;
+  for (let t = 0; t < tokens.length; t++) {
+    if (!isStar(tokens[t])) continue;
+    at = t;
+    stars++;
+  }
+  if (stars > 1) return (value) => typeof value === 'string' && matchTokens(tokens, value);
+  const prefix = pattern.slice(0, at);
+  const suffix = pattern.slice(pattern.lastIndexOf('*') + 1);
+  const isCrossing = tokens[at] === DOUBLE_STAR;
+  const fixedLength = prefix.length + suffix.length;
+  return (value) => {
+    if (typeof value !== 'string' || value.length < fixedLength) return false;
+    if (!value.startsWith(prefix) || !value.endsWith(suffix)) return false;
+    if (isCrossing) return true;
+    const colon = value.indexOf(':', prefix.length);
+    return colon === -1 || colon >= value.length - suffix.length;
+  };
+};
+
+// Bounded pattern → predicate cache for eval-time matching of patterns that are
 // not precompiled at construction (derived-role parentRoles read back off the
 // activation Map). Policies are static per instance, but dynamic/cache-backed
 // policies could otherwise grow this without bound — evict FIFO like the
@@ -89,44 +164,35 @@ function patternToRegExp(pattern) {
 const MAX_CACHED_PATTERNS = 1000;
 const compiledPatterns = new Map();
 
-/**
- * Does one pattern match one value?
- *
- * @param {string} pattern
- * @param {string} value
- * @returns {boolean}
- */
-function matchesPattern(pattern, value) {
+/** Does one pattern match one value? */
+const matchesPattern = (pattern, value) => {
   if (pattern === value) return true;
   if (pattern === ALL_ACTIONS) return true; // bare '*' — same token for every field
   if (typeof pattern !== 'string' || !pattern.includes('*')) return false;
-  let re = compiledPatterns.get(pattern);
-  if (!re) {
+  let matches = compiledPatterns.get(pattern);
+  if (!matches) {
     if (compiledPatterns.size >= MAX_CACHED_PATTERNS) {
       compiledPatterns.delete(compiledPatterns.keys().next().value);
     }
-    re = patternToRegExp(pattern);
-    compiledPatterns.set(pattern, re);
+    matches = compileGlob(pattern);
+    compiledPatterns.set(pattern, matches);
   }
-  return re.test(value);
-}
+  return matches(value);
+};
 
 /**
  * Precompiles a list of patterns into an O(1)-for-exact matcher. Built once
  * per rule at policy construction (mirrors the existing `actionsSet`
  * optimization), so the hot path pays a Set lookup for literal patterns and a
- * regex test only when a rule actually uses globs.
- *
- * @param {readonly string[]} patterns
- * @returns {{ matchesAll: boolean, matches(value: string): boolean, matchesAny(values: Iterable<string>): boolean }}
+ * glob test only when a rule actually uses globs.
  */
-function compileMatcher(patterns) {
+const compileMatcher = (patterns) => {
   const exact = new Set();
   const globs = [];
   let matchAll = false;
   for (const pattern of patterns) {
     if (pattern === ALL_ACTIONS) matchAll = true;
-    else if (typeof pattern === 'string' && pattern.includes('*')) globs.push(patternToRegExp(pattern));
+    else if (typeof pattern === 'string' && pattern.includes('*')) globs.push(compileGlob(pattern));
     else exact.add(pattern);
   }
   return {
@@ -135,7 +201,7 @@ function compileMatcher(patterns) {
     matchesAll: matchAll,
     matches(value) {
       if (matchAll || exact.has(value)) return true;
-      for (const re of globs) if (re.test(value)) return true;
+      for (const matches of globs) if (matches(value)) return true;
       return false;
     },
     matchesAny(values) {
@@ -143,7 +209,7 @@ function compileMatcher(patterns) {
       return false;
     },
   };
-}
+};
 
 /**
  * `compileMatcher` for a policy field that names a resource KIND
@@ -151,12 +217,7 @@ function compileMatcher(patterns) {
  * way Cerbos sanitizes it at compile time. Callers must pass an equally
  * sanitized kind to `matches()` — use `sanitizeResourceKind` once per
  * request rather than once per rule.
- *
- * @param {string} pattern
- * @returns {{ matches(value: string): boolean, matchesAny(values: Iterable<string>): boolean }}
  */
-function compileKindMatcher(pattern) {
-  return compileMatcher([sanitizeResourceKind(pattern)]);
-}
+const compileKindMatcher = (pattern) => compileMatcher([sanitizeResourceKind(pattern)]);
 
 module.exports = { compileKindMatcher, compileMatcher, matchesPattern, sanitizeResourceKind };

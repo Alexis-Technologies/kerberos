@@ -27,20 +27,20 @@ Nothing in this path turns a string back into code: parsing produces data (an AS
 **Comparisons are strict.** `<`, `<=`, `>` and `>=` compare two numbers, two strings or two booleans; every other pairing throws `KerberosExprError` instead of applying JavaScript's coercion, which would let a wrongly-typed attribute widen access (`"500" < 1000`, `null < 1000`, `[999] < 1000` and `true >= 1` are all `true` in plain JavaScript). This matches CEL, so imported Cerbos policies behave the same in both engines; the error then follows the engine's `onError` option, and inside a `checkResources` batch it is isolated to a fail-closed `EFFECT_DENY` for that resource. Equality and arithmetic are unchanged. Pass `createSafeExprCodec({ jsep, relational: 'js' })` to restore the old coercing behaviour.
 
 
-**`jsep` is not bundled** — you install it separately and pass the pre-configured instance, the same way you pass `ajv` for schema validation. This keeps `@alexify/kerberos` itself zero-dependency.
+**`jsep` is not bundled** — you install it separately and pass the pre-configured instance. This keeps `@alexify/kerberos` itself zero-dependency.
 
 ```javascript
 // Using the full createSafeExprCodec helper (serialize + deserialize):
-import { createSafeExprCodec, serializePolicy } from '@alexify/kerberos';
+import { createPolicyCache } from '@alexify/kerberos/caching';
+import { createSafeExprCodec } from '@alexify/kerberos/codec';
 
 const codec = createSafeExprCodec({ jsep });
 
 // Serialize before storing:
 await redis.set('resource:document:default:', JSON.stringify(codec.serialize(policyShape)));
 
-// Kerberos deserializes automatically when codec.jsep (or codec.deserialize) is set:
-const kerberos = new Kerberos([], [], { cache, codec });
-// equivalently: codec: { jsep } — Kerberos creates the built-in evaluator internally
+// The cache deserializes what it reads:
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(store, { codec }) });
 ```
 
 ## Using a custom codec
@@ -48,7 +48,8 @@ const kerberos = new Kerberos([], [], { cache, codec });
 The codec is fully pluggable. Supply `{ deserialize }` to use your own deserialization logic:
 
 ```javascript
-const kerberos = new Kerberos([], [], { cache, codec: { deserialize: myDeserializeFn } });
+const cache = createPolicyCache(store, { codec: { deserialize: myDeserializeFn } });
+const kerberos = new Kerberos([], [], { cache });
 ```
 
 Other eval-free options such as [`jexl`](https://github.com/TomFrost/jexl) or [`cel-js`](https://www.npmjs.com/package/cel-js) (CEL, the same expression language Cerbos uses) are good fits. Function-serializing libraries like `serialize-javascript` can also be wrapped, but only if you fully trust the store and accept the `eval`-based trust boundary they require.
@@ -56,5 +57,5 @@ Other eval-free options such as [`jexl`](https://github.com/TomFrost/jexl) or [`
 To skip deserialization entirely (e.g. your cached documents are already plain JSON without `{ $expr }` descriptors), simply omit `codec`:
 
 ```javascript
-const kerberos = new Kerberos([], [], { cache }); // values passed as-is to policy constructors
+const kerberos = new Kerberos([], [], { cache: createPolicyCache(store) }); // values passed as-is to policy constructors
 ```

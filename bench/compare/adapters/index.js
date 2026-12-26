@@ -14,10 +14,10 @@ const ADAPTERS = [
   require('./cerbos.js'),
 ];
 
-function getAdapter(id) {
+const getAdapter = (id) => {
   const adapter = ADAPTERS.find((candidate) => candidate.id === id);
   if (!adapter) throw new Error(`unknown adapter "${id}" (known: ${ADAPTERS.map((a) => a.id).join(', ')})`);
   return adapter;
-}
+};
 
 module.exports = { ADAPTERS, getAdapter };

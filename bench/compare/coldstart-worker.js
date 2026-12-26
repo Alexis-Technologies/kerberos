@@ -12,7 +12,7 @@ const { getScenario } = require('./scenarios.js');
 
 const now = () => Number(process.hrtime.bigint()) / 1e6;
 
-async function main() {
+const main = async () => {
   const adapter = getAdapter(process.argv[2]);
   const scenario = getScenario('abac');
 
@@ -30,7 +30,7 @@ async function main() {
   process.stdout.write(
     `${JSON.stringify({ load: t1 - t0, setup: t2 - t1, firstDecision: t3 - t2, total: t3 - t0 })}\n`,
   );
-}
+};
 
 main().catch((error) => {
   process.stderr.write(`${error?.stack ?? error}\n`);

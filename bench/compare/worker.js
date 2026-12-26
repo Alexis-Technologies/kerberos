@@ -9,13 +9,13 @@ const { getAdapter } = require('./adapters/index.js');
 const { getScenario } = require('./scenarios.js');
 const { measure } = require('./measure.js');
 
-function sameIds(actual, expected) {
+const sameIds = (actual, expected) => {
   const sorted = [...actual].sort();
   const want = [...expected].sort();
   return sorted.length === want.length && sorted.every((id, i) => id === want[i]);
-}
+};
 
-async function verify(impl, scenario) {
+const verify = async (impl, scenario) => {
   if (scenario.type === 'check') {
     const allowed = await impl.prepare(scenario.allow)();
     const denied = await impl.prepare(scenario.deny)();
@@ -32,9 +32,9 @@ async function verify(impl, scenario) {
       );
     }
   }
-}
+};
 
-async function main() {
+const main = async () => {
   const options = JSON.parse(process.argv[2]);
   const adapter = getAdapter(options.adapter);
   const scenario = getScenario(options.scenario);
@@ -47,7 +47,7 @@ async function main() {
   } finally {
     await impl.close?.();
   }
-}
+};
 
 main().catch((error) => {
   process.stderr.write(`${error?.stack ?? error}\n`);

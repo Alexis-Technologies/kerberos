@@ -1,84 +1,128 @@
 /**
- * Races a promise against a timer. Disabled when `timeoutMs` is falsy (the
- * default — hang protection is opt-in, the backend owns its own timeouts
- * otherwise). On timeout the returned promise rejects with `makeError()`; the
- * abandoned promise keeps running, but its eventual rejection is marked
- * handled so it can never surface as an unhandled rejection. The timer is
- * cleared as soon as the race settles.
- *
- * Platform-neutral: relies only on the global `setTimeout`/`clearTimeout`
- * available in both Node.js and browsers (no `src/runtime/` split needed).
- *
- * @param {Promise<unknown>} promise
- * @param {number | undefined | null} timeoutMs
- * @param {() => Error} makeError
- * @returns {Promise<unknown>}
+ * Waits, waves and limits shared by the engine, the resolver and the loader.
+ * Platform-neutral: only `setTimeout`, `clearTimeout` and `AbortController`.
  */
-async function withTimeout(promise, timeoutMs, makeError) {
+
+const ignore = () => {};
+
+/**
+ * Waits for a promise no longer than `timeoutMs`; `0` waits without a limit.
+ * On timeout the result rejects with `makeError()` and `onTimeout(error)` is
+ * told, so the work can be cancelled. What the abandoned promise does later is
+ * ignored. The hot path of every cached read and resolver call, hence one
+ * promise and no `Promise.race`.
+ */
+const withTimeout = (promise, timeoutMs, makeError, onTimeout = ignore) => {
   if (!timeoutMs) return promise;
-  let timer;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise((_resolve, reject) => {
-        timer = setTimeout(() => {
-          Promise.resolve(promise).catch(() => {});
-          reject(makeError());
-        }, timeoutMs);
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-  }
-}
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      const error = makeError();
+      reject(error);
+      onTimeout(error);
+    }, timeoutMs);
+    const succeed = (value) => {
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const fail = (error) => {
+      clearTimeout(timer);
+      reject(error);
+    };
+    promise.then(succeed, fail);
+  });
+};
 
 /**
- * allSettled with the engine's error rule: every sibling settles (no unawaited
- * rejection — memoized promises stay handled), then the FIRST rejection reason
- * is rethrown; otherwise the fulfilled values are returned in input order.
- * Shared by the engine and the RelationResolver — the documented parallelism
- * policy lives in exactly one place.
- *
- * @param {Promise<unknown>[]} promises
- * @returns {Promise<unknown[]>}
+ * The `signal` handed to user code that runs under a deadline. Its
+ * `AbortController` exists only once somebody reads it: most callees ignore it,
+ * and one per call is not free.
  */
-async function settleAll(promises) {
-  const settled = await Promise.allSettled(promises);
-  const values = new Array(settled.length);
-  let firstError = null;
-  for (let i = 0; i < settled.length; i++) {
-    if (settled[i].status === 'rejected') {
-      if (!firstError) firstError = settled[i].reason;
-      continue;
+class Deadline {
+  #controller = null;
+
+  #reason = null;
+
+  get signal() {
+    if (this.#controller === null) {
+      this.#controller = new AbortController();
+      if (this.#reason !== null) this.#controller.abort(this.#reason);
     }
-    values[i] = settled[i].value;
+    return this.#controller.signal;
   }
-  if (firstError) throw firstError instanceof Error ? firstError : new Error(String(firstError));
-  return values;
+
+  /** Static, so the callee cannot reach it through the object it is given. */
+  static expire(deadline, error) {
+    deadline.#reason = error;
+    if (deadline.#controller !== null) deadline.#controller.abort(error);
+  }
 }
 
 /**
- * Zero-dependency concurrency limiter: at most `max` thunks run at once,
- * excess callers wait in FIFO order. Used for the opt-in `maxConcurrency`
- * option — fan-out waves (batch evaluation, lookup verification) otherwise
- * launch every task simultaneously.
- *
- * @param {number} max
- * @returns {(fn: () => Promise<unknown>) => Promise<unknown>}
+ * `allSettled` with the engine's error rule: every sibling settles, so no
+ * rejection is left unawaited, then the FIRST rejection is rethrown. Otherwise
+ * the values come back in input order. Plain values may stand among the
+ * promises.
  */
-function createLimiter(max) {
+const settleAll = async (promises) => {
+  // The first one is awaited at once. The rest may reject while it is awaited,
+  // so their rejections are marked handled here.
+  for (let i = 1; i < promises.length; i++) {
+    if (promises[i] instanceof Promise) promises[i].catch(ignore);
+  }
+  const values = [];
+  let isRejected = false;
+  let reason = null;
+  for (let i = 0; i < promises.length; i++) {
+    try {
+      values.push(await promises[i]);
+    } catch (error) {
+      // The flag decides, never the reason: a rejection with `undefined` is a
+      // rejection, and reading it as an answer would drop a DENY.
+      if (!isRejected) reason = error;
+      isRejected = true;
+    }
+  }
+  if (isRejected) throw reason;
+  return values;
+};
+
+const COMPACT_AFTER = 1024;
+
+/**
+ * At most `max` tasks run at once, the rest wait in FIFO order. A finished task
+ * hands its slot to the next one directly: were it freed first, a newcomer
+ * arriving in the same tick could take it as well.
+ */
+const createLimiter = (max) => {
   let active = 0;
-  const queue = [];
-  return async function limit(fn) {
-    if (active >= max) await new Promise((resolve) => queue.push(resolve));
-    active++;
+  let queue = [];
+  // A cursor instead of shift(), which moves the whole array.
+  let head = 0;
+
+  const release = () => {
+    if (head === queue.length) {
+      active--;
+      return;
+    }
+    const start = queue[head];
+    queue[head] = null;
+    head++;
+    if (head === queue.length || (head >= COMPACT_AFTER && head * 2 >= queue.length)) {
+      queue = queue.slice(head);
+      head = 0;
+    }
+    start();
+  };
+
+  return async (fn) => {
+    if (active < max) active++;
+    else await new Promise((resolve) => queue.push(resolve));
     try {
       return await fn();
     } finally {
-      active--;
-      if (queue.length) queue.shift()();
+      release();
     }
   };
-}
+};
 
-module.exports = { createLimiter, settleAll, withTimeout };
+module.exports = { Deadline, createLimiter, settleAll, withTimeout };

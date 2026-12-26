@@ -15,7 +15,8 @@ Edit the policies and the request, and the decision updates as you type. Nothing
 The playground constructs a real `Kerberos` instance on every change:
 
 ```javascript
-import { Kerberos, createSafeExprCodec, deserializePolicy } from '@alexify/kerberos';
+import { Kerberos } from '@alexify/kerberos';
+import { createSafeExprCodec, deserializePolicy } from '@alexify/kerberos/codec';
 import jsep from 'jsep';
 
 const codec = createSafeExprCodec({ jsep });

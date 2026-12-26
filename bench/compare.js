@@ -60,16 +60,16 @@ const method = {
   coldStartRuns: Number(args['cold-runs']),
 };
 
-function packageVersion(name) {
+const packageVersion = (name) => {
   const file = name ? path.join(ROOT, 'node_modules', name, 'package.json') : path.join(ROOT, 'package.json');
   return JSON.parse(fs.readFileSync(file, 'utf8')).version;
-}
+};
 
 /**
  * `package`/`version` name the npm package the adapter calls (for a sidecar,
  * its client); `image` the pinned Docker image that runs or compiles the engine.
  */
-function libraryInfo(adapter) {
+const libraryInfo = (adapter) => {
   const images = { 'opa-wasm': services.OPA_IMAGE, 'opa-server': services.OPA_IMAGE, cerbos: services.CERBOS_IMAGE };
   const info = {
     id: adapter.id,
@@ -81,11 +81,11 @@ function libraryInfo(adapter) {
   };
   if (images[adapter.id]) info.image = images[adapter.id];
   return info;
-}
+};
 
 const format = (value) => Math.round(value).toLocaleString('en-US');
 
-async function worker(script, argv, env) {
+const worker = async (script, argv, env) => {
   try {
     const { stdout } = await run(process.execPath, [path.join(__dirname, 'compare', script), ...argv], {
       env: { ...process.env, ...env },
@@ -93,11 +93,11 @@ async function worker(script, argv, env) {
     });
     return JSON.parse(stdout.trim().split('\n').pop());
   } catch (error) {
-    throw new Error(`${script} ${argv.join(' ')} failed:\n${error.stderr || error.message}`);
+    throw new Error(`${script} ${argv.join(' ')} failed:\n${error.stderr || error.message}`, { cause: error });
   }
-}
+};
 
-async function startServices(adapters, env, cleanups) {
+const startServices = async (adapters, env, cleanups) => {
   const needs = new Set(adapters.map((adapter) => adapter.requires).filter(Boolean));
   if (needs.size === 0) return null;
   const dockerVersion = services.dockerVersion();
@@ -121,9 +121,9 @@ async function startServices(adapters, env, cleanups) {
     env.KERBEROS_BENCH_CERBOS_GRPC = cerbos.grpc;
   }
   return dockerVersion;
-}
+};
 
-function printMatrix(libraries, scenarioResults) {
+const printMatrix = (libraries, scenarioResults) => {
   const header = ['Library', ...scenarioResults.map((scenario) => `${scenario.title} (${scenario.unit})`)];
   console.log(`\n| ${header.join(' | ')} |`);
   console.log(`| ${header.map((_, i) => (i === 0 ? '---' : '---:')).join(' | ')} |`);
@@ -134,10 +134,10 @@ function printMatrix(libraries, scenarioResults) {
     });
     console.log(`| ${library.name} · ${library.variant} | ${cells.join(' | ')} |`);
   }
-}
+};
 
 /** Merges this run into the existing file, so a partial run (--only/--scenarios) keeps the other rows. */
-function writeResults(report) {
+const writeResults = (report) => {
   let existing = null;
   try {
     existing = JSON.parse(fs.readFileSync(OUT, 'utf8'));
@@ -159,9 +159,9 @@ function writeResults(report) {
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
   fs.writeFileSync(OUT, `${JSON.stringify(report, null, 2)}\n`);
   console.log(`\nWrote ${path.relative(ROOT, OUT)}`);
-}
+};
 
-async function main() {
+const main = async () => {
   const only = list(args.only);
   const scenarioIds = list(args.scenarios);
   let adapters = ADAPTERS.filter((adapter) => !only || only.includes(adapter.id));
@@ -239,7 +239,7 @@ async function main() {
   } finally {
     cleanup();
   }
-}
+};
 
 main().catch((error) => {
   console.error(error.message ?? error);

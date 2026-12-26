@@ -13,7 +13,7 @@
  * Platform-neutral, zero dependencies.
  */
 
-const { KerberosImportError } = require('./errors.js');
+const { KerberosImportError, SYNTAX, UNSUPPORTED } = require('./errors.js');
 
 // Reserved words of the CEL grammar; using one as an identifier is an error.
 const RESERVED = new Set([
@@ -54,29 +54,24 @@ const ESCAPES = {
   '?': '?',
 };
 
-function isDigit(ch) {
-  return ch >= '0' && ch <= '9';
-}
+const HEX_ESCAPE_DIGITS = { x: 2, u: 4, U: 8 };
+const HEX_DIGITS = /^[0-9a-fA-F]+$/;
+const OCTAL_ESCAPE = /^[0-7]{3}$/;
 
-function isHexDigit(ch) {
-  return isDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
-}
+const isDigit = (ch) => ch >= '0' && ch <= '9';
 
-function isIdentStart(ch) {
-  return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
-}
+const isHexDigit = (ch) => isDigit(ch) || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
 
-function isIdentPart(ch) {
-  return isIdentStart(ch) || isDigit(ch);
-}
+const isIdentStart = (ch) => (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch === '_';
 
-/** @returns {Array<{ type: string, value: unknown, pos: number, kind?: string }>} */
-function tokenize(source) {
+const isIdentPart = (ch) => isIdentStart(ch) || isDigit(ch);
+
+const tokenize = (source) => {
   const tokens = [];
   let i = 0;
 
-  const fail = (message, at = i) => {
-    throw new KerberosImportError(`CEL parse error at offset ${at}: ${message} — in \`${source}\``);
+  const fail = (message, at = i, code = SYNTAX) => {
+    throw new KerberosImportError(`CEL parse error at offset ${at}: ${message} — in \`${source}\``, { code });
   };
 
   while (i < source.length) {
@@ -101,7 +96,7 @@ function tokenize(source) {
       const start = i;
       let j = i;
       while (source[j] === 'r' || source[j] === 'R' || source[j] === 'b' || source[j] === 'B') {
-        if (source[j] === 'b' || source[j] === 'B') fail('bytes literals are not supported', j);
+        if (source[j] === 'b' || source[j] === 'B') fail('bytes literals are not supported', j, UNSUPPORTED);
         raw = true;
         j++;
       }
@@ -144,16 +139,16 @@ function tokenize(source) {
     fail(`unexpected character \`${ch}\``);
   }
   return tokens;
-}
+};
 
 /** Is the r/R/b/B prefix run at `i` immediately followed by a quote? */
-function isStringStart(source, i) {
+const isStringStart = (source, i) => {
   let j = i;
   while (source[j] === 'r' || source[j] === 'R' || source[j] === 'b' || source[j] === 'B') j++;
   return j > i && (source[j] === '"' || source[j] === "'");
-}
+};
 
-function readString(source, start, raw, fail) {
+const readString = (source, start, raw, fail) => {
   const quote = source[start];
   const triple = source.slice(start, start + 3) === quote.repeat(3);
   const delim = triple ? quote.repeat(3) : quote;
@@ -166,9 +161,9 @@ function readString(source, start, raw, fail) {
     if (ch === '\\' && !raw) {
       const esc = source[i + 1];
       if (esc === 'x' || esc === 'u' || esc === 'U') {
-        const len = esc === 'x' ? 2 : esc === 'u' ? 4 : 8;
+        const len = HEX_ESCAPE_DIGITS[esc];
         const hex = source.slice(i + 2, i + 2 + len);
-        if (hex.length !== len || ![...hex].every(isHexDigit)) fail(`invalid \\${esc} escape`, i);
+        if (hex.length !== len || !HEX_DIGITS.test(hex)) fail(`invalid \\${esc} escape`, i);
         const code = parseInt(hex, 16);
         if (code > 0x10ffff) fail(`invalid \\${esc} escape (out of range)`, i);
         value += String.fromCodePoint(code);
@@ -177,7 +172,7 @@ function readString(source, start, raw, fail) {
       }
       if (esc >= '0' && esc <= '7') {
         const oct = source.slice(i + 1, i + 4);
-        if (oct.length !== 3 || ![...oct].every((c) => c >= '0' && c <= '7')) fail('invalid octal escape', i);
+        if (!OCTAL_ESCAPE.test(oct)) fail('invalid octal escape', i);
         value += String.fromCodePoint(parseInt(oct, 8));
         i += 4;
         continue;
@@ -191,9 +186,9 @@ function readString(source, start, raw, fail) {
     i++;
   }
   return fail('unterminated string literal', start);
-}
+};
 
-function readNumber(source, start, fail) {
+const readNumber = (source, start, fail) => {
   let i = start;
   if (source[i] === '0' && (source[i + 1] === 'x' || source[i + 1] === 'X')) {
     i += 2;
@@ -232,7 +227,25 @@ function readNumber(source, start, fail) {
   }
   const text = source.slice(start, i);
   return { type: 'num', kind: isDouble ? 'double' : 'int', value: Number(text), pos: start, end: i };
-}
+};
+
+/** Adds the child nodes of a node to `into`; lists of arguments and entries count as part of the node. */
+const collectChildren = (node, into) => {
+  for (const key of Object.keys(node)) {
+    const value = node[key];
+    if (typeof value !== 'object' || value === null) continue;
+    if (!Array.isArray(value)) into.push(value);
+    else for (const item of value) into.push(item);
+  }
+};
+
+// Far deeper than any condition, and far from the end of the stack.
+const MAX_NESTING = 100;
+// How much of an expression an error message quotes.
+const MAX_QUOTED = 200;
+// A chain like `a || b || c` nests to the left without recursion in the parser,
+// but the translator walks it recursively.
+const MAX_AST_DEPTH = 1000;
 
 /** Recursive-descent parser producing the CEL AST consumed by translate.js. */
 class CelParser {
@@ -240,11 +253,24 @@ class CelParser {
     this.source = source;
     this.tokens = tokenize(source);
     this.index = 0;
+    this.nesting = 0;
   }
 
-  fail(message, token = this.peek()) {
+  /** Runs a rule that calls itself, within the nesting limit. */
+  nest(rule) {
+    this.nesting++;
+    if (this.nesting > MAX_NESTING) {
+      this.fail(`nesting deeper than ${MAX_NESTING} levels`, this.peek(), UNSUPPORTED);
+    }
+    const node = rule.call(this);
+    this.nesting--;
+    return node;
+  }
+
+  fail(message, token = this.peek(), code = SYNTAX) {
     const at = token ? ` at offset ${token.pos}` : ' at end of input';
-    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${this.source}\``);
+    const source = this.source.length > MAX_QUOTED ? `${this.source.slice(0, MAX_QUOTED)}…` : this.source;
+    throw new KerberosImportError(`CEL parse error${at}: ${message} — in \`${source}\``, { code });
   }
 
   peek() {
@@ -273,10 +299,26 @@ class CelParser {
     const expr = this.parseExpr();
     const leftover = this.peek();
     if (leftover) this.fail('unexpected trailing content', leftover);
+    this.assertDepth(expr);
     return expr;
   }
 
+  /** Walks the tree with a list of its own, so the check cannot overflow either. */
+  assertDepth(root) {
+    let level = [root];
+    for (let depth = 1; level.length > 0; depth++) {
+      if (depth > MAX_AST_DEPTH) this.fail(`more than ${MAX_AST_DEPTH} chained operators`, null, UNSUPPORTED);
+      const next = [];
+      for (const node of level) collectChildren(node, next);
+      level = next;
+    }
+  }
+
   parseExpr() {
+    return this.nest(this.parseTernary);
+  }
+
+  parseTernary() {
     const test = this.parseOr();
     if (!this.atPunct('?')) return test;
     this.next();
@@ -354,7 +396,7 @@ class CelParser {
   parseUnary() {
     if (this.atPunct('!') || this.atPunct('-')) {
       const op = this.next().value;
-      return { type: 'unary', op, operand: this.parseUnary() };
+      return { type: 'unary', op, operand: this.nest(this.parseUnary) };
     }
     return this.parseMember();
   }
@@ -381,7 +423,7 @@ class CelParser {
         continue;
       }
       if (this.atPunct('{')) {
-        this.fail('message construction (`Type{...}`) is not supported');
+        this.fail('message construction (`Type{...}`) is not supported', this.peek(), UNSUPPORTED);
       }
       return node;
     }
@@ -405,6 +447,25 @@ class CelParser {
     }
   }
 
+  /** The items of a list or a map literal; a trailing comma is allowed. */
+  parseItems(open, close, parseItem) {
+    this.expect(open);
+    const items = [];
+    while (!this.atPunct(close)) {
+      items.push(parseItem.call(this));
+      if (!this.atPunct(',')) break;
+      this.next();
+    }
+    this.expect(close);
+    return items;
+  }
+
+  parseEntry() {
+    const key = this.parseExpr();
+    this.expect(':');
+    return { key, value: this.parseExpr() };
+  }
+
   parsePrimary() {
     const token = this.peek();
     if (!token) this.fail('unexpected end of expression');
@@ -416,49 +477,10 @@ class CelParser {
         this.expect(')');
         return inner;
       }
-      if (token.value === '[') {
-        this.next();
-        const elements = [];
-        if (this.atPunct(']')) {
-          this.next();
-          return { type: 'list', elements };
-        }
-        for (;;) {
-          elements.push(this.parseExpr());
-          if (this.atPunct(',')) {
-            this.next();
-            if (this.atPunct(']')) break; // trailing comma
-            continue;
-          }
-          break;
-        }
-        this.expect(']');
-        return { type: 'list', elements };
-      }
-      if (token.value === '{') {
-        this.next();
-        const entries = [];
-        if (this.atPunct('}')) {
-          this.next();
-          return { type: 'map', entries };
-        }
-        for (;;) {
-          const key = this.parseExpr();
-          this.expect(':');
-          const value = this.parseExpr();
-          entries.push({ key, value });
-          if (this.atPunct(',')) {
-            this.next();
-            if (this.atPunct('}')) break; // trailing comma
-            continue;
-          }
-          break;
-        }
-        this.expect('}');
-        return { type: 'map', entries };
-      }
+      if (token.value === '[') return { type: 'list', elements: this.parseItems('[', ']', this.parseExpr) };
+      if (token.value === '{') return { type: 'map', entries: this.parseItems('{', '}', this.parseEntry) };
       if (token.value === '.') {
-        this.fail('leading-dot absolute names (`.name`) are not supported');
+        this.fail('leading-dot absolute names (`.name`) are not supported', this.peek(), UNSUPPORTED);
       }
       this.fail(`unexpected \`${token.value}\``);
     }
@@ -466,7 +488,7 @@ class CelParser {
     if (token.type === 'ident') {
       this.next();
       if (this.atPunct('(')) return { type: 'call', target: null, name: token.value, args: this.parseArgs() };
-      if (this.atPunct('{')) this.fail('message construction (`Type{...}`) is not supported');
+      if (this.atPunct('{')) this.fail('message construction (`Type{...}`) is not supported', this.peek(), UNSUPPORTED);
       return { type: 'ident', name: token.value };
     }
 
@@ -479,17 +501,12 @@ class CelParser {
   }
 }
 
-/**
- * Parses a CEL expression into an AST.
- *
- * @param {string} source
- * @returns {Record<string, unknown>}
- */
-function parseCel(source) {
+/** Parses a CEL expression into an AST. */
+const parseCel = (source) => {
   if (typeof source !== 'string' || source.trim() === '') {
     throw new KerberosImportError('CEL expression must be a non-empty string');
   }
   return new CelParser(source).parse();
-}
+};
 
 module.exports = { parseCel };
