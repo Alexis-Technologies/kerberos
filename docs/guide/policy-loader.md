@@ -95,6 +95,8 @@ flowchart TD
 
 The same artifact is one command away: `npx kerberos bundle ./policies --out dist/policies.bundle.json` (add `--reproducible` for byte-stable output). `loadPolicyBundle` recomputes the hash on load (`verify: false` opts out) and accepts either a file path or an already-parsed object — so the same verification works for a bundle fetched from S3 or a database. `createPolicyBundle(content, { createdAt: null })` produces byte-reproducible output for content-addressed storage. `writePolicyBundle` replaces the file at once, so a service that reads it meanwhile sees the old bundle or the new one, never a part.
 
+A bundle is written next to the target and renamed over it, so a reader meets the old one or the new one, never a part. Windows does not replace a file that somebody has open: there the rename is tried again for about 0.6 s, then `writePolicyBundle` throws `KerberosLoaderError` and the old bundle stays.
+
 A bundle with schemas has format 2, which releases before 5.0 refuse; without schemas it stays format 1 with the version it always had.
 
 Bundles hold **serialized** documents only (`{ $expr }` descriptors) — trying to bundle deserialized policies (live functions) throws instead of silently producing a hollow artifact.

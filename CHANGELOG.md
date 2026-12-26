@@ -178,7 +178,9 @@ compared with a live 0.55.0 PDP.
 - **Bundles dropped the attribute schemas** that `loadPolicyDirectory` collected.
   `createPolicyBundle` keeps and hashes them, `loadPolicyBundle` returns them.
 - **A bundle was written in place**, so a crash or a concurrent reader could meet
-  a part of it. It is written next to the target and renamed.
+  a part of it. It is written next to the target and renamed. Windows does not
+  replace a file that somebody has open, so there the rename is tried again for
+  about 0.6 s.
 - **A directory without read permission was taken for a missing one**, so its
   schemas were skipped.
 - **The CLI cut its output at the size of a pipe buffer**: `kerberos test --json`

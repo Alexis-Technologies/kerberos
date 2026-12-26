@@ -35,6 +35,7 @@ const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
 const { createHash, randomUUID } = require('node:crypto');
+const { setTimeout: sleep } = require('node:timers/promises');
 
 const { KerberosConfigError } = require('../errors.js');
 const { KerberosLoaderError } = require('./errors.js');
@@ -59,6 +60,12 @@ const BUNDLE_OPTIONS = ['codec', 'verify', 'expectedVersion'];
 const POLICY_ROOTS = ['resourcePolicy', 'principalPolicy', 'rolePolicy'];
 const POLICY_FILE_RE = /\.(json|ya?ml)$/i;
 const DEFAULT_READ_CONCURRENCY = 64;
+
+// Windows does not replace a file that somebody has open, be it a service that
+// reads the bundle or a virus scanner. That takes milliseconds, so the rename is
+// tried again. On other systems these codes are final.
+const BUSY_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const RENAME_DELAYS_MS = [10, 20, 40, 80, 160, 320];
 
 // Shared core — everything that DECIDES. Pure with respect to the filesystem:
 // both drivers feed it file lists and text and get identical results.
@@ -440,6 +447,25 @@ const describeTarget = (filePath) => {
   return { isReplaceable: true, path: target, temporary, mode: stat === null ? 0o666 : stat.mode };
 };
 
+const isBusyOnWindows = (error) => process.platform === 'win32' && BUSY_CODES.has(error.code);
+
+const sleepSync = (delayMs) => {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+};
+
+const replaceFile = (temporary, target) => {
+  for (const delayMs of RENAME_DELAYS_MS) {
+    try {
+      fs.renameSync(temporary, target);
+      return;
+    } catch (error) {
+      if (!isBusyOnWindows(error)) throw error;
+    }
+    sleepSync(delayMs);
+  }
+  fs.renameSync(temporary, target);
+};
+
 /**
  * Writes a bundle (or raw `{ policies, derivedRoles, schemas }`, which is
  * stamped first) to `filePath` as pretty JSON, atomically. Returns the bundle
@@ -462,7 +488,7 @@ const writePolicyBundle = (filePath, input, options = {}) => {
       } finally {
         fs.closeSync(file);
       }
-      fs.renameSync(target.temporary, target.path);
+      replaceFile(target.temporary, target.path);
     } catch (error) {
       fs.rmSync(target.temporary, { force: true });
       throw error;
@@ -586,6 +612,19 @@ const loadPolicyDirectoryAsync = async (dir, options = {}) => {
   });
 };
 
+const replaceFileAsync = async (temporary, target) => {
+  for (const delayMs of RENAME_DELAYS_MS) {
+    try {
+      await fsp.rename(temporary, target);
+      return;
+    } catch (error) {
+      if (!isBusyOnWindows(error)) throw error;
+    }
+    await sleep(delayMs);
+  }
+  await fsp.rename(temporary, target);
+};
+
 const writePolicyBundleAsync = async (filePath, input, options = {}) => {
   const bundle = ensureBundle(input, options);
   const text = serializeBundle(bundle);
@@ -603,7 +642,7 @@ const writePolicyBundleAsync = async (filePath, input, options = {}) => {
       } finally {
         await file.close();
       }
-      await fsp.rename(target.temporary, target.path);
+      await replaceFileAsync(target.temporary, target.path);
     } catch (error) {
       await fsp.rm(target.temporary, { force: true });
       throw error;

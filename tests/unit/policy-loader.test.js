@@ -1,8 +1,10 @@
 const { describe, it } = require('node:test');
 const { strict: assert } = require('node:assert');
+const { once } = require('node:events');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { Worker } = require('node:worker_threads');
 
 const jsep = require('jsep');
 jsep.plugins.register(require('@jsep-plugin/object'), require('@jsep-plugin/ternary'), require('@jsep-plugin/new'));
@@ -392,21 +394,119 @@ describe('promises API (async driver)', () => {
 });
 
 describe('writing a bundle', () => {
-  const drivers = { sync: async (...args) => writePolicyBundle(...args), async: promises.writePolicyBundle };
+  const isWindows = process.platform === 'win32';
+  const drivers = {
+    sync: { write: async (...args) => writePolicyBundle(...args), owner: fs, method: 'renameSync' },
+    async: { write: promises.writePolicyBundle, owner: fs.promises, method: 'rename' },
+  };
   const input = { policies: [] };
 
-  for (const [name, write] of Object.entries(drivers)) {
-    it(`should replace the file at once and leave nothing behind (${name})`, async () => {
-      const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-bundle-'));
-      const file = path.join(dir, 'bundle.json');
-      fs.writeFileSync(file, 'old');
+  const oldBundle = () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kerberos-bundle-'));
+    const file = path.join(dir, 'bundle.json');
+    fs.writeFileSync(file, 'old');
+    return { dir, file };
+  };
+
+  // Runs `action` as if on `platform`, where the first `failures` renames fail.
+  const withBusyFile = async ({ owner, method }, { platform, code, failures }, action) => {
+    const rename = owner[method];
+    const original = Object.getOwnPropertyDescriptor(process, 'platform');
+    let calls = 0;
+    owner[method] = (...args) => {
+      calls++;
+      if (calls > failures) return rename.apply(owner, args);
+      throw Object.assign(new Error(`${code}: rename`), { code });
+    };
+    Object.defineProperty(process, 'platform', { ...original, value: platform });
+    try {
+      await action();
+    } finally {
+      Object.defineProperty(process, 'platform', original);
+      owner[method] = rename;
+    }
+    return calls;
+  };
+
+  // Another thread, because the synchronous writer blocks this one.
+  const holdOpen = (file, holdMs) => {
+    const source = `
+      const fs = require('node:fs');
+      const { parentPort, workerData } = require('node:worker_threads');
+      const reader = fs.openSync(workerData.file, 'r');
+      parentPort.postMessage('open');
+      setTimeout(() => fs.closeSync(reader), workerData.holdMs);
+    `;
+    const worker = new Worker(source, { eval: true, workerData: { file, holdMs } });
+    return { opened: once(worker, 'message'), closed: once(worker, 'exit') };
+  };
+
+  for (const [name, driver] of Object.entries(drivers)) {
+    const { write } = driver;
+
+    it(`should replace the file and leave nothing behind (${name})`, async () => {
+      const { dir, file } = oldBundle();
+      await write(file, input);
+      assert.equal(loadPolicyBundle(file).policies.length, 0);
+      assert.deepEqual(fs.readdirSync(dir), ['bundle.json']);
+    });
+
+    // Windows refuses to replace an open file, so there the writer waits.
+    it(`should leave the old file whole for whoever has it open (${name})`, { skip: isWindows }, async () => {
+      const { file } = oldBundle();
       const reader = fs.openSync(file, 'r');
       await write(file, input);
-      // The old file is still whole for whoever has it open.
       assert.equal(fs.readFileSync(reader, 'utf8'), 'old');
       fs.closeSync(reader);
       assert.equal(loadPolicyBundle(file).policies.length, 0);
+    });
+
+    it(`should write while another thread reads the file (${name})`, async () => {
+      const { dir, file } = oldBundle();
+      const { opened, closed } = holdOpen(file, 50);
+      await opened;
+      await write(file, input);
+      await closed;
+      assert.equal(loadPolicyBundle(file).policies.length, 0);
       assert.deepEqual(fs.readdirSync(dir), ['bundle.json']);
+    });
+
+    it(`should try again while Windows keeps the file busy (${name})`, async () => {
+      for (const code of ['EPERM', 'EACCES', 'EBUSY']) {
+        const { dir, file } = oldBundle();
+        const busy = { platform: 'win32', code, failures: 2 };
+        assert.equal(await withBusyFile(driver, busy, () => write(file, input)), 3);
+        assert.equal(loadPolicyBundle(file).policies.length, 0);
+        assert.deepEqual(fs.readdirSync(dir), ['bundle.json']);
+      }
+    });
+
+    it(`should keep the old file when it stays busy (${name})`, async () => {
+      const { dir, file } = oldBundle();
+      const busy = { platform: 'win32', code: 'EPERM', failures: Infinity };
+      const calls = await withBusyFile(driver, busy, () =>
+        assert.rejects(write(file, input), (error) => {
+          assert.equal(error.code, 'ALX_ERR_LOADER_WRITE');
+          assert.equal(error.cause.code, 'EPERM');
+          return true;
+        }),
+      );
+      assert.equal(calls, 7);
+      assert.equal(fs.readFileSync(file, 'utf8'), 'old');
+      assert.deepEqual(fs.readdirSync(dir), ['bundle.json']);
+    });
+
+    it(`should not try again for another reason or on another system (${name})`, async () => {
+      for (const busy of [
+        { platform: 'win32', code: 'ENOSPC', failures: Infinity },
+        { platform: 'linux', code: 'EPERM', failures: Infinity },
+      ]) {
+        const { file } = oldBundle();
+        const calls = await withBusyFile(driver, busy, () =>
+          assert.rejects(write(file, input), { code: 'ALX_ERR_LOADER_WRITE' }),
+        );
+        assert.equal(calls, 1);
+      }
     });
 
     it(`should report a file that cannot be written (${name})`, async () => {
