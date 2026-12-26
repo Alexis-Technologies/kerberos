@@ -131,9 +131,12 @@ describe('Runtime modules', () => {
     // every later name from the ESM named surface. Guard every direction.
     const { execFileSync } = require('node:child_process');
     const path = require('node:path');
+    const { pathToFileURL } = require('node:url');
 
-    const indexPath = path.join(__dirname, '..', '..', 'index.js');
-    const codecPath = path.join(__dirname, '..', '..', 'codec.js');
+    // ESM on Windows takes no absolute paths, only URLs.
+    const urlOf = (file) => pathToFileURL(path.join(__dirname, '..', '..', file)).href;
+    const indexUrl = urlOf('index.js');
+    const codecUrl = urlOf('codec.js');
     const runEsm = (source) =>
       execFileSync(process.execPath, ['--input-type=module', '-e', source], {
         encoding: 'utf8',
@@ -143,8 +146,8 @@ describe('Runtime modules', () => {
     it('should resolve every CJS export name as an ESM named import, with no internal seam leaked', () => {
       const cjsNames = [...Object.keys(require('../../index.js')), ...Object.keys(require('../../codec.js'))];
       const source = `
-        import * as main from ${JSON.stringify(indexPath)};
-        import * as codec from ${JSON.stringify(codecPath)};
+        import * as main from ${JSON.stringify(indexUrl)};
+        import * as codec from ${JSON.stringify(codecUrl)};
         const ns = { ...main, ...codec };
         const cjs = ${JSON.stringify(cjsNames)};
         const missing = cjs.filter((name) => !(name in ns));
@@ -158,7 +161,7 @@ describe('Runtime modules', () => {
 
     it('should resolve the dynamic-policy codec functions as ESM named imports', () => {
       const source = `
-        import { createSafeExprCodec, serializePolicy, deserializePolicy } from ${JSON.stringify(codecPath)};
+        import { createSafeExprCodec, serializePolicy, deserializePolicy } from ${JSON.stringify(codecUrl)};
         for (const [name, value] of Object.entries({ createSafeExprCodec, serializePolicy, deserializePolicy })) {
           if (typeof value !== 'function') throw new Error(name + ' is not importable as a named export');
         }

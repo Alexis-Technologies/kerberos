@@ -2267,6 +2267,14 @@ describe('RelationResolver — sharing unfinished subproblems', () => {
     }
   };
 
+  const createGate = () => {
+    let open = null;
+    const opened = new Promise((resolve) => {
+      open = resolve;
+    });
+    return { opened, open };
+  };
+
   const groupSchema = (caveats = undefined) => ({
     relationSchema: {
       ...(caveats ? { caveats } : {}),
@@ -2399,30 +2407,44 @@ describe('RelationResolver — sharing unfinished subproblems', () => {
 
   it('should answer from its own budget when the computation it waited on fails', async () => {
     // X reaches group:k five levels down and runs out of depth inside it; Y
-    // reaches the same subproblem at the top and has budget to spare. Y starts
-    // waiting on X's unfinished group:k (both reads are delayed so the order
-    // is fixed), and must not inherit X's depth error.
-    const delayed = { 'rel:group:k:member': 30, 'rel:document:y:viewer': 10 };
+    // reaches the same subproblem at the top and has budget to spare. Y waits on
+    // X's unfinished group:k and must not inherit X's depth error.
     const docs = { 'rel:group:k:member': ['group:k2#member'], 'rel:document:y:viewer': ['group:k#member'] };
-    const relations = new RelationResolver({
-      schema: groupSchema(),
-      tuples: [
-        'document:x#parent@folder:f1',
-        'folder:f1#parent@folder:f2',
-        'folder:f2#parent@folder:f3',
-        'folder:f3#viewer@group:k#member',
-        'group:k2#member@group:k3#member',
-        'group:k3#member@user:u',
-      ],
-      cache: createCacheReader({
-        get: (key) => new Promise((resolve) => setTimeout(() => resolve(docs[key]), delayed[key] ?? 0)),
-      }),
-      maxDepth: 7,
-    });
+    const createResolver = (get) =>
+      new RelationResolver({
+        schema: groupSchema(),
+        tuples: [
+          'document:x#parent@folder:f1',
+          'folder:f1#parent@folder:f2',
+          'folder:f2#parent@folder:f3',
+          'folder:f3#viewer@group:k#member',
+          'group:k2#member@group:k3#member',
+          'group:k3#member@user:u',
+        ],
+        cache: createCacheReader({ get }),
+        maxDepth: 7,
+      });
 
-    const alone = await outcome(relations.check({ resource: 'document:x', permission: 'view', subject: 'user:u' }));
+    const alone = await outcome(
+      createResolver((key) => docs[key]).check({ resource: 'document:x', permission: 'view', subject: 'user:u' }),
+    );
     assert.match(alone.error?.message ?? '', /maximum depth of 7/);
 
+    // The order is fixed by the reads, not by timers: Y moves once X reads
+    // group:k, and that read ends once Y has nothing left to do but wait.
+    const entered = createGate();
+    const waiting = createGate();
+    const relations = createResolver(async (key) => {
+      if (key === 'rel:group:k:member') {
+        entered.open();
+        await waiting.opened;
+      }
+      if (key === 'rel:document:y:viewer') {
+        await entered.opened;
+        setImmediate(waiting.open);
+      }
+      return docs[key];
+    });
     const memo = new Map();
     const [x, y] = await withinDeadline(
       Promise.all([
