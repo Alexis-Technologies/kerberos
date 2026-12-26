@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="760" height="923" viewBox="0 0 760 923" role="img" aria-label="Kerberos.js 4.3.0 hot paths. ops/s, linear scale — higher is better.">
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="883" viewBox="0 0 760 883" role="img" aria-label="Kerberos.js 5.0.0 hot paths. ops/s, linear scale — higher is better.">
 <style>
   text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
   .title { font-size: 15px; font-weight: 700; fill: #1b1c1e; }
@@ -26,141 +26,132 @@
     .bar.hl { fill: #e3a500; }
   }
 </style>
-<text class="title" x="20" y="35">Kerberos.js 4.3.0 hot paths</text>
+<text class="title" x="20" y="35">Kerberos.js 5.0.0 hot paths</text>
 <text class="subtitle" x="20" y="56">ops/s, linear scale — higher is better.</text>
-<line class="grid" x1="357" y1="71" x2="357" y2="863"/>
-<text class="tick" x="357" y="879" text-anchor="middle">0</text>
-<line class="grid" x1="436.75" y1="71" x2="436.75" y2="863"/>
-<text class="tick" x="436.75" y="879" text-anchor="middle">200k</text>
-<line class="grid" x1="516.5" y1="71" x2="516.5" y2="863"/>
-<text class="tick" x="516.5" y="879" text-anchor="middle">400k</text>
-<line class="grid" x1="596.25" y1="71" x2="596.25" y2="863"/>
-<text class="tick" x="596.25" y="879" text-anchor="middle">600k</text>
-<line class="grid" x1="676" y1="71" x2="676" y2="863"/>
-<text class="tick" x="676" y="879" text-anchor="middle">800k</text>
-<line class="axis" x1="357" y1="71" x2="357" y2="863"/>
+<line class="grid" x1="357" y1="71" x2="357" y2="823"/>
+<text class="tick" x="357" y="839" text-anchor="middle">0</text>
+<line class="grid" x1="463.3333333333333" y1="71" x2="463.3333333333333" y2="823"/>
+<text class="tick" x="463.3333333333333" y="839" text-anchor="middle">500k</text>
+<line class="grid" x1="569.6666666666666" y1="71" x2="569.6666666666666" y2="823"/>
+<text class="tick" x="569.6666666666666" y="839" text-anchor="middle">1M</text>
+<line class="grid" x1="676" y1="71" x2="676" y2="823"/>
+<text class="tick" x="676" y="839" text-anchor="middle">1.5M</text>
+<line class="axis" x1="357" y1="71" x2="357" y2="823"/>
 <text class="group" x="20" y="89">ISALLOWED</text>
 <g><title>simple role match
-795,642 ops/s
-1.26 µs per call</title>
+1,203,347 ops/s
+831 ns per call</title>
 <text class="label hl" x="20" y="123">simple role match</text>
-<path class="bar hl" d="M357,112H670.2622475000001A4,4 0 0 1 674.2622475000001,116V122A4,4 0 0 1 670.2622475000001,126H357Z"/>
-<text class="value" x="680.2622475000001" y="124">796k</text>
+<path class="bar hl" d="M357,112H608.9117953333333A4,4 0 0 1 612.9117953333333,116V122A4,4 0 0 1 608.9117953333333,126H357Z"/>
+<text class="value" x="618.9117953333333" y="124">1.2M</text>
 </g>
 <g><title>derived roles + variables + condition
-617,125 ops/s
-1.62 µs per call</title>
+878,850 ops/s
+1.14 µs per call</title>
 <text class="label hl" x="20" y="163">derived roles + variables + condition</text>
-<path class="bar hl" d="M357,152H599.07859375A4,4 0 0 1 603.07859375,156V162A4,4 0 0 1 599.07859375,166H357Z"/>
-<text class="value" x="609.07859375" y="164">617k</text>
+<path class="bar hl" d="M357,152H539.9021A4,4 0 0 1 543.9021,156V162A4,4 0 0 1 539.9021,166H357Z"/>
+<text class="value" x="549.9021" y="164">879k</text>
 </g>
 <g><title>role policy + 2-level parentRoles chain
-402,277 ops/s
-2.49 µs per call</title>
+554,313 ops/s
+1.8 µs per call</title>
 <text class="label hl" x="20" y="203">role policy + 2-level parentRoles chain</text>
-<path class="bar hl" d="M357,192H513.40795375A4,4 0 0 1 517.40795375,196V202A4,4 0 0 1 513.40795375,206H357Z"/>
-<text class="value" x="523.40795375" y="204">402k</text>
+<path class="bar hl" d="M357,192H470.883898A4,4 0 0 1 474.883898,196V202A4,4 0 0 1 470.883898,206H357Z"/>
+<text class="value" x="480.883898" y="204">554k</text>
 </g>
 <g><title>3-segment scoped request (chain walk)
-594,044 ops/s
-1.68 µs per call</title>
+861,026 ops/s
+1.16 µs per call</title>
 <text class="label hl" x="20" y="243">3-segment scoped request (chain walk)</text>
-<path class="bar hl" d="M357,232H589.875045A4,4 0 0 1 593.875045,236V242A4,4 0 0 1 589.875045,246H357Z"/>
-<text class="value" x="599.875045" y="244">594k</text>
-</g>
-<g><title>simple role match + Zod validation
-449,834 ops/s
-2.22 µs per call</title>
-<text class="label hl" x="20" y="283">simple role match + Zod validation</text>
-<path class="bar hl" d="M357,272H532.3713075000001A4,4 0 0 1 536.3713075000001,276V282A4,4 0 0 1 532.3713075000001,286H357Z"/>
-<text class="value" x="542.3713075000001" y="284">450k</text>
+<path class="bar hl" d="M357,232H536.1115293333334A4,4 0 0 1 540.1115293333334,236V242A4,4 0 0 1 536.1115293333334,246H357Z"/>
+<text class="value" x="546.1115293333334" y="244">861k</text>
 </g>
 <g><title>simple role match + 1 sync decision listener
-700,693 ops/s
-1.43 µs per call</title>
-<text class="label hl" x="20" y="323">simple role match + 1 sync decision listener</text>
-<path class="bar hl" d="M357,312H632.40133375A4,4 0 0 1 636.40133375,316V322A4,4 0 0 1 632.40133375,326H357Z"/>
-<text class="value" x="642.40133375" y="324">701k</text>
+1,016,044 ops/s
+984 ns per call</title>
+<text class="label hl" x="20" y="283">simple role match + 1 sync decision listener</text>
+<path class="bar hl" d="M357,272H569.0786906666667A4,4 0 0 1 573.0786906666667,276V282A4,4 0 0 1 569.0786906666667,286H357Z"/>
+<text class="value" x="579.0786906666667" y="284">1.02M</text>
 </g>
 <g><title>simple role match + request-level hooks
-392,898 ops/s
-2.55 µs per call</title>
-<text class="label hl" x="20" y="363">simple role match + request-level hooks</text>
-<path class="bar hl" d="M357,352H509.6680775A4,4 0 0 1 513.6680775,356V362A4,4 0 0 1 509.6680775,366H357Z"/>
-<text class="value" x="519.6680775" y="364">393k</text>
+524,965 ops/s
+1.9 µs per call</title>
+<text class="label hl" x="20" y="323">simple role match + request-level hooks</text>
+<path class="bar hl" d="M357,312H464.6425566666667A4,4 0 0 1 468.6425566666667,316V322A4,4 0 0 1 464.6425566666667,326H357Z"/>
+<text class="value" x="474.6425566666667" y="324">525k</text>
 </g>
 <g><title>simple role match + per-resource hooks
-337,164 ops/s
-2.97 µs per call</title>
-<text class="label hl" x="20" y="403">simple role match + per-resource hooks</text>
-<path class="bar hl" d="M357,392H487.44414500000005A4,4 0 0 1 491.44414500000005,396V402A4,4 0 0 1 487.44414500000005,406H357Z"/>
-<text class="value" x="497.44414500000005" y="404">337k</text>
+412,837 ops/s
+2.42 µs per call</title>
+<text class="label hl" x="20" y="363">simple role match + per-resource hooks</text>
+<path class="bar hl" d="M357,352H440.7966686666667A4,4 0 0 1 444.7966686666667,356V362A4,4 0 0 1 440.7966686666667,366H357Z"/>
+<text class="value" x="450.7966686666667" y="364">413k</text>
 </g>
 <g><title>cache-backed dynamic policy ($expr)
-271,196 ops/s
-3.69 µs per call</title>
-<text class="label hl" x="20" y="443">cache-backed dynamic policy ($expr)</text>
-<path class="bar hl" d="M357,432H461.139405A4,4 0 0 1 465.139405,436V442A4,4 0 0 1 461.139405,446H357Z"/>
-<text class="value" x="471.139405" y="444">271k</text>
+352,173 ops/s
+2.84 µs per call</title>
+<text class="label hl" x="20" y="403">cache-backed dynamic policy ($expr)</text>
+<path class="bar hl" d="M357,392H427.89545799999996A4,4 0 0 1 431.89545799999996,396V402A4,4 0 0 1 427.89545799999996,406H357Z"/>
+<text class="value" x="437.89545799999996" y="404">352k</text>
 </g>
 <g><title>relation-backed derived role (deep walk)
-70,814 ops/s
-14.1 µs per call</title>
-<text class="label hl" x="20" y="483">relation-backed derived role (deep walk)</text>
-<path class="bar hl" d="M357,472H381.2370825A4,4 0 0 1 385.2370825,476V482A4,4 0 0 1 381.2370825,486H357Z"/>
-<text class="value" x="391.2370825" y="484">70.8k</text>
+92,751 ops/s
+10.8 µs per call</title>
+<text class="label hl" x="20" y="443">relation-backed derived role (deep walk)</text>
+<path class="bar hl" d="M357,432H372.725046A4,4 0 0 1 376.725046,436V442A4,4 0 0 1 372.725046,446H357Z"/>
+<text class="value" x="382.725046" y="444">92.8k</text>
 </g>
-<text class="group" x="20" y="517">CHECKRESOURCES</text>
+<text class="group" x="20" y="477">CHECKRESOURCES</text>
 <g><title>10 resources × 3 actions
-59,422 ops/s
-16.8 µs per call</title>
-<text class="label hl" x="20" y="551">10 resources × 3 actions</text>
-<path class="bar hl" d="M357,540H376.6945225A4,4 0 0 1 380.6945225,544V550A4,4 0 0 1 376.6945225,554H357Z"/>
-<text class="value" x="386.6945225" y="552">59.4k</text>
+74,413 ops/s
+13.4 µs per call</title>
+<text class="label hl" x="20" y="511">10 resources × 3 actions</text>
+<path class="bar hl" d="M357,500H368.8251646666667A4,4 0 0 1 372.8251646666667,504V510A4,4 0 0 1 368.8251646666667,514H357Z"/>
+<text class="value" x="378.8251646666667" y="512">74.4k</text>
 </g>
 <g><title>10 resources, includeMeta
-48,722 ops/s
-20.5 µs per call</title>
-<text class="label hl" x="20" y="591">10 resources, includeMeta</text>
-<path class="bar hl" d="M357,580H372.4278975A4,4 0 0 1 376.4278975,584V590A4,4 0 0 1 372.4278975,594H357Z"/>
-<text class="value" x="382.4278975" y="592">48.7k</text>
+61,641 ops/s
+16.2 µs per call</title>
+<text class="label hl" x="20" y="551">10 resources, includeMeta</text>
+<path class="bar hl" d="M357,540H366.108986A4,4 0 0 1 370.108986,544V550A4,4 0 0 1 366.108986,554H357Z"/>
+<text class="value" x="376.108986" y="552">61.6k</text>
 </g>
 <g><title>10 resources × 3 actions + decision listener
-53,946 ops/s
-18.5 µs per call</title>
-<text class="label hl" x="20" y="631">10 resources × 3 actions + decision listener</text>
-<path class="bar hl" d="M357,620H374.5109675A4,4 0 0 1 378.5109675,624V630A4,4 0 0 1 374.5109675,634H357Z"/>
-<text class="value" x="384.5109675" y="632">53.9k</text>
+70,184 ops/s
+14.2 µs per call</title>
+<text class="label hl" x="20" y="591">10 resources × 3 actions + decision listener</text>
+<path class="bar hl" d="M357,580H367.9257973333333A4,4 0 0 1 371.9257973333333,584V590A4,4 0 0 1 367.9257973333333,594H357Z"/>
+<text class="value" x="377.9257973333333" y="592">70.2k</text>
 </g>
 <g><title>50 resources, cache-backed
-8,283 ops/s
-121 µs per call</title>
-<text class="label hl" x="20" y="671">50 resources, cache-backed</text>
-<path class="bar hl" d="M357,660H357A3.30284625,3.30284625 0 0 1 360.30284625,663.30284625V670.69715375A3.30284625,3.30284625 0 0 1 357,674H357Z"/>
-<text class="value" x="366.30284625" y="672">8,283</text>
+10,661 ops/s
+93.8 µs per call</title>
+<text class="label hl" x="20" y="631">50 resources, cache-backed</text>
+<path class="bar hl" d="M357,620H357A2.2672393333333334,2.2672393333333334 0 0 1 359.26723933333335,622.2672393333334V631.7327606666666A2.2672393333333334,2.2672393333333334 0 0 1 357,634H357Z"/>
+<text class="value" x="365.26723933333335" y="632">10.7k</text>
 </g>
-<text class="group" x="20" y="705">PLANRESOURCES</text>
+<text class="group" x="20" y="665">PLANRESOURCES</text>
 <g><title>$expr policy (variables + deny rule)
-63,027 ops/s
-15.9 µs per call</title>
-<text class="label hl" x="20" y="739">$expr policy (variables + deny rule)</text>
-<path class="bar hl" d="M357,728H378.13201625A4,4 0 0 1 382.13201625,732V738A4,4 0 0 1 378.13201625,742H357Z"/>
-<text class="value" x="388.13201625" y="740">63k</text>
+88,397 ops/s
+11.3 µs per call</title>
+<text class="label hl" x="20" y="699">$expr policy (variables + deny rule)</text>
+<path class="bar hl" d="M357,688H371.79909533333336A4,4 0 0 1 375.79909533333336,692V698A4,4 0 0 1 371.79909533333336,702H357Z"/>
+<text class="value" x="381.79909533333336" y="700">88.4k</text>
 </g>
-<text class="group" x="20" y="773">RELATIONS.CHECK</text>
+<text class="group" x="20" y="733">RELATIONS.CHECK</text>
 <g><title>direct tuple (flat)
-731,477 ops/s
-1.37 µs per call</title>
-<text class="label hl" x="20" y="807">direct tuple (flat)</text>
-<path class="bar hl" d="M357,796H644.6764537500001A4,4 0 0 1 648.6764537500001,800V806A4,4 0 0 1 644.6764537500001,810H357Z"/>
-<text class="value" x="654.6764537500001" y="808">731k</text>
+899,853 ops/s
+1.11 µs per call</title>
+<text class="label hl" x="20" y="767">direct tuple (flat)</text>
+<path class="bar hl" d="M357,756H544.368738A4,4 0 0 1 548.368738,760V766A4,4 0 0 1 544.368738,770H357Z"/>
+<text class="value" x="554.368738" y="768">900k</text>
 </g>
 <g><title>deep walk (3 arrows + nested groups)
-106,763 ops/s
-9.37 µs per call</title>
-<text class="label hl" x="20" y="847">deep walk (3 arrows + nested groups)</text>
-<path class="bar hl" d="M357,836H395.57174625A4,4 0 0 1 399.57174625,840V846A4,4 0 0 1 395.57174625,850H357Z"/>
-<text class="value" x="405.57174625" y="848">107k</text>
+147,375 ops/s
+6.79 µs per call</title>
+<text class="label hl" x="20" y="807">deep walk (3 arrows + nested groups)</text>
+<path class="bar hl" d="M357,796H384.34175A4,4 0 0 1 388.34175,800V806A4,4 0 0 1 384.34175,810H357Z"/>
+<text class="value" x="394.34175" y="808">147k</text>
 </g>
-<text class="caption" x="20" y="904">Apple M3 Max · 16 cores · Node v24.14.1</text>
+<text class="caption" x="20" y="864">Apple M3 Max · 16 cores · Node v24.14.1</text>
 </svg>

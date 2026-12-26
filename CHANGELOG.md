@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [5.0.0] - 2026-12-25
+## [5.0.0] - 2026-12-26
 
 A smaller and a stricter engine.
 
@@ -159,7 +159,9 @@ compared with a live 0.55.0 PDP.
   resource policies, so a request takes two or three waves of reads instead of
   one after another. A cache that answers synchronously is about 5% slower for
   it.
-- **`isAllowed` without a cache is about 15% faster**: it allocates fewer promises.
+- **`isAllowed` without a cache and hooks is 6–14% faster**: it allocates fewer
+  promises. A `relations.check` answered by one tuple is about 6% slower, because
+  its arguments are checked in full.
 - **The main entry is 25 KB instead of 38** (min+gzip), `/relations` 18 instead of
   20. With the planner the engine is 34 KB, with every part 39 KB.
 - **Starting takes about a fifth less time**, because the parts are not loaded

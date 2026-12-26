@@ -171,14 +171,20 @@ const main = async () => {
     const releases = model.releaseModel(engine);
     if (releases) {
       writeSvg('releases.svg', releases, model.machineCaption(release.machine));
-      const before = new Map(engine.releases[releases.previous].scenarios.map((s) => [s.name, s.opsPerSec]));
+      const measured = (version, name) => {
+        const scenario = engine.releases[version].scenarios.find((candidate) => candidate.name === name);
+        return scenario ? `~${approx(scenario.opsPerSec)}` : '—';
+      };
       const releaseTable = table(
-        ['Scenario', releases.previous, releases.current, 'Speed-up'],
-        ['---', '---:', '---:', '---:'],
-        model.allRows(releases).map((row) => {
-          const now = release.scenarios.find((scenario) => scenario.name === row.id).opsPerSec;
-          return [row.label, `~${approx(before.get(row.id))}`, `~${approx(now)}`, `×${row.value.toFixed(1)}`];
-        }),
+        ['Scenario', ...releases.versions, 'Speed-up'],
+        ['---', ...releases.versions.map(() => '---:'), '---:'],
+        model
+          .allRows(releases)
+          .map((row) => [
+            row.label,
+            ...releases.versions.map((version) => measured(version, row.id)),
+            `×${row.value.toFixed(1)}`,
+          ]),
       );
       regions.releases = {
         readme: [image('releases.svg', `${releases.title}: ${releases.subtitle}`), releaseTable].join('\n\n'),

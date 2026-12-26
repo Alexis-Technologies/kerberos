@@ -64,7 +64,7 @@ How Kerberos.js compares with the policy engines (Cerbos, SpiceDB, OPA) and the 
 3. AccessControl's deny wins within a role and the roles it inherits. When a check names several roles, a grant from one of them beats a deny from another.
 4. Kerberos.js implements Cerbos's `OVERRIDE_PARENT` scope behaviour. The parental-consent mode and the other gaps are listed in [DIVERGENCES.md](https://github.com/Alexis-Technologies/kerberos/blob/main/conformance/DIVERGENCES.md).
 
-"OPA" covers both the server and the WebAssembly SDK (`@open-policy-agent/opa-wasm`): rows marked "(server)" are not available in the SDK. Cerbos runs in the browser through `@cerbos/embedded-client`, whose WebAssembly bundles are built by Cerbos Hub. Compared versions: Kerberos.js 4.3, Cerbos 0.55, SpiceDB 1.56, OPA 1.21 with opa-wasm 1.10, CASL 7.0, casbin 5.51 (Node), AccessControl 3.1, easy-rbac 4.0 and @rbac/rbac 2.2, checked in October 2026 against each project's documentation and installed package. Throughput, cold start and bundle size of the same libraries are on the [benchmarks](/guide/benchmarks) page.
+"OPA" covers both the server and the WebAssembly SDK (`@open-policy-agent/opa-wasm`): rows marked "(server)" are not available in the SDK. Cerbos runs in the browser through `@cerbos/embedded-client`, whose WebAssembly bundles are built by Cerbos Hub. Compared versions: Kerberos.js 5.0, Cerbos 0.55, SpiceDB 1.56, OPA 1.21 with opa-wasm 1.10, CASL 7.0, casbin 5.51 (Node), AccessControl 3.1, easy-rbac 4.0 and @rbac/rbac 2.2, checked in October 2026 against each project's documentation and installed package. Throughput, cold start and bundle size of the same libraries are on the [benchmarks](/guide/benchmarks) page.
 
 Where each one fits:
 

@@ -565,7 +565,7 @@ export type KerberosErrorCode =
 
 /**
  * Thrown for a wrong option, event name, listener or helper argument, where the
- * mistake is made. Extends `TypeError`, which these cases threw before 4.4.
+ * mistake is made. Extends `TypeError`, which these cases threw before 5.0.
  */
 export class KerberosConfigError extends TypeError {
   constructor(message: string, options?: KerberosErrorOptions<KerberosConfigErrorCode>);

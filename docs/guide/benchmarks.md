@@ -18,18 +18,18 @@ Four scenarios, each implemented idiomatically in every library ([`bench/compare
 
 | Library | Role check<br><sub>ops/s</sub> | Ownership condition<br><sub>ops/s</sub> | 1,000 rules<br><sub>ops/s</sub> | Filter 100 documents<br><sub>batches/s</sub> |
 | --- | ---: | ---: | ---: | ---: |
-| **Kerberos.js**<br><sub>isAllowed · checkResources · v4.3.0</sub> | 817,000 | 810,000 | 820,000 | 12,600 |
-| CASL<br><sub>ability built once per user · v7.0.1</sub> | 40,400,000 | 14,900,000 | 39,500,000 | 103,000 |
-| CASL<br><sub>ability built per request · v7.0.1</sub> | 4,350,000 | 1,870,000 | 9,650 | 93,500 |
-| casbin<br><sub>enforce · batchEnforce · v5.51.1</sub> | 383,000 | 297,000 | 549 | 2,910 |
-| AccessControl<br><sub>tryCan(…).do(…) · v3.1.1</sub> | 1,170,000 | 955,000 | 1,160,000 | 10,100 |
-| easy-rbac<br><sub>can(roles, operation, params) · v4.0.0</sub> | 770,000 | 693,000 | 762,000 | 9,390 |
-| @rbac/rbac<br><sub>can(role, operation, params) · v2.2.2</sub> | 24,500,000 | 3,760,000 | 25,500,000 | 29,800 |
-| OPA<br><sub>Rego compiled to WebAssembly, in-process · v1.10.0</sub> | 468,000 | 428,000 | 42,000 | 14,900 |
-| OPA server<br><sub>REST Data API, sidecar on localhost · 1.21.1</sub> | 2,050 | 2,160 | 2,180 | 903 |
-| Cerbos PDP<br><sub>gRPC SDK, sidecar on localhost · 0.55.0</sub> | 1,500 | 1,400 | 1,530 | 286 |
+| **Kerberos.js**<br><sub>isAllowed · checkResources · v5.0.0</sub> | 1,260,000 | 1,260,000 | 1,230,000 | 18,000 |
+| CASL<br><sub>ability built once per user · v7.0.1</sub> | 52,900,000 | 22,300,000 | 29,700,000 | 135,000 |
+| CASL<br><sub>ability built per request · v7.0.1</sub> | 5,630,000 | 2,510,000 | 13,100 | 129,000 |
+| casbin<br><sub>enforce · batchEnforce · v5.51.1</sub> | 507,000 | 422,000 | 725 | 4,000 |
+| AccessControl<br><sub>tryCan(…).do(…) · v3.1.1</sub> | 1,590,000 | 1,300,000 | 1,560,000 | 13,800 |
+| easy-rbac<br><sub>can(roles, operation, params) · v4.0.0</sub> | 1,020,000 | 970,000 | 1,030,000 | 12,700 |
+| @rbac/rbac<br><sub>can(role, operation, params) · v2.2.2</sub> | 33,400,000 | 4,960,000 | 34,200,000 | 39,000 |
+| OPA<br><sub>Rego compiled to WebAssembly, in-process · v1.10.0</sub> | 610,000 | 587,000 | 57,500 | 20,400 |
+| OPA server<br><sub>REST Data API, sidecar on localhost · 1.21.1</sub> | 2,440 | 2,400 | 2,400 | 970 |
+| Cerbos PDP<br><sub>gRPC SDK, sidecar on localhost · 0.55.0</sub> | 1,620 | 1,610 | 1,610 | 322 |
 
-_Apple M3 Max · 16 cores · Node v24.14.1 · Docker 27.4.0 · median of 5 × 1 s samples, each library in a fresh process · 2026-10-03. Medians, rounded to three significant figures._
+_Apple M3 Max · 16 cores · Node v24.14.1 · Docker 27.4.0 · median of 5 × 1 s samples, each library in a fresh process · 2026-12-26. Medians, rounded to three significant figures._
 
 <!-- bench:compare:end -->
 
@@ -60,13 +60,13 @@ Load the library, build the ownership policy and make the first decision, in a f
 
 | Library | Load | Build policy | First decision | Total |
 | --- | ---: | ---: | ---: | ---: |
-| easy-rbac<br><sub>can(roles, operation, params) · v4.0.0</sub> | 1.5 ms | 0.2 ms | 0.2 ms | 1.9 ms |
-| CASL<br><sub>ability built once per user · v7.0.1</sub> | 4.6 ms | 0.3 ms | 0.4 ms | 5.3 ms |
-| @rbac/rbac<br><sub>can(role, operation, params) · v2.2.2</sub> | 7.5 ms | 0.7 ms | 0.3 ms | 8.5 ms |
-| **Kerberos.js**<br><sub>isAllowed · checkResources · v4.3.0</sub> | 13.7 ms | 1.1 ms | 1.3 ms | 16.1 ms |
-| casbin<br><sub>enforce · batchEnforce · v5.51.1</sub> | 13.5 ms | 2.6 ms | 1.0 ms | 17.1 ms |
-| AccessControl<br><sub>tryCan(…).do(…) · v3.1.1</sub> | 15.3 ms | 0.8 ms | 1.0 ms | 17.1 ms |
-| OPA<br><sub>Rego compiled to WebAssembly, in-process · v1.10.0</sub> | 6.7 ms | 17.2 ms | 0.3 ms | 24.1 ms |
+| easy-rbac<br><sub>can(roles, operation, params) · v4.0.0</sub> | 1.1 ms | 0.2 ms | 0.1 ms | 1.4 ms |
+| CASL<br><sub>ability built once per user · v7.0.1</sub> | 3.4 ms | 0.2 ms | 0.3 ms | 3.9 ms |
+| @rbac/rbac<br><sub>can(role, operation, params) · v2.2.2</sub> | 5.5 ms | 0.5 ms | 0.2 ms | 6.2 ms |
+| **Kerberos.js**<br><sub>isAllowed · checkResources · v5.0.0</sub> | 7.8 ms | 0.9 ms | 1.0 ms | 9.7 ms |
+| AccessControl<br><sub>tryCan(…).do(…) · v3.1.1</sub> | 11.2 ms | 0.6 ms | 0.7 ms | 12.6 ms |
+| casbin<br><sub>enforce · batchEnforce · v5.51.1</sub> | 10.0 ms | 1.9 ms | 0.7 ms | 12.6 ms |
+| OPA<br><sub>Rego compiled to WebAssembly, in-process · v1.10.0</sub> | 4.9 ms | 12.7 ms | 0.2 ms | 17.9 ms |
 
 <!-- bench:coldstart:end -->
 
@@ -104,23 +104,22 @@ The zero-dependency regression harness in [`bench/bench.js`](https://github.com/
 
 | Scenario | ops/sec |
 | --- | ---: |
-| `isAllowed` — simple role match | ~796,000 |
-| `isAllowed` — derived roles + variables + condition | ~617,000 |
-| `checkResources` — 10 resources × 3 actions | ~59,400 |
-| `checkResources` — 10 resources, includeMeta | ~48,700 |
-| `isAllowed` — role policy + 2-level parentRoles chain | ~402,000 |
-| `isAllowed` — 3-segment scoped request (chain walk) | ~594,000 |
-| `isAllowed` — simple role match + Zod validation | ~450,000 |
-| `isAllowed` — simple role match + 1 sync decision listener | ~701,000 |
-| `isAllowed` — simple role match + request-level hooks | ~393,000 |
-| `isAllowed` — simple role match + per-resource hooks | ~337,000 |
-| `checkResources` — 10 resources × 3 actions + decision listener | ~53,900 |
-| `isAllowed` — cache-backed dynamic policy ($expr) | ~271,000 |
-| `checkResources` — 50 resources, cache-backed | ~8,280 |
-| `planResources` — $expr policy (variables + deny rule) | ~63,000 |
-| `relations.check` — direct tuple (flat) | ~731,000 |
-| `relations.check` — deep walk (3 arrows + nested groups) | ~107,000 |
-| `isAllowed` — relation-backed derived role (deep walk) | ~70,800 |
+| `isAllowed` — simple role match | ~1,200,000 |
+| `isAllowed` — derived roles + variables + condition | ~879,000 |
+| `checkResources` — 10 resources × 3 actions | ~74,400 |
+| `checkResources` — 10 resources, includeMeta | ~61,600 |
+| `isAllowed` — role policy + 2-level parentRoles chain | ~554,000 |
+| `isAllowed` — 3-segment scoped request (chain walk) | ~861,000 |
+| `isAllowed` — simple role match + 1 sync decision listener | ~1,020,000 |
+| `isAllowed` — simple role match + request-level hooks | ~525,000 |
+| `isAllowed` — simple role match + per-resource hooks | ~413,000 |
+| `checkResources` — 10 resources × 3 actions + decision listener | ~70,200 |
+| `isAllowed` — cache-backed dynamic policy ($expr) | ~352,000 |
+| `checkResources` — 50 resources, cache-backed | ~10,700 |
+| `planResources` — $expr policy (variables + deny rule) | ~88,400 |
+| `relations.check` — direct tuple (flat) | ~900,000 |
+| `relations.check` — deep walk (3 arrows + nested groups) | ~147,000 |
+| `isAllowed` — relation-backed derived role (deep walk) | ~92,800 |
 
 <!-- bench:engine:end -->
 
@@ -128,23 +127,23 @@ The zero-dependency regression harness in [`bench/bench.js`](https://github.com/
 
 ## Release over release
 
-The scaling sweeps measure how decision cost grows with the shape of a policy: rules per policy, principal roles, imported derived roles, scope depth and relation depth. Both releases were measured on the same machine with the same harness (`node bench/bench.js scaling --src <checkout of the previous release>`, see below).
+The scaling sweeps measure how decision cost grows with the shape of a policy: rules per policy, principal roles, imported derived roles, scope depth and relation depth. The gains came with 4.3, and 5.0 keeps them while it checks more. All releases were measured on the same machine with the same harness (`node bench/bench.js scaling --src <checkout of an older release>`, see below), and the speed-up is from the oldest to the newest.
 
 <BenchFigure chart="releases" />
 
 <!-- bench:releases:start -->
 <!-- generated by `pnpm bench:report` from bench/results — edit the results, not this block -->
 
-| Scenario | 4.2.0 | 4.3.0 | Speed-up |
-| --- | ---: | ---: | ---: |
-| 1 000 rules × distinct roles, match last | ~23,800 | ~721,000 | ×30.3 |
-| 1 000 rules × distinct actions, match last | ~33,100 | ~740,000 | ×22.4 |
-| 1 000 rules × distinct actions, match first | ~35,900 | ~749,000 | ×20.9 |
-| 100 concurrent relations.check, shared memo, depth 16 | ~378 | ~3,220 | ×8.5 |
-| checkResources 100 docs, relation depth 16 | ~330 | ~1,670 | ×5.1 |
-| 64 principal roles, no role policies | ~39,000 | ~134,000 | ×3.4 |
-| 32 derived-role definitions, 1 referenced | ~198,000 | ~632,000 | ×3.2 |
-| scope depth 8, decided at the most specific scope | ~180,000 | ~282,000 | ×1.6 |
+| Scenario | 4.2.0 | 4.3.0 | 5.0.0 | Speed-up |
+| --- | ---: | ---: | ---: | ---: |
+| 1 000 rules × distinct roles, match last | ~41,500 | ~926,000 | ~1,040,000 | ×25.0 |
+| 1 000 rules × distinct actions, match last | ~45,000 | ~948,000 | ~1,050,000 | ×23.4 |
+| 1 000 rules × distinct actions, match first | ~48,800 | ~947,000 | ~1,040,000 | ×21.4 |
+| 100 concurrent relations.check, shared memo, depth 16 | ~502 | ~4,300 | ~4,250 | ×8.5 |
+| checkResources 100 docs, relation depth 16 | ~446 | ~2,280 | ~2,150 | ×4.8 |
+| 32 derived-role definitions, 1 referenced | ~265,000 | ~822,000 | ~871,000 | ×3.3 |
+| 64 principal roles, no role policies | ~53,500 | ~168,000 | ~175,000 | ×3.3 |
+| scope depth 8, decided at the most specific scope | ~250,000 | ~379,000 | ~383,000 | ×1.5 |
 
 <!-- bench:releases:end -->
 
@@ -152,7 +151,7 @@ The scaling sweeps measure how decision cost grows with the shape of a policy: r
 
 ```bash
 node bench/bench.js --json --samples 5        # hot paths → bench/results/engine.json
-git worktree add ../kerberos-previous v4.2.0  # the previous release, measured with today's harness:
+git worktree add ../kerberos-previous v4.2.0  # an older release, measured with today's harness:
 node bench/bench.js scaling --json --samples 5 --src ../kerberos-previous
 pnpm bench:compare                            # libraries + cold start → bench/results/compare.json (needs Docker)
 node scripts/size-compare.js --json           # bundle sizes → bench/results/size.json

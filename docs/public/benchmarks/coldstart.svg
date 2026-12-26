@@ -31,75 +31,77 @@
 <text class="subtitle" x="20" y="73">better.</text>
 <line class="grid" x1="276" y1="88" x2="276" y2="368"/>
 <text class="tick" x="276" y="384" text-anchor="middle">0 ms</text>
-<line class="grid" x1="409.3333333333333" y1="88" x2="409.3333333333333" y2="368"/>
-<text class="tick" x="409.3333333333333" y="384" text-anchor="middle">10 ms</text>
-<line class="grid" x1="542.6666666666666" y1="88" x2="542.6666666666666" y2="368"/>
-<text class="tick" x="542.6666666666666" y="384" text-anchor="middle">20 ms</text>
+<line class="grid" x1="376" y1="88" x2="376" y2="368"/>
+<text class="tick" x="376" y="384" text-anchor="middle">5 ms</text>
+<line class="grid" x1="476" y1="88" x2="476" y2="368"/>
+<text class="tick" x="476" y="384" text-anchor="middle">10 ms</text>
+<line class="grid" x1="576" y1="88" x2="576" y2="368"/>
+<text class="tick" x="576" y="384" text-anchor="middle">15 ms</text>
 <line class="grid" x1="676" y1="88" x2="676" y2="368"/>
-<text class="tick" x="676" y="384" text-anchor="middle">30 ms</text>
+<text class="tick" x="676" y="384" text-anchor="middle">20 ms</text>
 <line class="axis" x1="276" y1="88" x2="276" y2="368"/>
 <g><title>easy-rbac · can(roles, operation, params)
-1.9 ms in total
-load 1.5 ms · build policy 0.2 ms · first decision 0.2 ms
+1.4 ms in total
+load 1.1 ms · build policy 0.2 ms · first decision 0.1 ms
 easy-rbac@4.0.0</title>
 <text class="label" x="20" y="105">easy-rbac</text>
 <text class="sublabel" x="20" y="120">can(roles, operation, params)</text>
-<path class="bar" d="M276,101H297.55888652801514A4,4 0 0 1 301.55888652801514,105V111A4,4 0 0 1 297.55888652801514,115H276Z"/>
-<text class="value" x="307.55888652801514" y="113">1.9 ms</text>
+<path class="bar" d="M276,101H299.2220802307129A4,4 0 0 1 303.2220802307129,105V111A4,4 0 0 1 299.2220802307129,115H276Z"/>
+<text class="value" x="309.2220802307129" y="113">1.4 ms</text>
 </g>
 <g><title>CASL · ability built once per user
-5.3 ms in total
-load 4.6 ms · build policy 0.3 ms · first decision 0.4 ms
+3.9 ms in total
+load 3.4 ms · build policy 0.2 ms · first decision 0.3 ms
 @casl/ability@7.0.1</title>
 <text class="label" x="20" y="145">CASL</text>
 <text class="sublabel" x="20" y="160">ability built once per user</text>
-<path class="bar" d="M276,141H342.2647264798482A4,4 0 0 1 346.2647264798482,145V151A4,4 0 0 1 342.2647264798482,155H276Z"/>
-<text class="value" x="352.2647264798482" y="153">5.3 ms</text>
+<path class="bar" d="M276,141H349.3783254623413A4,4 0 0 1 353.3783254623413,145V151A4,4 0 0 1 349.3783254623413,155H276Z"/>
+<text class="value" x="359.3783254623413" y="153">3.9 ms</text>
 </g>
 <g><title>@rbac/rbac · can(role, operation, params)
-8.5 ms in total
-load 7.5 ms · build policy 0.7 ms · first decision 0.3 ms
+6.2 ms in total
+load 5.5 ms · build policy 0.5 ms · first decision 0.2 ms
 @rbac/rbac@2.2.2</title>
 <text class="label" x="20" y="185">@rbac/rbac</text>
 <text class="sublabel" x="20" y="200">can(role, operation, params)</text>
-<path class="bar" d="M276,181H385.25694004694617A4,4 0 0 1 389.25694004694617,185V191A4,4 0 0 1 385.25694004694617,195H276Z"/>
-<text class="value" x="395.25694004694617" y="193">8.5 ms</text>
+<path class="bar" d="M276,181H395.97375106811523A4,4 0 0 1 399.97375106811523,185V191A4,4 0 0 1 395.97375106811523,195H276Z"/>
+<text class="value" x="405.97375106811523" y="193">6.2 ms</text>
 </g>
 <g><title>Kerberos.js · isAllowed · checkResources
-16.1 ms in total
-load 13.7 ms · build policy 1.1 ms · first decision 1.3 ms
-@alexify/kerberos@4.3.0</title>
+9.7 ms in total
+load 7.8 ms · build policy 0.9 ms · first decision 1.0 ms
+@alexify/kerberos@5.0.0</title>
 <text class="label hl" x="20" y="225">Kerberos.js</text>
 <text class="sublabel" x="20" y="240">isAllowed · checkResources</text>
-<path class="bar hl" d="M276,221H486.39417282740277A4,4 0 0 1 490.39417282740277,225V231A4,4 0 0 1 486.39417282740277,235H276Z"/>
-<text class="value" x="496.39417282740277" y="233">16 ms</text>
-</g>
-<g><title>casbin · enforce · batchEnforce
-17.1 ms in total
-load 13.5 ms · build policy 2.6 ms · first decision 1.0 ms
-casbin@5.51.1</title>
-<text class="label" x="20" y="265">casbin</text>
-<text class="sublabel" x="20" y="280">enforce · batchEnforce</text>
-<path class="bar" d="M276,261H499.8052870432536A4,4 0 0 1 503.8052870432536,265V271A4,4 0 0 1 499.8052870432536,275H276Z"/>
-<text class="value" x="509.8052870432536" y="273">17 ms</text>
+<path class="bar hl" d="M276,221H466.8116731643677A4,4 0 0 1 470.8116731643677,225V231A4,4 0 0 1 466.8116731643677,235H276Z"/>
+<text class="value" x="476.8116731643677" y="233">9.7 ms</text>
 </g>
 <g><title>AccessControl · tryCan(…).do(…)
-17.1 ms in total
-load 15.3 ms · build policy 0.8 ms · first decision 1.0 ms
+12.6 ms in total
+load 11.2 ms · build policy 0.6 ms · first decision 0.7 ms
 accesscontrol@3.1.1</title>
-<text class="label" x="20" y="305">AccessControl</text>
-<text class="sublabel" x="20" y="320">tryCan(…).do(…)</text>
-<path class="bar" d="M276,301H500.4688862164815A4,4 0 0 1 504.4688862164815,305V311A4,4 0 0 1 500.4688862164815,315H276Z"/>
-<text class="value" x="510.4688862164815" y="313">17 ms</text>
+<text class="label" x="20" y="265">AccessControl</text>
+<text class="sublabel" x="20" y="280">tryCan(…).do(…)</text>
+<path class="bar" d="M276,261H523.2512636184692A4,4 0 0 1 527.2512636184692,265V271A4,4 0 0 1 523.2512636184692,275H276Z"/>
+<text class="value" x="533.2512636184692" y="273">13 ms</text>
+</g>
+<g><title>casbin · enforce · batchEnforce
+12.6 ms in total
+load 10.0 ms · build policy 1.9 ms · first decision 0.7 ms
+casbin@5.51.1</title>
+<text class="label" x="20" y="305">casbin</text>
+<text class="sublabel" x="20" y="320">enforce · batchEnforce</text>
+<path class="bar" d="M276,301H524.3954200744629A4,4 0 0 1 528.3954200744629,305V311A4,4 0 0 1 524.3954200744629,315H276Z"/>
+<text class="value" x="534.3954200744629" y="313">13 ms</text>
 </g>
 <g><title>OPA · Rego compiled to WebAssembly, in-process
-24.1 ms in total
-load 6.7 ms · build policy 17.2 ms · first decision 0.3 ms
+17.9 ms in total
+load 4.9 ms · build policy 12.7 ms · first decision 0.2 ms
 @open-policy-agent/opa-wasm@1.10.0 · compiled with openpolicyagent/opa:1.21.1</title>
 <text class="label" x="20" y="345">OPA</text>
 <text class="sublabel" x="20" y="360">Rego compiled to WebAssembly, in-process</text>
-<path class="bar" d="M276,341H593.9286203384399A4,4 0 0 1 597.9286203384399,345V351A4,4 0 0 1 593.9286203384399,355H276Z"/>
-<text class="value" x="603.9286203384399" y="353">24 ms</text>
+<path class="bar" d="M276,341H630.6275053024292A4,4 0 0 1 634.6275053024292,345V351A4,4 0 0 1 630.6275053024292,355H276Z"/>
+<text class="value" x="640.6275053024292" y="353">18 ms</text>
 </g>
 <text class="caption" x="20" y="409">Apple M3 Max · 16 cores · Node v24.14.1 · Docker 27.4.0</text>
 </svg>

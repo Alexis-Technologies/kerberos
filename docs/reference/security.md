@@ -11,7 +11,7 @@ security reports. You should receive a response within a few days.
 
 ## Supported versions
 
-Only the latest published `3.x` release receives security fixes.
+Only the latest published `5.x` release receives security fixes.
 
 ## Threat model
 

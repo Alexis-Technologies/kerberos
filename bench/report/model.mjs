@@ -264,18 +264,15 @@ export const engineModel = (engine) => {
   };
 };
 
-/** Speed-up of every scaling sweep between the two newest releases that both have it. */
+/** Speed-up of every scaling sweep from the oldest measured release that has it to the current one. */
 export const releaseModel = (engine) => {
-  const versions = releaseVersions(engine);
+  const versions = releaseVersions(engine).filter((version) =>
+    engine.releases[version].scenarios.some((scenario) => scenario.name.startsWith(SCALING)),
+  );
+  if (versions.length < 2) return null;
+  const oldest = versions[0];
   const current = versions[versions.length - 1];
-  const previous = [...versions]
-    .reverse()
-    .find(
-      (version) =>
-        version !== current && engine.releases[version].scenarios.some((scenario) => scenario.name.startsWith(SCALING)),
-    );
-  if (!previous) return null;
-  const before = new Map(engine.releases[previous].scenarios.map((scenario) => [scenario.name, scenario.opsPerSec]));
+  const before = new Map(engine.releases[oldest].scenarios.map((scenario) => [scenario.name, scenario.opsPerSec]));
   const rows = engine.releases[current].scenarios
     .filter((scenario) => scenario.name.startsWith(SCALING) && before.has(scenario.name))
     .map((scenario) => {
@@ -289,20 +286,19 @@ export const releaseModel = (engine) => {
         highlight: true,
         details: [
           `×${(scenario.opsPerSec / old).toFixed(1)} faster`,
-          `${previous}: ${grouped(old)}/s · ${current}: ${grouped(scenario.opsPerSec)}/s`,
+          `${oldest}: ${grouped(old)}/s · ${current}: ${grouped(scenario.opsPerSec)}/s`,
         ],
       };
     })
     .sort(byValueDesc);
   return {
     id: 'releases',
-    title: `${previous} → ${current}: how decision cost scales with policy shape`,
+    title: `${oldest} → ${current}: how decision cost scales with policy shape`,
     subtitle: 'Speed-up of each scaling sweep, same machine and harness. Higher is better.',
     unit: '×',
     scale: 'linear',
     reference: 1,
-    previous,
-    current,
+    versions,
     groups: [{ id: 'all', label: null, rows }],
   };
 };
