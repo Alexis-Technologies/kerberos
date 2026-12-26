@@ -156,14 +156,26 @@ const ignoresAll = ({ ignoreMatcher }, actions) => {
   return true;
 };
 
+const failuresOf = (registry, ref, attr, known) => {
+  if (known === null) return registry.resolve(ref)(attr ?? {});
+  let failures = known.get(ref);
+  if (failures === undefined) {
+    failures = registry.resolve(ref)(attr ?? {});
+    known.set(ref, failures);
+  }
+  return failures;
+};
+
 /**
  * Validates one request's principal/resource attributes against the schema
  * bindings of the most specific resource policy in the chain that declares
  * any. Pure and synchronous — validators were compiled at construction.
  *
  * @param {Array<{ policy: { attributeSchemas: object | null } }>} resourceChain - most specific scope first
+ * @param {Map<string, Array<{ path: string, message: string }>> | null} principalFailures - by schema ref, shared by
+ *   the resources of a batch: they have one principal, and its attributes may be large
  */
-const validateRequestAttributes = (registry, resourceChain, req) => {
+const validateRequestAttributes = (registry, resourceChain, req, principalFailures) => {
   let bindings = null;
   for (const entry of resourceChain) {
     if (entry.policy.attributeSchemas) {
@@ -175,12 +187,12 @@ const validateRequestAttributes = (registry, resourceChain, req) => {
 
   const errors = [];
   const sources = [
-    { binding: bindings.principalSchema, source: 'SOURCE_PRINCIPAL', attr: req.P.attr },
-    { binding: bindings.resourceSchema, source: 'SOURCE_RESOURCE', attr: req.R.attr },
+    { binding: bindings.principalSchema, source: 'SOURCE_PRINCIPAL', attr: req.P.attr, known: principalFailures },
+    { binding: bindings.resourceSchema, source: 'SOURCE_RESOURCE', attr: req.R.attr, known: null },
   ];
-  for (const { binding, source, attr } of sources) {
+  for (const { binding, source, attr, known } of sources) {
     if (!binding || ignoresAll(binding, req.actions)) continue;
-    for (const { path, message } of registry.resolve(binding.ref)(attr ?? {})) {
+    for (const { path, message } of failuresOf(registry, binding.ref, attr, known)) {
       errors.push({ path, message, source });
     }
   }

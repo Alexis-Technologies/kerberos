@@ -59,11 +59,15 @@ class Evaluator {
     return !this.#store.isAsync && !this.#relationRoles.enabled;
   }
 
-  evaluateSync(req, trace) {
+  get validatesAttributes() {
+    return this.#schemas !== null;
+  }
+
+  evaluateSync(req, trace, memos) {
     // Attributes are checked first: under `reject` not even a principal policy
     // rescues the request. The chain is passed on, so it is looked up once.
     const checkedChain = this.#schemas === null ? null : this.#findResourceChain(req, trace);
-    const validationErrors = this.#validate(checkedChain, req);
+    const validationErrors = this.#validate(checkedChain, req, memos);
     if (this.#isRejected(validationErrors)) return invalidAttributesResult(req.actions, trace, validationErrors);
 
     const principalChain = this.#store.lookup('principal', req.P.id, req.P, trace);
@@ -74,12 +78,16 @@ class Evaluator {
   }
 
   /**
-   * @param {{ relations: Map<string, unknown> | null, lookups: Map<string, unknown> | null }} memos - shared by the
-   *   resources of a batch, so each distinct policy and relation is resolved once
+   * @param {{
+   *   lookups: Map<string, unknown> | null,
+   *   principalFailures: Map<string, unknown[]> | null,
+   *   relations: Map<string, unknown> | null,
+   * }} memos - shared by the resources of a batch, so each distinct policy and
+   *   relation is resolved once, and the attributes of the principal are validated once
    */
   async evaluate(req, trace, memos, otel) {
     const checkedChain = this.#schemas === null ? null : await this.#readResourceChain(req, trace, memos.lookups);
-    const validationErrors = this.#validate(checkedChain, req);
+    const validationErrors = this.#validate(checkedChain, req, memos);
     if (this.#isRejected(validationErrors)) return invalidAttributesResult(req.actions, trace, validationErrors);
 
     const principalChain = await this.#store.read('principal', req.P.id, req.P, trace, memos.lookups);
@@ -111,9 +119,10 @@ class Evaluator {
     return { principalChain: wave[0], resourceChain, roleChains, scopes };
   }
 
-  #validate(resourceChain, req) {
+  #validate(resourceChain, req, { principalFailures }) {
     if (this.#schemas === null) return null;
-    return loadAttributeSchemas().validateRequestAttributes(this.#schemas, resourceChain, req);
+    const { validateRequestAttributes } = loadAttributeSchemas();
+    return validateRequestAttributes(this.#schemas, resourceChain, req, principalFailures);
   }
 
   #isRejected(validationErrors) {

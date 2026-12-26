@@ -89,10 +89,11 @@ Semantics (mirroring Cerbos):
 - With scoped policies, the **most specific** policy in the resource scope chain that declares `schemas` wins.
 - A policy referencing a ref missing from `definitions` throws `KerberosValidationError` (always — a configuration error never reads as valid *or* invalid).
 
-Two things to know:
+Three things to know:
 
 - **Only the verdict is used.** Conditions see the attributes of the request, not the output of the schema, so defaults, coercion and transforms of the schema have no effect here.
-- **Validation is synchronous.** A schema that answers with a promise (an async `refine`) throws `KerberosValidationError`: a promise is never read as valid.
+- **Validation is synchronous.** It is work for the processor, so a promise would not free the event loop, only delay the answer. Load what has to be waited for (a database, another service) before the call and pass it as an attribute. A schema that answers with a promise (an async `refine`) throws `KerberosValidationError`: a promise is never read as valid.
+- **The cost follows the size of the attributes.** 70 KB take about 0.1 ms and 750 KB about 1 ms, less than `JSON.parse` of the same data. Pass the attributes your policies read rather than whole documents, and limit the size of a body in the HTTP server. `checkResources` validates the principal once per call and every resource once. With a [per-resource hook](/guide/hooks) the principal is validated for every resource, because the hook can change it.
 
 ::: tip
 Libraries differ in what they do with an attribute the schema does not name. Zod ignores it, metaschema refuses it unless the schema says `{ Struct: { unknown: 'ignore' } }`. Under `reject` that difference is a denied request.

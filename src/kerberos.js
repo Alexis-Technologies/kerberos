@@ -377,33 +377,38 @@ class Kerberos {
   }
 
   /**
-   * What the resources of one request share: resolved relations, and policy
-   * lookups when a batch reads them from a cache.
+   * What the resources of one request share: resolved relations, policy lookups
+   * when a batch reads them from a cache, and what the schemas say about the
+   * attributes of the principal. A hook that runs between the resources can
+   * change those attributes, so with hooks each resource validates them again.
    */
-  #createMemos(isBatch) {
+  #createMemos(isBatch, hasHooks) {
+    const sharesPrincipal = isBatch && !hasHooks && this.#evaluator.validatesAttributes;
     return {
       lookups: isBatch && this.#store.isAsync ? new Map() : null,
+      principalFailures: sharesPrincipal ? new Map() : null,
       relations: this.#relationRoles.enabled ? new Map() : null,
     };
   }
 
   /** The result, or a promise of it when something has to wait. */
   #evaluateSingle(run, req, otel) {
-    const memos = this.#createMemos(false);
-    if (this.#hasResourceHooks(run)) return this.#evaluateBetweenHooks(run, req, { index: 0, total: 1, memos, otel });
+    const hasHooks = this.#hasResourceHooks(run);
+    const memos = this.#createMemos(false, hasHooks);
+    if (hasHooks) return this.#evaluateBetweenHooks(run, req, { index: 0, total: 1, memos, otel });
     return this.#evaluate(req, memos, otel);
   }
 
   #evaluate(req, memos, otel) {
     const trace = req.includeMeta || this.#tracesForAudit ? [] : null;
-    if (this.#evaluator.isSync) return this.#evaluator.evaluateSync(req, trace);
+    if (this.#evaluator.isSync) return this.#evaluator.evaluateSync(req, trace, memos);
     return this.#evaluator.evaluate(req, trace, memos, otel);
   }
 
   /** Every resource with its own outcome, shaped like the entries of `Promise.allSettled`. */
   async #evaluateBatch(run, reqs, otel) {
     const hasHooks = this.#hasResourceHooks(run);
-    const memos = this.#createMemos(true);
+    const memos = this.#createMemos(true, hasHooks);
     if (this.#evaluator.isSync && !hasHooks) {
       const settled = [];
       for (const req of reqs) {

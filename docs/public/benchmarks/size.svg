@@ -61,13 +61,13 @@ browser bundle (esbuild)</title>
 <text class="value" x="379.73095703125" y="176">18.3 KB</text>
 </g>
 <g><title>Kerberos.js · @alexify/kerberos
-25.0 KB min+gzip
-74.8 KB minified
+25.1 KB min+gzip
+75.2 KB minified
 browser bundle (esbuild)</title>
 <text class="label hl" x="20" y="208">Kerberos.js</text>
 <text class="sublabel" x="20" y="223">@alexify/kerberos</text>
-<path class="bar hl" d="M306,204H394.543359375A4,4 0 0 1 398.543359375,208V214A4,4 0 0 1 394.543359375,218H306Z"/>
-<text class="value" x="404.543359375" y="216">25.0 KB</text>
+<path class="bar hl" d="M306,204H394.8541015625A4,4 0 0 1 398.8541015625,208V214A4,4 0 0 1 394.8541015625,218H306Z"/>
+<text class="value" x="404.8541015625" y="216">25.1 KB</text>
 </g>
 <g><title>AccessControl · accesscontrol
 29.0 KB min+gzip

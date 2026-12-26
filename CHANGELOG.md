@@ -159,6 +159,10 @@ compared with a live 0.55.0 PDP.
   resource policies, so a request takes two or three waves of reads instead of
   one after another. A cache that answers synchronously is about 5% slower for
   it.
+- **`checkResources` validates the attributes of the principal once**, not for
+  every resource: a principal of 1 000 nested objects and 100 resources take 0.3 ms
+  instead of 10. With a per-resource hook, which can change the principal, it is
+  still validated each time.
 - **`isAllowed` without a cache and hooks is 6–14% faster**: it allocates fewer
   promises. A `relations.check` answered by one tuple is about 6% slower, because
   its arguments are checked in full.

@@ -551,3 +551,96 @@ describe('attribute schemas — driver parity', () => {
     }
   });
 });
+
+describe('attribute schemas — batches', () => {
+  const kindPolicy = (resource, principalSchema) => ({
+    resourcePolicy: {
+      version: 'default',
+      resource,
+      schemas: { principalSchema, resourceSchema: { ref: 'resource' } },
+      rules: [{ actions: ['view', 'create'], effect: Effect.Allow, roles: ['USER'] }],
+    },
+  });
+
+  // Counts what each schema was asked about.
+  const buildCounting = (options = {}) => {
+    const seen = { principal: [], strict: [], resource: [] };
+    const requires =
+      (name, key) =>
+      ({ ...attr }) => {
+        seen[name].push(attr);
+        return attr[key] === undefined ? [{ path: `/${key}`, message: 'is required' }] : [];
+      };
+    const definitions = {
+      principal: requires('principal', 'department'),
+      strict: requires('strict', 'clearance'),
+      resource: requires('resource', 'amount'),
+    };
+    const policies = [
+      kindPolicy('expense', { ref: 'principal' }),
+      kindPolicy('report', { ref: 'principal', ignoreWhen: { actions: ['create'] } }),
+      kindPolicy('secret', { ref: 'strict' }),
+    ];
+    return { seen, engine: new Kerberos(policies, [], { schemas: { definitions }, ...options }) };
+  };
+
+  const entry = (id, kind = 'expense', actions = ['view']) => ({
+    resource: { id, kind, attr: { amount: 1 } },
+    actions,
+  });
+  const user = (attr) => ({ id: 'u1', roles: ['USER'], attr });
+  const effectsOf = ({ results }) => results.map(({ actions }) => Object.values(actions)[0]);
+
+  const drivers = {
+    sync: () => ({}),
+    async: () => ({ cache: createPolicyCache(new Map()) }),
+  };
+
+  for (const driver of Object.keys(drivers)) {
+    it(`should validate the principal once and every resource (${driver} driver)`, async () => {
+      const { engine, seen } = buildCounting(drivers[driver]());
+      const resources = [entry('1'), entry('2'), entry('3', 'report'), entry('4', 'secret'), entry('5', 'secret')];
+      const principal = user({ department: 'IT', clearance: 1 });
+      const response = await engine.checkResources({ principal, resources });
+      assert.deepEqual(effectsOf(response), Array(5).fill(Effect.Allow));
+      assert.equal(seen.principal.length, 1);
+      assert.equal(seen.strict.length, 1);
+      assert.equal(seen.resource.length, 5);
+    });
+
+    it(`should report the failures of the principal on every resource (${driver} driver)`, async () => {
+      const { engine } = buildCounting(drivers[driver]());
+      const resources = [entry('1', 'report', ['create']), entry('2'), entry('3', 'report'), entry('4', 'secret')];
+      const response = await engine.checkResources({ principal: user({ clearance: 1 }), resources });
+      const { Allow, Deny } = Effect;
+      assert.deepEqual(effectsOf(response), [Allow, Deny, Deny, Allow]);
+      const failure = { path: '/department', message: 'is required', source: 'SOURCE_PRINCIPAL' };
+      assert.deepEqual(response.results[1].validationErrors, [failure]);
+      assert.deepEqual(response.results[2].validationErrors, [failure]);
+      assert.notEqual(response.results[1].validationErrors[0], response.results[2].validationErrors[0]);
+    });
+  }
+
+  it('should validate again in the next call', async () => {
+    const { engine, seen } = buildCounting();
+    const principal = user({ department: 'IT' });
+    const resources = [entry('1'), entry('2')];
+    assert.deepEqual(effectsOf(await engine.checkResources({ principal, resources })), [Effect.Allow, Effect.Allow]);
+    delete principal.attr.department;
+    assert.deepEqual(effectsOf(await engine.checkResources({ principal, resources })), [Effect.Deny, Effect.Deny]);
+    assert.equal(seen.principal.length, 2);
+  });
+
+  it('should validate again for every resource when a hook runs between them', async () => {
+    const hooks = {
+      beforeResource({ args }, { index }) {
+        if (index === 1) delete args.principal.attr.department;
+      },
+    };
+    const { engine, seen } = buildCounting({ hooks, maxConcurrency: 1 });
+    const resources = [entry('1'), entry('2')];
+    const response = await engine.checkResources({ principal: user({ department: 'IT' }), resources });
+    assert.deepEqual(effectsOf(response), [Effect.Allow, Effect.Deny]);
+    assert.equal(seen.principal.length, 2);
+  });
+});
