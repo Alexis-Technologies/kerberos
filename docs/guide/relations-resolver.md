@@ -50,7 +50,7 @@ const relations = new RelationResolver({
 // Standalone SpiceDB-flavoured API:
 await relations.check({ resource: 'document:readme', permission: 'view', subject: 'user:sara' }); // true
 await relations.lookupSubjects({ resource: 'document:readme', permission: 'view' }); // who can view?
-await relations.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }); // what can sara view?
+await relations.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }); // what can sara view? → ['document:readme']
 
 // And it IS a `relations` resolver:
 const kerberos = new Kerberos([policy], [derivedRoles], { relations });

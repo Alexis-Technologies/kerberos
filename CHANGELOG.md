@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Documentation
+
+- **The `expandRelationOperands` example built a filter that matches no row.** It
+  passed the result of `lookupResources` on as it is, but those are references
+  (`document:doc1`), and the filter compares ids (`doc1`). An ALLOW through a
+  relation lost its rows, and a DENY let every forbidden row through. The example
+  was in the README and the docs site since 3.1: if you copied it, cut the type
+  off in your lookup, as the example does now.
+
 ## [5.0.0] - 2026-12-26
 
 A smaller and a stricter engine.

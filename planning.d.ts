@@ -30,6 +30,10 @@ export type PlanKind = Kind;
  * `in(request.resource.id, [ids])` via the supplied lookup (typically backed
  * by `RelationResolver.lookupResources` from `@alexify/kerberos/relations`),
  * then re-normalizes the filter. Returns a new response object.
+ *
+ * The lookup must return bare ids (`doc1`). `lookupResources` returns
+ * references (`document:doc1`), so cut the type off: left on, no row matches,
+ * and a DENY lets every forbidden row through.
  */
 export function expandRelationOperands<S extends KerberosSchema = AnySchema>(
   planResponse: PlanResourcesResponse<S>,

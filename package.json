@@ -129,7 +129,7 @@
   "homepage": "https://kerberosjs.vercel.app/",
   "devDependencies": {
     "@alexify/metaschema": "^4.0.0",
-    "@alexify/metaskills": "^1.3.0",
+    "@alexify/metaskills": "^1.5.0",
     "@braintree/sanitize-url": "^7.1.2",
     "@casl/ability": "^7.0.1",
     "@cerbos/api": "^0.11.1",

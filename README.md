@@ -1598,7 +1598,7 @@ const relations = new RelationResolver({
 // Standalone SpiceDB-flavoured API:
 await relations.check({ resource: 'document:readme', permission: 'view', subject: 'user:sara' }); // true
 await relations.lookupSubjects({ resource: 'document:readme', permission: 'view' }); // who can view?
-await relations.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }); // what can sara view?
+await relations.lookupResources({ subject: 'user:sara', permission: 'view', resourceType: 'document' }); // what can sara view? → ['document:readme']
 
 // And it IS a `relations` resolver:
 const kerberos = new Kerberos([policy], [derivedRoles], { relations });
@@ -1762,11 +1762,19 @@ const { expandRelationOperands } = require('@alexify/kerberos/planning');
 const { RelationResolver } = require('@alexify/kerberos/relations');
 
 const resolver = new RelationResolver({ schema, tuples });
-const expanded = await expandRelationOperands(plan, ({ relation }) =>
-  resolver.lookupResources({ subject: `user:${principal.id}`, permission: relation, resourceType: 'document' }));
+const resourceType = 'document';
+const expanded = await expandRelationOperands(plan, async ({ relation }) => {
+  const subject = `user:${principal.id}`;
+  const found = await resolver.lookupResources({ subject, permission: relation, resourceType });
+  const ids = [];
+  for (const reference of found) ids.push(reference.slice(resourceType.length + 1)); // 'document:doc1' → 'doc1'
+  return ids;
+});
 // every relation operand becomes: in(request.resource.id, ['doc1', 'doc7', …])
 // (an empty id list folds the branch to FALSE — possibly the whole plan to KIND_ALWAYS_DENIED)
 ```
+
+**The lookup must return bare ids**, as `request.resource.id` holds them (`doc1`). `lookupResources` returns references (`document:doc1`), so cut the type off. Left on, no row matches the list: an ALLOW loses its rows, and a DENY lets every forbidden row through.
 
 The lookup is any `({ name, relation }) => ids` function — resolver-agnostic, like the engine's `relations` seam. It must return a list (an empty one when there are no ids): anything else throws `KerberosRelationsError`, because under a DENY "no ids" means "every row". Without expansion, treat `relation` like `opaque`: post-check the rows. Mind the cardinality: a principal with access to a very large set of resources materializes a very large `in`-list — for those cases a post-check (or a resolver-side limit) can beat expansion.
 
