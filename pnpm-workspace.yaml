@@ -1,0 +1,10 @@
+# Fixes of advisories that the parent's own range does not reach. Drop a line once
+# the parent takes the fixed version by itself (`pnpm why <package>`).
+#
+# casbin and @rbac/rbac are not here on purpose: the benchmarks compare them as
+# their users install them.
+overrides:
+  'vitepress>vite': ^6.4.6
+  'mermaid>katex': ^0.18.2
+  'test-exclude>glob': ^14.0.6
+  'test-exclude>minimatch': ^11.0.8
