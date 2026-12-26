@@ -266,7 +266,16 @@ export default withMermaid(
     vite: {
       plugins: [kerberosBrowserBundle()],
       optimizeDeps: {
-        include: ['jsep', '@jsep-plugin/object', '@jsep-plugin/ternary', '@jsep-plugin/new'],
+        include: [
+          'jsep',
+          '@jsep-plugin/object',
+          '@jsep-plugin/ternary',
+          '@jsep-plugin/new',
+          // CommonJS that mermaid imports as a default export. Without this the
+          // dev server hands it to the browser as it is, and every page is blank.
+          'mermaid > fastdom',
+          'mermaid > fastdom/extensions/fastdom-promised.js',
+        ],
       },
     },
   }),
